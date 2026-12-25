@@ -9,15 +9,18 @@ dist/
 dist-ssr/
 *.local
 
-# Android / Gradle
+# Android / Gradle / Signing / Release Outputs
 .gradle/
 local.properties
+keystore.properties
+src-tauri/gen/android/keystore.properties
 src-tauri/gen/android/.gradle/
 src-tauri/gen/android/build/
 src-tauri/gen/android/app/build/
 src-tauri/gen/android/buildSrc/.gradle/
 src-tauri/gen/android/buildSrc/build/
 src-tauri/gen/android/app/src/main/jniLibs/**/*.so
+releases/
 *.apk
 *.aab
 *.keystore

@@ -38,14 +38,14 @@ jobs:
       - name: Install frontend dependencies
         run: npm ci
 
-      - name: Build arm64 APK
+      - name: Build arm64 release APK
         env:
           NDK_HOME: ${{ env.ANDROID_HOME }}/ndk/27.0.12077973
-        run: npx tauri android build --apk --debug --target aarch64
+        run: npx tauri android build --apk --target aarch64
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           generate_release_notes: true
           files: |
-            src-tauri/gen/android/app/build/outputs/apk/universal/debug/*.apk
+            src-tauri/gen/android/app/build/outputs/apk/universal/release/*.apk
