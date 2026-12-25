@@ -1,0 +1,216 @@
+package dev.cloudstream.mobile
+
+import android.content.Intent
+import android.content.res.Configuration
+import android.graphics.Color
+import android.graphics.drawable.ColorDrawable
+import android.os.Bundle
+import android.util.Log
+import android.view.View
+import android.view.ViewGroup
+import android.webkit.WebView
+import androidx.activity.OnBackPressedCallback
+import androidx.activity.enableEdgeToEdge
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.ui.PlayerView
+import com.lagradost.cloudstream3.CommonActivity
+
+@UnstableApi
+class MainActivity : TauriActivity() {
+    private var attachedPlayerView: PlayerView? = null
+    private var trackedWebView: WebView? = null
+    private var portraitInsetTopDp: Int = 38
+    private var portraitInsetBottomDp: Int = 18
+    private var insetsBoundFor: WebView? = null
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        enableEdgeToEdge()
+        super.onCreate(savedInstanceState)
+        CommonActivity.activity = this
+        window.setBackgroundDrawable(ColorDrawable(Color.BLACK))
+        captureDeepLink(intent)
+
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                val webView = trackedWebView ?: findWebView(window.decorView)
+                if (webView == null) {
+                    isEnabled = false
+                    onBackPressedDispatcher.onBackPressed()
+                    return
+                }
+                webView.evaluateJavascript(
+                    "(window.__csAndroidBack ? window.__csAndroidBack() : false)"
+                ) { result ->
+                    if (result != "true") {
+                        isEnabled = false
+                        onBackPressedDispatcher.onBackPressed()
+                        isEnabled = true
+                    }
+                }
+            }
+        })
+    }
+
+    override fun onWebViewCreate(webView: WebView) {
+        super.onWebViewCreate(webView)
+        trackedWebView = webView
+        webView.setBackgroundColor(Color.TRANSPARENT)
+        webView.post {
+            attachMedia3Underlay(webView)
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        captureDeepLink(intent)
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        attachedPlayerView?.requestLayout()
+        trackedWebView?.let { wv ->
+            wv.post {
+                ViewCompat.requestApplyInsets(wv)
+                pushInsetsToWebView(wv)
+            }
+        }
+    }
+
+    override fun onPictureInPictureModeChanged(
+        isInPictureInPictureMode: Boolean,
+        newConfig: Configuration
+    ) {
+        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        trackedWebView?.evaluateJavascript(
+            "window.__csPipChanged && window.__csPipChanged($isInPictureInPictureMode)",
+            null
+        )
+    }
+
+    override fun onStop() {
+        super.onStop()
+        if (!isInPictureInPictureMode) {
+            AndroidNativePlayer.pauseIfBackgrounded()
+        }
+    }
+
+    private fun captureDeepLink(intent: Intent?) {
+        val data = intent?.dataString?.trim() ?: return
+        val lower = data.lowercase()
+        if (lower.startsWith("cloudstreamrepo://") || lower.startsWith("cs3repo://")) {
+            CloudStreamApplication.bridgeServer?.setPendingDeepLink(data)
+        }
+    }
+
+    private fun pushInsetsToWebView(webView: WebView) {
+        val js = "document.documentElement.style.setProperty('--cs-inset-top','${portraitInsetTopDp}px');" +
+            "document.documentElement.style.setProperty('--cs-inset-bottom','${portraitInsetBottomDp}px');"
+        webView.evaluateJavascript(js, null)
+    }
+
+    fun reapplySafeAreaInsets() {
+        val webView = trackedWebView ?: findWebView(window.decorView) ?: return
+        trackedWebView = webView
+        webView.post {
+            ViewCompat.requestApplyInsets(webView)
+            pushInsetsToWebView(webView)
+        }
+        webView.postDelayed({
+            ViewCompat.requestApplyInsets(webView)
+            pushInsetsToWebView(webView)
+        }, 250L)
+    }
+
+    fun ensureMedia3UnderlayAttached() {
+        val webView = trackedWebView ?: findWebView(window.decorView)
+        if (webView != null) {
+            trackedWebView = webView
+        }
+        attachMedia3Underlay(webView)
+    }
+
+    private fun attachMedia3Underlay(webView: WebView?) {
+        val container = (webView?.parent as? ViewGroup)
+            ?: findViewById<ViewGroup>(android.R.id.content)
+            ?: return
+
+        window.setBackgroundDrawable(ColorDrawable(Color.BLACK))
+        container.setBackgroundColor(Color.BLACK)
+
+        if (webView != null) {
+            webView.setBackgroundColor(Color.TRANSPARENT)
+            if (insetsBoundFor !== webView) {
+                insetsBoundFor = webView
+                ViewCompat.setOnApplyWindowInsetsListener(webView) { v, insets ->
+                    val topBars = insets.getInsetsIgnoringVisibility(
+                        WindowInsetsCompat.Type.statusBars() or WindowInsetsCompat.Type.displayCutout()
+                    )
+                    val navBars = insets.getInsetsIgnoringVisibility(
+                        WindowInsetsCompat.Type.navigationBars()
+                    )
+                    val density = v.resources.displayMetrics.density.coerceAtLeast(1f)
+                    val topDp = (topBars.top / density).toInt()
+                    val bottomDp = (navBars.bottom / density).toInt()
+                    val isPortrait = v.resources.configuration.orientation == Configuration.ORIENTATION_PORTRAIT
+                    if (isPortrait || topDp > 0) {
+                        portraitInsetTopDp = topDp.coerceAtLeast(36)
+                    }
+                    if (isPortrait || bottomDp > 0) {
+                        portraitInsetBottomDp = bottomDp.coerceAtLeast(16)
+                    }
+                    pushInsetsToWebView(webView)
+                    insets
+                }
+                ViewCompat.requestApplyInsets(webView)
+                webView.postDelayed({ pushInsetsToWebView(webView) }, 700L)
+                webView.postDelayed({ pushInsetsToWebView(webView) }, 1600L)
+            }
+        }
+
+        val pv = attachedPlayerView
+            ?: (layoutInflater.inflate(R.layout.cs_player_view, container, false) as PlayerView).also {
+                attachedPlayerView = it
+            }
+
+        if (pv.parent !== container) {
+            (pv.parent as? ViewGroup)?.removeView(pv)
+            container.addView(
+                pv,
+                0,
+                ViewGroup.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT
+                )
+            )
+        }
+        pv.isClickable = false
+        pv.isFocusable = false
+        pv.setBackgroundColor(Color.BLACK)
+
+        if (webView != null && container.indexOfChild(webView) < container.indexOfChild(pv)) {
+            webView.bringToFront()
+        }
+
+        AndroidNativePlayer.attach(this, pv, webView)
+        Log.i(
+            "MainActivity",
+            "Attached PlayerView underlay: container=${container.javaClass.simpleName} " +
+                "children=${container.childCount} pvIdx=${container.indexOfChild(pv)} " +
+                "wvIdx=${webView?.let { container.indexOfChild(it) }} " +
+                "size=${container.width}x${container.height} insets=${portraitInsetTopDp}/${portraitInsetBottomDp}dp"
+        )
+    }
+
+    private fun findWebView(view: View): WebView? {
+        if (view is WebView) return view
+        if (view is ViewGroup) {
+            for (i in 0 until view.childCount) {
+                val found = findWebView(view.getChildAt(i))
+                if (found != null) return found
+            }
+        }
+        return null
+    }
+}

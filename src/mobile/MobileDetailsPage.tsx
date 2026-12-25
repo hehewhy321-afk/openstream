@@ -1,0 +1,664 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  ArrowLeft,
+  Bookmark,
+  Cast,
+  Download,
+  Globe,
+  Heart,
+  Loader2,
+  Play,
+  Search,
+  Share2,
+  X,
+} from 'lucide-react';
+import * as api from '../api/tauri';
+import { ProxiedImage } from '../components/ProxiedImage';
+import { useApp } from '../context/AppContext';
+import type {
+  ActorBioResult,
+  EnrichedMediaMetadata,
+  LibraryStatus,
+  MediaDetails,
+  RecommendationShelf,
+} from '../types/cloudstream';
+import { extractErrorMessage, LIBRARY_STATUS_LABELS } from '../utils/format';
+
+interface MobileDetailsPageProps {
+  apiName: string;
+  url: string;
+}
+
+const STATUS_OPTIONS: LibraryStatus[] = [
+  'watching',
+  'completed',
+  'on_hold',
+  'dropped',
+  'plan_to_watch',
+  'favorite',
+];
+
+const detailsScrollCache = new Map<string, number>();
+
+export function MobileDetailsPage({ apiName, url }: MobileDetailsPageProps) {
+  const {
+    goBack,
+    library,
+    refreshLibrary,
+    openResumeModal,
+    openMediaDetails,
+    setActiveTab,
+    isKidsMode,
+    notify,
+  } = useApp();
+
+  const [details, setDetails] = useState<MediaDetails | null>(null);
+  const [meta, setMeta] = useState<EnrichedMediaMetadata | null>(null);
+  const [shelves, setShelves] = useState<RecommendationShelf[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [plotExpanded, setPlotExpanded] = useState(false);
+  const [selectedSeason, setSelectedSeason] = useState<number>(1);
+  const [statusSheetOpen, setStatusSheetOpen] = useState(false);
+  const [actorModal, setActorModal] = useState<ActorBioResult | null>(null);
+  const scrollRef = useRef<HTMLDivElement | null>(null);
+  const scrollKey = `${apiName}::${url}`;
+
+  // Restore saved scroll position when returning to this Details screen.
+  useEffect(() => {
+    if (!details) return;
+    const saved = detailsScrollCache.get(scrollKey);
+    if (saved && scrollRef.current) {
+      requestAnimationFrame(() => {
+        if (scrollRef.current) scrollRef.current.scrollTop = saved;
+      });
+    }
+  }, [details, scrollKey]);
+
+  // Register Details sub-back handler so Back closes actor modal / status sheet first.
+  useEffect(() => {
+    const win = window as unknown as {
+      __csMobileSubBackMap?: Record<string, (() => boolean) | undefined>;
+    };
+    if (!win.__csMobileSubBackMap) win.__csMobileSubBackMap = {};
+    win.__csMobileSubBackMap.details = () => {
+      if (actorModal) {
+        setActorModal(null);
+        return true;
+      }
+      if (statusSheetOpen) {
+        setStatusSheetOpen(false);
+        return true;
+      }
+      return false;
+    };
+    return () => {
+      if (win.__csMobileSubBackMap) delete win.__csMobileSubBackMap.details;
+    };
+  }, [actorModal, statusSheetOpen]);
+
+  const savedEntry = useMemo(
+    () => library.find((l) => l.apiName === apiName && l.url === url) ?? null,
+    [apiName, library, url],
+  );
+
+  useEffect(() => {
+    let cancelled = false;
+    setLoading(true);
+    setDetails(null);
+    setMeta(null);
+    setShelves([]);
+
+    api
+      .getMediaDetails(apiName, url)
+      .then((res) => {
+        if (cancelled) return;
+        setDetails(res);
+        const firstSeason = res.episodes.find((e) => e.season != null)?.season ?? 1;
+        setSelectedSeason(firstSeason);
+
+        const imdbId =
+          res.externalIds?.imdb ?? res.externalIds?.imdbid ?? undefined;
+        api
+          .enrichMediaMetadata({
+            title: res.name,
+            year: res.year ?? undefined,
+            tvType: res.tvType,
+            existingActors: res.actors,
+            imdbId,
+          })
+          .then((m) => {
+            if (!cancelled) setMeta(m);
+          })
+          .catch(() => {});
+
+        api
+          .getSmartRecommendations({
+            title: res.name,
+            tvType: res.tvType,
+            genres: res.tags,
+            actors: res.actors,
+            year: res.year ?? undefined,
+            kidsMode: isKidsMode,
+          })
+          .then((s) => {
+            if (!cancelled && Array.isArray(s)) setShelves(s);
+          })
+          .catch(() => {});
+      })
+      .catch((err) => {
+        if (!cancelled) notify(extractErrorMessage(err), 'error');
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [apiName, isKidsMode, notify, url]);
+
+  const setLibraryStatus = useCallback(
+    async (status: LibraryStatus | null) => {
+      if (!details) return;
+      try {
+        if (status === null && savedEntry) {
+          await api.removeLibraryItem(savedEntry.id);
+        } else if (status !== null) {
+          await api.upsertLibraryItem({
+            id: savedEntry?.id || `${details.apiName}::${details.url}`,
+            apiName: details.apiName,
+            url: details.url,
+            name: details.name,
+            posterUrl: details.posterUrl,
+            tvType: details.tvType,
+            status,
+            updatedAt: Math.floor(Date.now() / 1000),
+          });
+        }
+        await refreshLibrary();
+        setStatusSheetOpen(false);
+        notify(
+          status ? `Saved as ${LIBRARY_STATUS_LABELS[status]}` : 'Removed from library',
+          'success',
+        );
+      } catch (err) {
+        notify(extractErrorMessage(err), 'error');
+      }
+    },
+    [details, notify, refreshLibrary, savedEntry],
+  );
+
+  const handlePlay = (episodeIndex?: number) => {
+    if (!details) return;
+    if (details.movieData && episodeIndex == null) {
+      openResumeModal({
+        apiName: details.apiName,
+        mediaUrl: details.url,
+        title: details.name,
+        posterUrl: details.posterUrl,
+        episodeData: details.movieData,
+        startSecs: 0,
+        tvType: details.tvType,
+        externalIds: details.externalIds,
+      });
+      return;
+    }
+    const idx = episodeIndex ?? 0;
+    const ep = details.episodes[idx];
+    if (!ep) return;
+    openResumeModal({
+      apiName: details.apiName,
+      mediaUrl: details.url,
+      title: details.name,
+      posterUrl: details.posterUrl,
+      episodeData: ep.data,
+      episodeName: ep.name,
+      season: ep.season,
+      episode: ep.episode,
+      episodes: details.episodes,
+      currentEpisodeIndex: idx,
+      startSecs: 0,
+      tvType: details.tvType,
+      externalIds: details.externalIds,
+    });
+  };
+
+  const handleShare = async () => {
+    if (!details) return;
+    const text = `${details.name}${details.year ? ` (${details.year})` : ''}\n${details.url}`;
+    try {
+      if (navigator.share) {
+        await navigator.share({ title: details.name, text, url: details.url });
+      } else if (navigator.clipboard) {
+        await navigator.clipboard.writeText(text);
+        notify('Copied link to clipboard', 'success');
+      }
+    } catch {
+      // ignore cancel
+    }
+  };
+
+  const seasons = useMemo(() => {
+    if (!details) return [];
+    const set = new Set<number>();
+    details.episodes.forEach((e) => set.add(e.season ?? 1));
+    return Array.from(set).sort((a, b) => a - b);
+  }, [details]);
+
+  const seasonEpisodes = useMemo(() => {
+    if (!details) return [];
+    return details.episodes
+      .map((ep, idx) => ({ ep, idx }))
+      .filter(({ ep }) => (ep.season ?? 1) === selectedSeason);
+  }, [details, selectedSeason]);
+
+  const castList = useMemo(() => {
+    if (meta?.actors && meta.actors.length > 0) return meta.actors.slice(0, 12);
+    return (details?.actors ?? []).slice(0, 12).map((name) => ({
+      name,
+      role: null,
+      imageUrl: null,
+    }));
+  }, [details?.actors, meta?.actors]);
+
+  const genres = useMemo(() => {
+    const merged = [...(details?.tags ?? []), ...(meta?.genres ?? [])];
+    return Array.from(new Set(merged.filter(Boolean))).slice(0, 6);
+  }, [details?.tags, meta?.genres]);
+
+  if (loading || !details) {
+    return (
+      <div className="flex h-full flex-col bg-[var(--bg-stage)] text-[var(--text-primary)]">
+        <div
+          style={{ paddingTop: 'calc(var(--cs-inset-top, 38px) + 10px)' }}
+          className="flex items-center px-3 pb-2"
+        >
+          <button
+            type="button"
+            onClick={goBack}
+            className="flex h-9 w-9 items-center justify-center rounded-full bg-[var(--bg-control)] text-[var(--text-primary)]"
+          >
+            <ArrowLeft className="h-5 w-5" />
+          </button>
+        </div>
+        <div className="flex flex-1 items-center justify-center">
+          <Loader2 className="h-8 w-8 animate-spin text-[var(--accent-brand)]" />
+        </div>
+      </div>
+    );
+  }
+
+  const backdropSrc = meta?.backdropUrl || details.backgroundPosterUrl || details.posterUrl;
+  const isMovie = Boolean(details.movieData) || details.episodes.length === 0;
+  const ratingText = details.rating ? `${details.rating.toFixed(1)}/10.0` : null;
+
+  return (
+    <div
+      ref={scrollRef}
+      onScroll={(e) => {
+        detailsScrollCache.set(scrollKey, e.currentTarget.scrollTop);
+      }}
+      className="relative h-full w-full overflow-y-auto bg-[var(--bg-stage)] pb-24 text-[var(--text-primary)]"
+    >
+      {/* Top Action Bar */}
+      <div
+        style={{
+          paddingTop: 'calc(var(--cs-inset-top, 38px) + 10px)',
+          backgroundColor: 'color-mix(in srgb, var(--bg-stage) 85%, transparent)',
+        }}
+        className="sticky top-0 z-30 flex items-center justify-between px-2.5 pb-2 backdrop-blur-md"
+      >
+        <button
+          type="button"
+          onClick={goBack}
+          aria-label="Back"
+          className="flex h-9 w-9 items-center justify-center rounded-full text-[var(--text-primary)] active:bg-[var(--bg-control)]"
+        >
+          <ArrowLeft className="h-5 w-5" />
+        </button>
+        <div className="flex items-center gap-1">
+          <button
+            type="button"
+            onClick={() => notify('Select External Player in player menu to cast', 'info')}
+            aria-label="Cast"
+            className="flex h-9 w-9 items-center justify-center rounded-full text-[var(--text-primary)] active:bg-[var(--bg-control)]"
+          >
+            <Cast className="h-5 w-5" />
+          </button>
+          <button
+            type="button"
+            onClick={() => void setLibraryStatus(savedEntry?.status === 'favorite' ? null : 'favorite')}
+            aria-label="Favorite"
+            className="flex h-9 w-9 items-center justify-center rounded-full text-[var(--text-primary)] active:bg-[var(--bg-control)]"
+          >
+            <Heart
+              className={`h-5 w-5 ${
+                savedEntry?.status === 'favorite' ? 'fill-rose-500 text-rose-500' : ''
+              }`}
+            />
+          </button>
+          <button
+            type="button"
+            onClick={() => void handleShare()}
+            aria-label="Share"
+            className="flex h-9 w-9 items-center justify-center rounded-full text-[var(--text-primary)] active:bg-[var(--bg-control)]"
+          >
+            <Share2 className="h-5 w-5" />
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              try {
+                window.open(details.url, '_blank', 'noopener,noreferrer');
+              } catch {
+                // ignore
+              }
+            }}
+            aria-label="Open source URL"
+            className="flex h-9 w-9 items-center justify-center rounded-full text-[var(--text-primary)] active:bg-[var(--bg-control)]"
+          >
+            <Globe className="h-5 w-5" />
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab('search')}
+            aria-label="Search"
+            className="flex h-9 w-9 items-center justify-center rounded-full text-[var(--text-primary)] active:bg-[var(--bg-control)]"
+          >
+            <Search className="h-5 w-5" />
+          </button>
+        </div>
+      </div>
+
+      {/* Edge-to-edge 16:9 backdrop */}
+      <div className="keep-dark-overlay relative aspect-[16/10] w-full overflow-hidden bg-[var(--bg-card)]">
+        <ProxiedImage
+          src={backdropSrc}
+          alt={details.name}
+          className="h-full w-full object-cover"
+        />
+        <div
+          style={{
+            background: 'linear-gradient(to top, var(--bg-stage) 0%, transparent 100%)',
+          }}
+          className="pointer-events-none absolute inset-x-0 bottom-0 h-20"
+        />
+      </div>
+
+      {/* Title, Meta & Plot */}
+      <div className="px-4 pt-2">
+        <h1 className="text-2xl font-extrabold tracking-tight text-[var(--text-primary)]">
+          {details.name}
+        </h1>
+        <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-[var(--text-secondary)]">
+          <span className="rounded-md bg-[var(--bg-control)] px-2 py-0.5 font-semibold text-[var(--text-primary)]">
+            {details.apiName}
+          </span>
+          <span>{isMovie ? 'Movie' : 'Series'}</span>
+          {details.year && <span>{details.year}</span>}
+          {ratingText && <span className="text-[var(--accent-brand)] font-semibold">{ratingText}</span>}
+        </div>
+
+        {(details.plot || meta?.description) && (
+          <p
+            onClick={() => setPlotExpanded((v) => !v)}
+            className={`mt-3 text-[13px] leading-relaxed text-[var(--text-secondary)] ${
+              plotExpanded ? '' : 'line-clamp-4'
+            }`}
+          >
+            {details.plot || meta?.description}
+          </p>
+        )}
+
+        {/* Circular Cast Row */}
+        {castList.length > 0 && (
+          <div className="no-scrollbar mt-5 flex gap-3.5 overflow-x-auto pb-1">
+            {castList.map((actor) => (
+              <button
+                key={actor.name}
+                type="button"
+                onClick={() =>
+                  void api
+                    .getActorBio(actor.name)
+                    .then((bio) => setActorModal(bio))
+                    .catch(() => {})
+                }
+                className="flex w-[78px] shrink-0 flex-col items-center text-center"
+              >
+                <div className="h-[68px] w-[68px] overflow-hidden rounded-full bg-[var(--bg-control)]">
+                  {actor.imageUrl ? (
+                    <ProxiedImage
+                      src={actor.imageUrl}
+                      alt={actor.name}
+                      className="h-full w-full object-cover"
+                    />
+                  ) : (
+                    <div className="flex h-full w-full items-center justify-center text-sm font-bold text-[var(--text-muted)]">
+                      {actor.name.slice(0, 1)}
+                    </div>
+                  )}
+                </div>
+                <p className="mt-1.5 line-clamp-2 text-[11px] font-semibold leading-tight text-[var(--text-primary)]">
+                  {actor.name}
+                </p>
+                {actor.role && (
+                  <p className="line-clamp-1 text-[10px] text-[var(--text-muted)]">
+                    {actor.role}
+                  </p>
+                )}
+              </button>
+            ))}
+          </div>
+        )}
+
+        {/* Genre Pills */}
+        {genres.length > 0 && (
+          <div className="no-scrollbar mt-4 flex gap-2 overflow-x-auto">
+            {genres.map((g) => (
+              <span
+                key={g}
+                className="shrink-0 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-card)] px-3.5 py-1.5 text-xs font-medium text-[var(--text-primary)]"
+              >
+                {g}
+              </span>
+            ))}
+          </div>
+        )}
+
+        {/* Primary Play & Download Buttons */}
+        <div className="mt-5 space-y-2.5">
+          <button
+            type="button"
+            onClick={() => handlePlay(isMovie ? undefined : 0)}
+            className="flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-[var(--accent-brand)] text-sm font-bold text-[#14171C] active:scale-[0.98] transition-transform"
+          >
+            <Play className="h-4 w-4 fill-[#14171C]" />
+            {isMovie ? 'Play Movie' : `Play ${details.episodes[0]?.name || 'Episode 1'}`}
+          </button>
+          <button
+            type="button"
+            onClick={() => handlePlay(isMovie ? undefined : 0)}
+            className="flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-[var(--bg-card)] text-sm font-semibold text-[var(--text-primary)] ring-1 ring-[var(--border-hairline)] active:scale-[0.98] transition-transform"
+          >
+            <Download className="h-4 w-4" />
+            Download / Sources
+          </button>
+        </div>
+
+        {/* Episodes List for TV Series */}
+        {!isMovie && details.episodes.length > 0 && (
+          <div className="mt-6">
+            <div className="mb-3 flex items-center justify-between">
+              <h2 className="text-base font-bold">Episodes</h2>
+              {seasons.length > 1 && (
+                <select
+                  value={selectedSeason}
+                  onChange={(e) => setSelectedSeason(Number(e.target.value))}
+                  className="rounded-lg bg-[var(--bg-control)] px-2.5 py-1 text-xs font-semibold text-[var(--text-primary)] focus:outline-none"
+                >
+                  {seasons.map((s) => (
+                    <option key={s} value={s}>
+                      Season {s}
+                    </option>
+                  ))}
+                </select>
+              )}
+            </div>
+            <div className="space-y-2">
+              {seasonEpisodes.map(({ ep, idx }) => (
+                <button
+                  key={`${ep.data}-${idx}`}
+                  type="button"
+                  onClick={() => handlePlay(idx)}
+                  className="flex w-full items-center gap-3 rounded-2xl bg-[var(--bg-card)] p-2.5 text-left ring-1 ring-[var(--border-hairline)] active:bg-[var(--bg-control)]"
+                >
+                  <div className="keep-dark-overlay relative h-14 w-24 shrink-0 overflow-hidden rounded-lg bg-[var(--bg-control)]">
+                    <ProxiedImage
+                      src={ep.posterUrl || details.posterUrl}
+                      alt={ep.name || `Ep ${ep.episode ?? idx + 1}`}
+                      className="h-full w-full object-cover"
+                    />
+                    <span className="absolute inset-0 flex items-center justify-center bg-black/35">
+                      <Play className="h-4 w-4 fill-white text-white" />
+                    </span>
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-xs font-bold text-[var(--text-primary)]">
+                      {ep.episode != null ? `${ep.episode}. ` : ''}
+                      {ep.name || `Episode ${idx + 1}`}
+                    </p>
+                    {ep.description && (
+                      <p className="mt-0.5 line-clamp-2 text-[11px] text-[var(--text-secondary)]">
+                        {ep.description}
+                      </p>
+                    )}
+                  </div>
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* Smart Recommendations */}
+        {shelves.map((shelf) =>
+          shelf.items.length > 0 ? (
+            <section key={shelf.title} className="mt-6">
+              <h2 className="mb-2.5 text-base font-bold">{shelf.title}</h2>
+              <div className="no-scrollbar flex gap-2.5 overflow-x-auto pb-1">
+                {shelf.items.slice(0, 12).map((item, idx) => (
+                  <button
+                    key={`${item.url}-${idx}`}
+                    type="button"
+                    onClick={() => openMediaDetails(item.apiName, item.url, item)}
+                    className="flex w-[108px] shrink-0 flex-col text-left"
+                  >
+                    <div className="aspect-[2/3] w-full overflow-hidden rounded-xl bg-[var(--bg-card)]">
+                      <ProxiedImage
+                        src={item.posterUrl}
+                        alt={item.name}
+                        className="h-full w-full object-cover"
+                      />
+                    </div>
+                    <p className="mt-1 line-clamp-2 text-[11px] text-[var(--text-primary)]">
+                      {item.name}
+                    </p>
+                  </button>
+                ))}
+              </div>
+            </section>
+          ) : null,
+        )}
+      </div>
+
+      {/* Floating bottom-right Status/Bookmark pill */}
+      <button
+        type="button"
+        onClick={() => setStatusSheetOpen(true)}
+        className="fixed right-4 bottom-5 z-30 inline-flex items-center gap-2 rounded-2xl bg-[var(--bg-elevated)] px-4 py-3 text-xs font-semibold text-[var(--text-primary)] shadow-2xl ring-1 ring-[var(--border-hairline)] active:scale-95"
+      >
+        <Bookmark
+          className={`h-4 w-4 ${savedEntry ? 'fill-[var(--accent-brand)] text-[var(--accent-brand)]' : ''}`}
+        />
+        <span>
+          {savedEntry ? LIBRARY_STATUS_LABELS[savedEntry.status] : 'Save'}
+        </span>
+      </button>
+
+      {/* Status selector sheet */}
+      {statusSheetOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-end bg-black/70"
+          onClick={() => setStatusSheetOpen(false)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full rounded-t-3xl bg-[var(--bg-elevated)] px-4 pt-4 pb-8 text-[var(--text-primary)]"
+          >
+            <div className="mb-3 flex items-center justify-between">
+              <h3 className="text-base font-bold">Watch Status</h3>
+              <button
+                type="button"
+                onClick={() => setStatusSheetOpen(false)}
+                className="flex h-8 w-8 items-center justify-center rounded-full bg-[var(--bg-control)]"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="space-y-1.5">
+              {STATUS_OPTIONS.map((st) => (
+                <button
+                  key={st}
+                  type="button"
+                  onClick={() => void setLibraryStatus(st)}
+                  className={`w-full rounded-2xl px-4 py-3 text-left text-sm ${
+                    savedEntry?.status === st
+                      ? 'bg-[var(--accent-brand-soft)] font-semibold text-[var(--accent-brand)]'
+                      : 'bg-[var(--bg-control)] text-[var(--text-primary)]'
+                  }`}
+                >
+                  {LIBRARY_STATUS_LABELS[st]}
+                </button>
+              ))}
+              {savedEntry && (
+                <button
+                  type="button"
+                  onClick={() => void setLibraryStatus(null)}
+                  className="w-full rounded-2xl bg-red-500/15 px-4 py-3 text-left text-sm font-semibold text-red-400"
+                >
+                  Remove from Library
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Actor Bio modal */}
+      {actorModal && (
+        <div
+          className="fixed inset-0 z-50 flex items-end bg-black/75"
+          onClick={() => setActorModal(null)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="max-h-[75vh] w-full overflow-y-auto rounded-t-3xl bg-[var(--bg-elevated)] p-5 text-[var(--text-primary)]"
+          >
+            <div className="mb-3 flex items-center justify-between">
+              <h3 className="text-lg font-bold">{actorModal.name}</h3>
+              <button
+                type="button"
+                onClick={() => setActorModal(null)}
+                className="rounded-full bg-[var(--bg-control)] p-1.5"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <p className="text-xs leading-relaxed text-[var(--text-secondary)]">
+              {actorModal.summary || 'No biography available.'}
+            </p>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

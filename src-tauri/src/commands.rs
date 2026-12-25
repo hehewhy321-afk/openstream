@@ -1,0 +1,1151 @@
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use cs_core::models::{
+    ActorBioResult, AppSettings, BackupBundle, CustomCollection, DetectedPlayer,
+    DiscordPresencePayload, DownloadTask, EnrichedMediaMetadata, HomePageResponse, InstalledPlugin,
+    LibraryItem, LoadLinksResult, MediaDetails, PluginSettings, ProviderInfo, RecommendationShelf,
+    RepoPreview, RepositoryConfig, RuntimeStatus, SearchItem, SitePlugin, StorageStats,
+    SuggestedRepo, UserProfile, WatchProgress,
+};
+use cs_core::repo::RepoManager;
+use cs_proxy::{StreamMediaInfo, WatchTogetherHostInfo};
+use tauri::{AppHandle, Emitter, State};
+use tokio::task::JoinSet;
+use tracing::warn;
+
+use crate::metadata;
+use crate::native_player::{NativePlayerAvailability, NativePlayerOpenRequest};
+use crate::player;
+use crate::state::{AppState, RuntimeBootState};
+use crate::updater::{self, UpdateCheckResult};
+
+fn err_str(e: impl std::fmt::Display) -> String {
+    format!("{e:#}")
+}
+
+fn resolve_download_dir(settings: &AppSettings, default_dir: &Path) -> PathBuf {
+    if settings.download_dir.trim().is_empty() {
+        default_dir.to_path_buf()
+    } else {
+        PathBuf::from(settings.download_dir.trim())
+    }
+}
+
+#[tauri::command]
+pub fn get_runtime_boot_state(state: State<'_, AppState>) -> RuntimeBootState {
+    state.get_boot_state()
+}
+
+#[tauri::command]
+pub async fn get_runtime_status(state: State<'_, AppState>) -> Result<RuntimeStatus, String> {
+    Ok(state.runtime_status().await)
+}
+
+#[tauri::command]
+pub async fn restart_runtime(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<RuntimeStatus, String> {
+    match state.start_or_restart_bridge(Some(&app)).await {
+        Ok(status) => Ok(status),
+        Err(_) => {
+            let _ = state.emit_plugins_loaded().await;
+            Ok(state.runtime_status().await)
+        }
+    }
+}
+
+#[tauri::command]
+pub async fn get_runtime_logs(state: State<'_, AppState>) -> Result<Vec<String>, String> {
+    if let Some(bridge) = state.bridge.read().await.as_ref() {
+        return Ok(bridge.get_logs().await);
+    }
+    let captured = state.last_runtime_logs.read().await.clone();
+    if !captured.is_empty() {
+        return Ok(captured);
+    }
+    if let Some(err) = state.last_runtime_error.read().await.as_ref() {
+        return Ok(vec![format!("[runtime error] {err}")]);
+    }
+    Ok(Vec::new())
+}
+
+#[tauri::command]
+pub async fn list_repos(state: State<'_, AppState>) -> Result<Vec<RepositoryConfig>, String> {
+    state.db.list_repos().map_err(err_str)
+}
+
+#[tauri::command]
+pub async fn add_repo(
+    state: State<'_, AppState>,
+    url: String,
+) -> Result<RepositoryConfig, String> {
+    let client = state.http_client();
+    let repo = RepoManager::fetch_repo(&client, url.trim())
+        .await
+        .map_err(err_str)?;
+    state.db.upsert_repo(&repo).map_err(err_str)?;
+    Ok(repo)
+}
+
+#[tauri::command]
+pub async fn remove_repo(state: State<'_, AppState>, repo_id: String) -> Result<(), String> {
+    state.db.delete_repo(&repo_id).map_err(err_str)
+}
+
+#[tauri::command]
+pub async fn fetch_repo_plugins(
+    state: State<'_, AppState>,
+    repo_url: String,
+) -> Result<Vec<SitePlugin>, String> {
+    let client = state.http_client();
+    RepoManager::fetch_repo_plugins(&client, repo_url.trim())
+        .await
+        .map_err(err_str)
+}
+
+#[tauri::command]
+pub async fn preview_repo(
+    state: State<'_, AppState>,
+    url: String,
+) -> Result<RepoPreview, String> {
+    let existing = state.db.list_repos().map_err(err_str)?;
+    let client = state.http_client();
+    RepoManager::preview_repo(&client, url.trim(), &existing)
+        .await
+        .map_err(err_str)
+}
+
+#[tauri::command]
+pub async fn fetch_suggested_repos(
+    state: State<'_, AppState>,
+) -> Result<Vec<SuggestedRepo>, String> {
+    let client = state.http_client();
+    Ok(RepoManager::fetch_suggested_repos(&client).await)
+}
+
+#[tauri::command]
+pub async fn list_installed_plugins(
+    state: State<'_, AppState>,
+) -> Result<Vec<InstalledPlugin>, String> {
+    state.db.list_installed_plugins().map_err(err_str)
+}
+
+#[tauri::command]
+pub async fn install_plugin(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    plugin: SitePlugin,
+) -> Result<InstalledPlugin, String> {
+    let client = state.http_client();
+    let installed =
+        RepoManager::download_plugin_cs3(&client, &plugin, &state.paths.plugins_dir)
+            .await
+            .map_err(err_str)?;
+
+    state
+        .db
+        .upsert_installed_plugin(&installed)
+        .map_err(err_str)?;
+
+    if installed.enabled {
+        if state.bridge.read().await.is_none() {
+            state
+                .start_or_restart_bridge(Some(&app))
+                .await
+                .map_err(err_str)?;
+        }
+        if let Some(bridge) = state.bridge.read().await.as_ref() {
+            bridge
+                .load_plugin(&installed.internal_name, Path::new(&installed.file_path))
+                .await
+                .map_err(err_str)?;
+        }
+    }
+
+    let _ = state.emit_plugins_loaded().await;
+
+    Ok(installed)
+}
+
+#[tauri::command]
+pub async fn import_local_cs3(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    file_path: String,
+) -> Result<InstalledPlugin, String> {
+    let installed =
+        RepoManager::import_local_cs3(Path::new(&file_path), &state.paths.plugins_dir)
+            .map_err(err_str)?;
+
+    state
+        .db
+        .upsert_installed_plugin(&installed)
+        .map_err(err_str)?;
+
+    if installed.enabled {
+        if state.bridge.read().await.is_none() {
+            state
+                .start_or_restart_bridge(Some(&app))
+                .await
+                .map_err(err_str)?;
+        }
+        if let Some(bridge) = state.bridge.read().await.as_ref() {
+            bridge
+                .load_plugin(&installed.internal_name, Path::new(&installed.file_path))
+                .await
+                .map_err(err_str)?;
+        }
+    }
+
+    let _ = state.emit_plugins_loaded().await;
+
+    Ok(installed)
+}
+
+#[tauri::command]
+pub async fn toggle_plugin(
+    state: State<'_, AppState>,
+    internal_name: String,
+    enabled: bool,
+) -> Result<InstalledPlugin, String> {
+    let plugin = state
+        .db
+        .set_plugin_enabled(&internal_name, enabled)
+        .map_err(err_str)?;
+
+    if let Some(bridge) = state.bridge.read().await.as_ref() {
+        if enabled {
+            bridge
+                .load_plugin(&plugin.internal_name, Path::new(&plugin.file_path))
+                .await
+                .map_err(err_str)?;
+        } else {
+            bridge
+                .unload_plugin(&plugin.internal_name)
+                .await
+                .map_err(err_str)?;
+        }
+    }
+
+    let _ = state.emit_plugins_loaded().await;
+
+    Ok(plugin)
+}
+
+#[tauri::command]
+pub async fn uninstall_plugin(
+    state: State<'_, AppState>,
+    internal_name: String,
+) -> Result<(), String> {
+    let plugins = state.db.list_installed_plugins().map_err(err_str)?;
+    let existing = plugins.into_iter().find(|p| p.internal_name == internal_name);
+
+    if let Some(bridge) = state.bridge.read().await.as_ref() {
+        let _ = bridge.unload_plugin(&internal_name).await;
+    }
+
+    if let Some(plugin) = existing {
+        let file = Path::new(&plugin.file_path);
+        if file.exists() {
+            let _ = std::fs::remove_file(file);
+        }
+    }
+
+    state
+        .db
+        .delete_installed_plugin(&internal_name)
+        .map_err(err_str)?;
+
+    let _ = state.emit_plugins_loaded().await;
+
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn check_plugin_updates(state: State<'_, AppState>) -> Result<Vec<SitePlugin>, String> {
+    let installed = state.db.list_installed_plugins().map_err(err_str)?;
+    if installed.is_empty() {
+        return Ok(Vec::new());
+    }
+
+    let repos = state.db.list_repos().map_err(err_str)?;
+    let installed_versions: HashMap<String, i64> = installed
+        .into_iter()
+        .map(|p| (p.internal_name, p.version))
+        .collect();
+
+    let client = state.http_client();
+    let mut updates = Vec::new();
+    for repo in repos.into_iter().filter(|r| r.enabled) {
+        match RepoManager::fetch_repo_plugins(&client, &repo.url).await {
+            Ok(remote_plugins) => {
+                for remote in remote_plugins {
+                    if let Some(&local_ver) = installed_versions.get(&remote.internal_name) {
+                        if remote.version > local_ver {
+                            updates.push(remote);
+                        }
+                    }
+                }
+            }
+            Err(err) => {
+                warn!("Failed to check updates from repo '{}': {err}", repo.url);
+            }
+        }
+    }
+
+    Ok(updates)
+}
+
+#[tauri::command]
+pub async fn get_plugin_settings(
+    state: State<'_, AppState>,
+    plugin_id: String,
+) -> Result<PluginSettings, String> {
+    let bridge = state.require_bridge().await?;
+    bridge.get_plugin_settings(&plugin_id).await.map_err(err_str)
+}
+
+#[tauri::command]
+pub async fn save_plugin_settings(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    plugin_id: String,
+    domain_overrides: HashMap<String, String>,
+    entries: HashMap<String, String>,
+) -> Result<PluginSettings, String> {
+    let bridge = state.require_bridge().await?;
+    let updated = bridge
+        .save_plugin_settings(&plugin_id, domain_overrides, entries)
+        .await
+        .map_err(err_str)?;
+    let _ = app.emit("plugins-loaded", bridge.list_providers().await.unwrap_or_default());
+    Ok(updated)
+}
+
+#[tauri::command]
+pub async fn list_providers(state: State<'_, AppState>) -> Result<Vec<ProviderInfo>, String> {
+    let Some(bridge) = state.bridge.read().await.as_ref().cloned() else {
+        return Ok(Vec::new());
+    };
+    bridge.list_providers().await.map_err(err_str)
+}
+
+#[tauri::command]
+pub async fn refresh_providers(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<Vec<ProviderInfo>, String> {
+    if state.bridge.read().await.is_none() {
+        state
+            .start_or_restart_bridge(Some(&app))
+            .await
+            .map_err(err_str)?;
+    }
+
+    let bridge = state.require_bridge().await?;
+    let providers = bridge.list_providers().await.map_err(err_str)?;
+    let _ = app.emit("plugins-loaded", &providers);
+    Ok(providers)
+}
+
+#[tauri::command]
+pub async fn get_home_page(
+    state: State<'_, AppState>,
+    api_name: String,
+    page: u32,
+    request_id: Option<String>,
+) -> Result<HomePageResponse, String> {
+    let bridge = state.require_bridge().await?;
+    bridge
+        .get_main_page_with_request(&api_name, page, request_id.as_deref())
+        .await
+        .map_err(err_str)
+}
+
+#[tauri::command]
+pub async fn search_provider(
+    state: State<'_, AppState>,
+    api_name: String,
+    query: String,
+    page: u32,
+) -> Result<Vec<SearchItem>, String> {
+    let bridge = state.require_bridge().await?;
+    bridge.search(&api_name, &query, page).await.map_err(err_str)
+}
+
+#[tauri::command]
+pub async fn search_all_providers(
+    state: State<'_, AppState>,
+    query: String,
+) -> Result<Vec<SearchItem>, String> {
+    let bridge = state.require_bridge().await?;
+    let providers = bridge.list_providers().await.map_err(err_str)?;
+
+    let mut set = JoinSet::new();
+    for provider in providers {
+        let b = Arc::clone(&bridge);
+        let q = query.clone();
+        set.spawn(async move {
+            let res = if provider.has_quick_search {
+                b.quick_search(&provider.name, &q).await
+            } else {
+                b.search(&provider.name, &q, 1).await
+            };
+            (provider.name, res)
+        });
+    }
+
+    let mut results = Vec::new();
+    while let Some(joined) = set.join_next().await {
+        match joined {
+            Ok((_name, Ok(items))) => results.extend(items),
+            Ok((name, Err(err))) => warn!("Provider '{name}' failed during global search: {err}"),
+            Err(err) => warn!("Search task join error: {err}"),
+        }
+    }
+
+    Ok(results)
+}
+
+#[tauri::command]
+pub async fn get_media_details(
+    state: State<'_, AppState>,
+    api_name: String,
+    url: String,
+) -> Result<MediaDetails, String> {
+    let bridge = state.require_bridge().await?;
+    bridge.load(&api_name, &url).await.map_err(err_str)
+}
+
+#[tauri::command]
+pub async fn get_stream_links(
+    state: State<'_, AppState>,
+    api_name: String,
+    data: String,
+    stream_id: Option<String>,
+) -> Result<LoadLinksResult, String> {
+    let bridge = state.require_bridge().await?;
+    bridge
+        .load_links_streaming(&api_name, &data, stream_id.as_deref())
+        .await
+        .map_err(err_str)
+}
+
+#[tauri::command]
+pub async fn create_stream_session(
+    state: State<'_, AppState>,
+    url: String,
+    referer: Option<String>,
+    headers: Option<HashMap<String, String>>,
+    link_type: Option<String>,
+) -> Result<String, String> {
+    Ok(state.proxy.register_stream_with_kind(
+        url,
+        referer,
+        headers.unwrap_or_default(),
+        link_type.as_deref(),
+    ))
+}
+
+#[tauri::command]
+pub async fn get_cast_stream_url(
+    state: State<'_, AppState>,
+    url: String,
+    referer: Option<String>,
+    headers: Option<HashMap<String, String>>,
+    link_type: Option<String>,
+) -> Result<String, String> {
+    state
+        .proxy
+        .register_cast_stream(
+            url,
+            referer,
+            headers.unwrap_or_default(),
+            link_type.as_deref(),
+        )
+        .await
+        .map_err(err_str)
+}
+
+#[tauri::command]
+pub async fn start_watch_together_host(
+    state: State<'_, AppState>,
+    room_code: Option<String>,
+) -> Result<WatchTogetherHostInfo, String> {
+    state
+        .proxy
+        .start_watch_together_host(room_code)
+        .await
+        .map_err(err_str)
+}
+
+#[tauri::command]
+pub async fn probe_stream_tracks(
+    state: State<'_, AppState>,
+    url: String,
+    referer: Option<String>,
+    headers: Option<HashMap<String, String>>,
+) -> Result<StreamMediaInfo, String> {
+    Ok(state
+        .proxy
+        .probe_url_tracks(&url, referer.as_deref(), &headers.unwrap_or_default())
+        .await)
+}
+
+#[tauri::command]
+pub async fn create_subtitle_url(
+    state: State<'_, AppState>,
+    url: String,
+    headers: Option<HashMap<String, String>>,
+) -> Result<String, String> {
+    Ok(state
+        .proxy
+        .register_subtitle(url, headers.unwrap_or_default()))
+}
+
+#[tauri::command]
+pub fn get_proxy_base_url(state: State<'_, AppState>) -> String {
+    state.proxy.base_url()
+}
+
+#[tauri::command]
+pub async fn create_image_proxy_url(
+    state: State<'_, AppState>,
+    url: String,
+    referer: Option<String>,
+) -> Result<String, String> {
+    Ok(state.proxy.image_proxy_url(&url, referer.as_deref()))
+}
+
+#[tauri::command]
+pub async fn detect_external_players() -> Result<Vec<DetectedPlayer>, String> {
+    tokio::task::spawn_blocking(player::detect_external_players)
+        .await
+        .map_err(err_str)
+}
+
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+pub async fn launch_external_player(
+    state: State<'_, AppState>,
+    player_id: String,
+    url: String,
+    referer: Option<String>,
+    headers: Option<HashMap<String, String>>,
+    subtitle_url: Option<String>,
+    title: Option<String>,
+    start_secs: Option<f64>,
+    progress_context: Option<WatchProgress>,
+) -> Result<(), String> {
+    let settings = state.db.get_settings().unwrap_or_default();
+    let custom_path = settings.custom_player_path.clone();
+    let db = Arc::clone(&state.db);
+
+    let handle = tokio::task::spawn_blocking(move || {
+        player::launch_external_player(
+            db,
+            &player_id,
+            custom_path.as_deref(),
+            &url,
+            referer.as_deref(),
+            headers.as_ref(),
+            subtitle_url.as_deref(),
+            title.as_deref(),
+            start_secs,
+            progress_context,
+        )
+    })
+    .await
+    .map_err(err_str)?
+    .map_err(err_str)?;
+
+    if let Some(ipc_task) = handle {
+        state.set_mpv_ipc_task(ipc_task).await;
+    }
+
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn native_player_available(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<NativePlayerAvailability, String> {
+    let controller = Arc::clone(&state.native_player);
+    tokio::task::spawn_blocking(move || controller.availability(Some(&app)))
+        .await
+        .map_err(err_str)
+}
+
+#[tauri::command]
+pub async fn native_player_open(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    mut req: NativePlayerOpenRequest,
+) -> Result<(), String> {
+    if req.allow_insecure_ssl.is_none() || req.stream_performance_mode.is_none() {
+        if let Ok(settings) = state.db.get_settings() {
+            if req.allow_insecure_ssl.is_none() {
+                req.allow_insecure_ssl = Some(settings.allow_insecure_ssl);
+            }
+            if req.stream_performance_mode.is_none() {
+                req.stream_performance_mode = Some(settings.stream_performance_mode);
+            }
+        }
+    }
+    let controller = Arc::clone(&state.native_player);
+    let diag_path = Some(state.paths.data_dir.join("player-diag.json"));
+    tokio::task::spawn_blocking(move || controller.open(&app, req, diag_path))
+        .await
+        .map_err(err_str)?
+}
+
+#[tauri::command]
+pub async fn native_player_command(
+    state: State<'_, AppState>,
+    action: String,
+    value: Option<serde_json::Value>,
+) -> Result<(), String> {
+    let controller = Arc::clone(&state.native_player);
+    tokio::task::spawn_blocking(move || controller.command(&action, value))
+        .await
+        .map_err(err_str)?
+}
+
+#[tauri::command]
+pub async fn native_player_close(state: State<'_, AppState>) -> Result<(), String> {
+    let controller = Arc::clone(&state.native_player);
+    tokio::task::spawn_blocking(move || controller.close())
+        .await
+        .map_err(err_str)
+}
+
+#[tauri::command]
+pub fn release_player_memory(state: State<'_, AppState>) {
+    state.proxy.clear_media_sessions();
+    crate::native_player::trim_process_working_set();
+}
+
+#[tauri::command]
+pub fn set_window_fullscreen(_window: tauri::WebviewWindow, fullscreen: bool) -> Result<(), String> {
+    let body = serde_json::json!({ "fullscreen": fullscreen }).to_string();
+    let _ = crate::android_bridge::post_json("/window/fullscreen", &body)?;
+    Ok(())
+}
+
+#[tauri::command]
+pub fn is_window_fullscreen(_window: tauri::WebviewWindow) -> Result<bool, String> {
+    Ok(false)
+}
+
+#[tauri::command]
+pub fn set_window_popup_mode(
+    _window: tauri::WebviewWindow,
+    _state: State<'_, AppState>,
+    enabled: bool,
+) -> Result<bool, String> {
+    if enabled {
+        let (status, _) = crate::android_bridge::post_empty("/window/pip")?;
+        return Ok((200..300).contains(&status));
+    }
+    Ok(false)
+}
+
+#[tauri::command]
+pub fn start_window_drag(_window: tauri::WebviewWindow) -> Result<(), String> {
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn enrich_media_metadata(
+    state: State<'_, AppState>,
+    title: String,
+    year: Option<i32>,
+    tv_type: Option<String>,
+    existing_actors: Option<Vec<String>>,
+    imdb_id: Option<String>,
+) -> Result<EnrichedMediaMetadata, String> {
+    let client = state.http_client();
+    let actors = existing_actors.unwrap_or_default();
+    Ok(metadata::enrich_media_metadata_cached(
+        &client,
+        &state.metadata_cache,
+        &title,
+        year,
+        tv_type.as_deref(),
+        &actors,
+        imdb_id.as_deref(),
+    )
+    .await)
+}
+
+#[tauri::command]
+pub async fn get_actor_bio(
+    state: State<'_, AppState>,
+    name: String,
+) -> Result<ActorBioResult, String> {
+    let client = state.http_client();
+    metadata::get_actor_bio_cached(&client, &state.metadata_cache, &name).await
+}
+
+#[allow(clippy::too_many_arguments)]
+#[tauri::command]
+pub async fn get_skip_segments(
+    state: State<'_, AppState>,
+    title: String,
+    tv_type: Option<String>,
+    season: Option<i32>,
+    episode: Option<i32>,
+    duration_secs: Option<f64>,
+    imdb_id: Option<String>,
+    mal_id: Option<i64>,
+) -> Result<Vec<cs_core::models::SkipSegment>, String> {
+    let client = state.http_client();
+    Ok(metadata::get_skip_segments_cached(
+        &client,
+        &state.metadata_cache,
+        &title,
+        tv_type.as_deref(),
+        season,
+        episode,
+        duration_secs,
+        imdb_id.as_deref(),
+        mal_id,
+    )
+    .await)
+}
+
+fn active_profile_id_from_state(state: &AppState) -> String {
+    state
+        .db
+        .get_settings()
+        .map(|s| s.active_profile_id)
+        .ok()
+        .filter(|id| !id.trim().is_empty())
+        .unwrap_or_else(|| "default".to_string())
+}
+
+#[tauri::command]
+pub async fn list_library(
+    state: State<'_, AppState>,
+    profile_id: Option<String>,
+) -> Result<Vec<LibraryItem>, String> {
+    let pid = profile_id
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or_else(|| active_profile_id_from_state(&state));
+    state.db.list_library_for_profile(&pid).map_err(err_str)
+}
+
+#[tauri::command]
+pub async fn upsert_library_item(
+    state: State<'_, AppState>,
+    mut item: LibraryItem,
+) -> Result<LibraryItem, String> {
+    if item.profile_id.trim().is_empty() || item.profile_id == "default" {
+        let active_pid = active_profile_id_from_state(&state);
+        item.profile_id = active_pid;
+    }
+    state.db.upsert_library_item(&item).map_err(err_str)?;
+    Ok(item)
+}
+
+#[tauri::command]
+pub async fn remove_library_item(state: State<'_, AppState>, id: String) -> Result<(), String> {
+    state.db.delete_library_item(&id).map_err(err_str)
+}
+
+#[tauri::command]
+pub async fn list_watch_history(
+    state: State<'_, AppState>,
+    profile_id: Option<String>,
+) -> Result<Vec<WatchProgress>, String> {
+    let pid = profile_id
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or_else(|| active_profile_id_from_state(&state));
+    state
+        .db
+        .list_watch_history_for_profile(&pid)
+        .map_err(err_str)
+}
+
+#[tauri::command]
+pub async fn save_watch_progress(
+    state: State<'_, AppState>,
+    mut progress: WatchProgress,
+) -> Result<WatchProgress, String> {
+    if progress.profile_id.trim().is_empty() || progress.profile_id == "default" {
+        let active_pid = active_profile_id_from_state(&state);
+        progress.profile_id = active_pid;
+    }
+    state
+        .db
+        .upsert_watch_progress(&progress)
+        .map_err(err_str)?;
+    Ok(progress)
+}
+
+#[tauri::command]
+pub async fn clear_watch_history(
+    state: State<'_, AppState>,
+    profile_id: Option<String>,
+) -> Result<(), String> {
+    let pid = profile_id
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or_else(|| active_profile_id_from_state(&state));
+    state
+        .db
+        .clear_watch_history_for_profile(&pid)
+        .map_err(err_str)
+}
+
+#[tauri::command]
+pub async fn list_profiles(state: State<'_, AppState>) -> Result<Vec<UserProfile>, String> {
+    state.db.list_profiles().map_err(err_str)
+}
+
+#[tauri::command]
+pub async fn save_profile(
+    state: State<'_, AppState>,
+    profile: UserProfile,
+) -> Result<UserProfile, String> {
+    state.db.upsert_profile(&profile).map_err(err_str)?;
+    Ok(profile)
+}
+
+#[tauri::command]
+pub async fn delete_profile(state: State<'_, AppState>, id: String) -> Result<(), String> {
+    state.db.delete_profile(&id).map_err(err_str)?;
+    if let Ok(mut settings) = state.db.get_settings() {
+        if settings.active_profile_id == id {
+            settings.active_profile_id = "default".to_string();
+            let _ = state.db.save_settings(&settings);
+        }
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn switch_profile(
+    state: State<'_, AppState>,
+    id: String,
+) -> Result<AppSettings, String> {
+    let mut settings = state.db.get_settings().map_err(err_str)?;
+    settings.active_profile_id = id.trim().to_string();
+    state.db.save_settings(&settings).map_err(err_str)?;
+    Ok(settings)
+}
+
+#[tauri::command]
+pub async fn list_collections(
+    state: State<'_, AppState>,
+    profile_id: Option<String>,
+) -> Result<Vec<CustomCollection>, String> {
+    let pid = profile_id
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or_else(|| active_profile_id_from_state(&state));
+    state.db.list_collections(&pid).map_err(err_str)
+}
+
+#[tauri::command]
+pub async fn save_collection(
+    state: State<'_, AppState>,
+    mut collection: CustomCollection,
+) -> Result<CustomCollection, String> {
+    if collection.profile_id.trim().is_empty() {
+        collection.profile_id = active_profile_id_from_state(&state);
+    }
+    state.db.upsert_collection(&collection).map_err(err_str)?;
+    Ok(collection)
+}
+
+#[tauri::command]
+pub async fn delete_collection(state: State<'_, AppState>, id: String) -> Result<(), String> {
+    state.db.delete_collection(&id).map_err(err_str)
+}
+
+#[tauri::command]
+pub async fn get_unified_home_catalog(
+    state: State<'_, AppState>,
+    kids_mode: Option<bool>,
+) -> Result<HomePageResponse, String> {
+    let client = state.http_client();
+    Ok(metadata::get_unified_home_catalog_cached(
+        &client,
+        &state.metadata_cache,
+        kids_mode.unwrap_or(false),
+    )
+    .await)
+}
+
+#[allow(clippy::too_many_arguments)]
+#[tauri::command]
+pub async fn get_smart_recommendations(
+    state: State<'_, AppState>,
+    title: String,
+    tv_type: Option<String>,
+    genres: Option<Vec<String>>,
+    actors: Option<Vec<String>>,
+    year: Option<i32>,
+    kids_mode: Option<bool>,
+) -> Result<Vec<RecommendationShelf>, String> {
+    let client = state.http_client();
+    Ok(metadata::get_smart_recommendations_cached(
+        &client,
+        &state.metadata_cache,
+        &title,
+        tv_type.as_deref(),
+        &genres.unwrap_or_default(),
+        &actors.unwrap_or_default(),
+        year,
+        kids_mode.unwrap_or(false),
+    )
+    .await)
+}
+
+#[tauri::command]
+pub async fn update_discord_presence(
+    _state: State<'_, AppState>,
+    _payload: DiscordPresencePayload,
+) -> Result<(), String> {
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn clear_discord_presence(_state: State<'_, AppState>) -> Result<(), String> {
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn cleanup_offline_downloads(
+    state: State<'_, AppState>,
+    watched_titles: Option<Vec<String>>,
+) -> Result<usize, String> {
+    let settings = state.db.get_settings().unwrap_or_default();
+    let max_bytes = (settings.offline_storage_limit_gb as u64) * 1024 * 1024 * 1024;
+    let titles = if settings.auto_delete_watched_downloads {
+        watched_titles.unwrap_or_default()
+    } else {
+        Vec::new()
+    };
+    state
+        .db
+        .prune_offline_downloads(max_bytes, &titles)
+        .map_err(err_str)
+}
+
+#[tauri::command]
+pub async fn list_downloads(state: State<'_, AppState>) -> Result<Vec<DownloadTask>, String> {
+    state.db.list_downloads().map_err(err_str)
+}
+
+#[tauri::command]
+pub async fn start_download(
+    state: State<'_, AppState>,
+    title: String,
+    episode_name: Option<String>,
+    url: String,
+    headers: Option<HashMap<String, String>>,
+    referer: Option<String>,
+) -> Result<DownloadTask, String> {
+    let settings = state.db.get_settings().unwrap_or_default();
+    let download_dir = if settings.download_dir.trim().is_empty() {
+        state.paths.downloads_dir.clone()
+    } else {
+        PathBuf::from(settings.download_dir.trim())
+    };
+
+    std::fs::create_dir_all(&download_dir).map_err(err_str)?;
+
+    state
+        .downloads
+        .start_download(
+            title,
+            episode_name,
+            url,
+            &download_dir,
+            headers,
+            referer,
+        )
+        .await
+        .map_err(err_str)
+}
+
+#[tauri::command]
+pub async fn cancel_download(state: State<'_, AppState>, id: String) -> Result<(), String> {
+    state.downloads.cancel_download(&id).map_err(err_str)
+}
+
+#[tauri::command]
+pub async fn delete_download(state: State<'_, AppState>, id: String) -> Result<(), String> {
+    let _ = state.downloads.cancel_download(&id);
+    if let Ok(tasks) = state.db.list_downloads() {
+        if let Some(task) = tasks.into_iter().find(|t| t.id == id) {
+            let p = Path::new(&task.output_path);
+            if p.exists() {
+                let _ = std::fs::remove_file(p);
+            }
+        }
+    }
+    state.db.delete_download(&id).map_err(err_str)
+}
+
+#[tauri::command]
+pub async fn open_downloads_folder(
+    _app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<(), String> {
+    let settings = state.db.get_settings().unwrap_or_default();
+    let download_dir = if settings.download_dir.trim().is_empty() {
+        state.paths.downloads_dir.clone()
+    } else {
+        PathBuf::from(settings.download_dir.trim())
+    };
+    std::fs::create_dir_all(&download_dir).map_err(err_str)?;
+    Err("Use the Android Files app to browse downloaded videos.".to_string())
+}
+
+#[tauri::command]
+pub async fn get_settings(state: State<'_, AppState>) -> Result<AppSettings, String> {
+    let mut settings = state.db.get_settings().map_err(err_str)?;
+    if settings.download_dir.trim().is_empty() {
+        settings.download_dir = state.paths.downloads_dir.to_string_lossy().into_owned();
+    }
+    Ok(settings)
+}
+
+#[tauri::command]
+pub async fn save_settings(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    mut settings: AppSettings,
+) -> Result<AppSettings, String> {
+    if settings.download_dir.trim().is_empty() {
+        settings.download_dir = state.paths.downloads_dir.to_string_lossy().into_owned();
+    }
+    let prev = state.db.get_settings().unwrap_or_default();
+
+    let network_changed = prev.custom_user_agent != settings.custom_user_agent
+        || prev.http_proxy_url != settings.http_proxy_url
+        || prev.allow_insecure_ssl != settings.allow_insecure_ssl;
+    if network_changed {
+        state.reconfigure_network(&settings).map_err(err_str)?;
+    }
+
+    state.db.save_settings(&settings).map_err(err_str)?;
+
+    let sidecar_changed = network_changed
+        || prev.java_path != settings.java_path
+        || prev.jvm_max_heap_mb != settings.jvm_max_heap_mb
+        || prev.provider_timeout_secs != settings.provider_timeout_secs
+        || prev.dns_provider != settings.dns_provider;
+    if sidecar_changed {
+        let _ = state.start_or_restart_bridge(Some(&app)).await;
+    }
+
+    Ok(settings)
+}
+
+#[tauri::command]
+pub async fn get_storage_stats(state: State<'_, AppState>) -> Result<StorageStats, String> {
+    let settings = state.db.get_settings().unwrap_or_default();
+    let download_dir = resolve_download_dir(&settings, &state.paths.downloads_dir);
+    let paths = state.paths.clone();
+    tokio::task::spawn_blocking(move || {
+        cs_core::paths::compute_storage_stats(&paths, &download_dir)
+    })
+    .await
+    .map_err(err_str)
+}
+
+#[tauri::command]
+pub async fn clear_dex_cache(state: State<'_, AppState>) -> Result<u64, String> {
+    let paths = state.paths.clone();
+    tokio::task::spawn_blocking(move || cs_core::paths::clear_dex_cache(&paths))
+        .await
+        .map_err(err_str)?
+        .map_err(err_str)
+}
+
+#[tauri::command]
+pub async fn export_backup(
+    state: State<'_, AppState>,
+    file_path: String,
+) -> Result<BackupBundle, String> {
+    let bundle = state.db.export_backup().map_err(err_str)?;
+    let json = serde_json::to_string_pretty(&bundle).map_err(err_str)?;
+    let path = PathBuf::from(file_path.trim());
+    if let Some(parent) = path.parent() {
+        if !parent.as_os_str().is_empty() {
+            std::fs::create_dir_all(parent).map_err(err_str)?;
+        }
+    }
+    std::fs::write(&path, json).map_err(err_str)?;
+    Ok(bundle)
+}
+
+#[tauri::command]
+pub async fn import_backup(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    file_path: String,
+) -> Result<BackupBundle, String> {
+    let content = std::fs::read_to_string(file_path.trim()).map_err(err_str)?;
+    let bundle: BackupBundle = serde_json::from_str(&content).map_err(err_str)?;
+    let prev = state.db.get_settings().unwrap_or_default();
+    state.db.import_backup(&bundle).map_err(err_str)?;
+    state
+        .apply_updated_settings(&app, &prev, &bundle.settings)
+        .await
+        .map_err(err_str)?;
+    Ok(bundle)
+}
+
+#[tauri::command]
+pub async fn register_protocol_handler() -> Result<String, String> {
+    Ok("Deep links (cloudstreamrepo:// and cs3repo://) are registered via AndroidManifest.xml".to_string())
+}
+
+#[tauri::command]
+pub async fn take_pending_deep_link(state: State<'_, AppState>) -> Result<Option<String>, String> {
+    if let Ok(port) = std::env::var("CS_ANDROID_BRIDGE_PORT") {
+        let url = format!("http://127.0.0.1:{}/deeplink/take", port.trim());
+        if let Ok(resp) = state.http_client().get(&url).send().await {
+            if let Ok(text) = resp.text().await {
+                let trimmed = text.trim().to_string();
+                if !trimmed.is_empty() {
+                    return Ok(Some(trimmed));
+                }
+            }
+        }
+    }
+    let mut guard = state
+        .pending_deep_link
+        .lock()
+        .map_err(|e| format!("Deep link lock poisoned: {e}"))?;
+    Ok(guard.take())
+}
+
+#[tauri::command]
+pub fn get_app_version() -> String {
+    env!("CARGO_PKG_VERSION").to_string()
+}
+
+#[tauri::command]
+pub async fn check_app_update(state: State<'_, AppState>) -> Result<UpdateCheckResult, String> {
+    let client = state.http_client();
+    updater::check_latest_release(&client).await
+}
+
+#[tauri::command]
+pub async fn download_and_install_update(
+    app_handle: AppHandle,
+    state: State<'_, AppState>,
+    download_url: String,
+    asset_name: String,
+) -> Result<String, String> {
+    let client = state.http_client();
+    updater::download_and_install(&app_handle, &client, &download_url, &asset_name).await
+}
