@@ -240,6 +240,8 @@ export function MobileAppShell({
           episodes={resumeTarget.episodes}
           currentEpisodeIndex={resumeTarget.currentEpisodeIndex}
           startSecs={resumeTarget.startSecs}
+          autoPlayIfBuiltin={resumeTarget.autoPlayIfBuiltin ?? true}
+          mode={resumeTarget.mode ?? 'play'}
           tvType={resumeTarget.tvType}
           externalIds={resumeTarget.externalIds}
           onClose={closeResumeModal}

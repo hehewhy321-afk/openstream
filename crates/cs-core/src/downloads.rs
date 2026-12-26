@@ -18,7 +18,7 @@ const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
 pub struct DownloadManager {
     db: Arc<Database>,
-    client: reqwest::Client,
+    client: Arc<std::sync::RwLock<reqwest::Client>>,
     active: Arc<Mutex<HashMap<String, CancellationToken>>>,
 }
 
@@ -26,9 +26,22 @@ impl DownloadManager {
     pub fn new(db: Arc<Database>, client: reqwest::Client) -> Self {
         Self {
             db,
-            client,
+            client: Arc::new(std::sync::RwLock::new(client)),
             active: Arc::new(Mutex::new(HashMap::new())),
         }
+    }
+
+    pub fn set_client(&self, client: reqwest::Client) {
+        if let Ok(mut guard) = self.client.write() {
+            *guard = client;
+        }
+    }
+
+    fn http_client(&self) -> reqwest::Client {
+        self.client
+            .read()
+            .unwrap_or_else(|p| p.into_inner())
+            .clone()
     }
 
     pub fn list_active(&self) -> Result<Vec<DownloadTask>> {
@@ -129,7 +142,7 @@ impl DownloadManager {
         }
 
         let db = Arc::clone(&self.db);
-        let client = self.client.clone();
+        let client = self.http_client();
         let active = Arc::clone(&self.active);
         let mut bg_task = task.clone();
         let headers_map = headers.unwrap_or_default();
@@ -142,6 +155,104 @@ impl DownloadManager {
                 download_hls(&client, &db, &mut bg_task, &headers_map, referer.as_deref(), &cancel_token).await
             } else {
                 download_direct(&client, &db, &mut bg_task, &headers_map, referer.as_deref(), &cancel_token).await
+            };
+
+            match res {
+                Ok(()) => {
+                    bg_task.status = "completed".to_string();
+                    bg_task.percent = 100.0;
+                    bg_task.error = None;
+                }
+                Err(err) => {
+                    if cancel_token.is_cancelled() {
+                        bg_task.status = "cancelled".to_string();
+                        bg_task.error = None;
+                    } else {
+                        bg_task.status = "failed".to_string();
+                        bg_task.error = Some(err.to_string());
+                    }
+                }
+            }
+            let _ = db.upsert_download(&bg_task);
+
+            if let Ok(mut guard) = active.lock() {
+                guard.remove(&bg_task.id);
+            }
+        });
+
+        Ok(task)
+    }
+
+    pub async fn retry_download(&self, id: &str, output_dir: &Path) -> Result<DownloadTask> {
+        let tasks = self.db.list_downloads()?;
+        let mut task = tasks
+            .into_iter()
+            .find(|t| t.id == id)
+            .ok_or_else(|| anyhow!("Download task not found: {id}"))?;
+
+        if task.status == "downloading" || task.status == "queued" {
+            return Ok(task);
+        }
+
+        tokio::fs::create_dir_all(output_dir).await.with_context(|| {
+            format!(
+                "Failed to create downloads directory: {}",
+                output_dir.display()
+            )
+        })?;
+
+        let is_hls = is_hls_url(&task.url);
+        if task.output_path.trim().is_empty() {
+            let ext = if is_hls {
+                if is_ffmpeg_available().await {
+                    "mp4"
+                } else {
+                    "ts"
+                }
+            } else {
+                guess_extension(&task.url).unwrap_or("mp4")
+            };
+            let base_name = match &task.episode_name {
+                Some(ep) if !ep.trim().is_empty() => {
+                    format!("{} - {}", sanitize_filename(&task.title), sanitize_filename(ep))
+                }
+                _ => sanitize_filename(&task.title),
+            };
+            task.output_path = unique_output_path(output_dir, &base_name, ext)
+                .to_string_lossy()
+                .to_string();
+        }
+
+        task.status = "queued".to_string();
+        task.bytes_downloaded = 0;
+        task.total_bytes = None;
+        task.percent = 0.0;
+        task.error = None;
+        self.db.upsert_download(&task)?;
+
+        let cancel_token = CancellationToken::new();
+        {
+            let mut guard = self
+                .active
+                .lock()
+                .map_err(|e| anyhow!("DownloadManager lock poisoned: {e}"))?;
+            guard.insert(task.id.clone(), cancel_token.clone());
+        }
+
+        let db = Arc::clone(&self.db);
+        let client = self.http_client();
+        let active = Arc::clone(&self.active);
+        let mut bg_task = task.clone();
+
+        tokio::spawn(async move {
+            bg_task.status = "downloading".to_string();
+            let _ = db.upsert_download(&bg_task);
+
+            let empty_headers = HashMap::new();
+            let res = if is_hls {
+                download_hls(&client, &db, &mut bg_task, &empty_headers, None, &cancel_token).await
+            } else {
+                download_direct(&client, &db, &mut bg_task, &empty_headers, None, &cancel_token).await
             };
 
             match res {
@@ -188,6 +299,20 @@ async fn download_direct(
         .with_context(|| format!("Failed to request download URL: {}", task.url))?
         .error_for_status()
         .with_context(|| format!("HTTP error for download URL: {}", task.url))?;
+
+    let is_hls_content_type = resp
+        .headers()
+        .get(reqwest::header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .map(|ct| {
+            let low = ct.to_ascii_lowercase();
+            low.contains("mpegurl") || low.contains("x-mpegurl")
+        })
+        .unwrap_or(false);
+    if is_hls_content_type {
+        drop(resp);
+        return download_hls_segments(client, db, task, headers, referer, cancel).await;
+    }
 
     task.total_bytes = resp.content_length();
     let _ = db.upsert_download(task);

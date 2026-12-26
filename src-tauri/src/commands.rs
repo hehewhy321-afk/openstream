@@ -471,6 +471,31 @@ pub async fn get_cast_stream_url(
 }
 
 #[tauri::command]
+pub async fn get_cast_local_file_url(
+    state: State<'_, AppState>,
+    file_path: String,
+) -> Result<String, String> {
+    state
+        .proxy
+        .register_cast_local_file(PathBuf::from(file_path))
+        .await
+        .map_err(err_str)
+}
+
+#[tauri::command]
+pub async fn get_cast_subtitle_url(
+    state: State<'_, AppState>,
+    url: String,
+    headers: Option<HashMap<String, String>>,
+) -> Result<String, String> {
+    state
+        .proxy
+        .register_cast_subtitle(url, headers.unwrap_or_default())
+        .await
+        .map_err(err_str)
+}
+
+#[tauri::command]
 pub async fn start_watch_together_host(
     state: State<'_, AppState>,
     room_code: Option<String>,
@@ -990,6 +1015,21 @@ pub async fn start_download(
 #[tauri::command]
 pub async fn cancel_download(state: State<'_, AppState>, id: String) -> Result<(), String> {
     state.downloads.cancel_download(&id).map_err(err_str)
+}
+
+#[tauri::command]
+pub async fn retry_download(state: State<'_, AppState>, id: String) -> Result<DownloadTask, String> {
+    let settings = state.db.get_settings().unwrap_or_default();
+    let download_dir = if settings.download_dir.trim().is_empty() {
+        state.paths.downloads_dir.clone()
+    } else {
+        PathBuf::from(settings.download_dir.trim())
+    };
+    state
+        .downloads
+        .retry_download(&id, &download_dir)
+        .await
+        .map_err(err_str)
 }
 
 #[tauri::command]

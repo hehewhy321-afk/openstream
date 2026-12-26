@@ -1,26 +1,32 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  ChevronDown,
-  ChevronUp,
+  Download,
   Link2,
+  Loader2,
   Play,
+  RotateCw,
   Trash2,
   X,
+  XCircle,
 } from 'lucide-react';
 import * as api from '../api/tauri';
 import { useApp } from '../context/AppContext';
 import type { DownloadTask, StorageStats } from '../types/cloudstream';
 import { extractErrorMessage, formatBytes } from '../utils/format';
 
+type DownloadFilter = 'all' | 'active' | 'completed' | 'failed';
+
 export function MobileDownloadsPage() {
   const { startPlayback, notify } = useApp();
   const [tasks, setTasks] = useState<DownloadTask[]>([]);
   const [stats, setStats] = useState<StorageStats | null>(null);
-  const [queueOpen, setQueueOpen] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [filter, setFilter] = useState<DownloadFilter>('all');
   const [networkOpen, setNetworkOpen] = useState(false);
   const [streamUrl, setStreamUrl] = useState('');
+  const [busyId, setBusyId] = useState<string | null>(null);
 
-  // Register Downloads sub-back handler so Back closes network modal / queue drawer first.
+  // Register Downloads sub-back handler so Back closes network modal first.
   useEffect(() => {
     const win = window as unknown as {
       __csMobileSubBackMap?: Record<string, (() => boolean) | undefined>;
@@ -31,16 +37,12 @@ export function MobileDownloadsPage() {
         setNetworkOpen(false);
         return true;
       }
-      if (queueOpen) {
-        setQueueOpen(false);
-        return true;
-      }
       return false;
     };
     return () => {
       if (win.__csMobileSubBackMap) delete win.__csMobileSubBackMap.downloads;
     };
-  }, [networkOpen, queueOpen]);
+  }, [networkOpen]);
 
   const loadData = useCallback(async () => {
     try {
@@ -51,22 +53,51 @@ export function MobileDownloadsPage() {
       setTasks(list);
       if (st) setStats(st);
     } catch {
-      // ignore
+      // ignore in preview
+    } finally {
+      setLoading(false);
     }
   }, []);
 
   useEffect(() => {
     void loadData();
-    const id = window.setInterval(loadData, 2000);
+    const id = window.setInterval(loadData, 1500);
     return () => window.clearInterval(id);
   }, [loadData]);
 
-  const completed = tasks.filter((t) => t.status === 'completed');
-  const active = tasks.filter((t) => t.status !== 'completed');
+  const counts = useMemo(() => {
+    const active = tasks.filter((t) => t.status === 'queued' || t.status === 'downloading').length;
+    const completed = tasks.filter((t) => t.status === 'completed').length;
+    const failed = tasks.filter((t) => t.status === 'failed' || t.status === 'cancelled').length;
+    return { all: tasks.length, active, completed, failed };
+  }, [tasks]);
+
+  const visibleTasks = useMemo(() => {
+    const sorted = [...tasks].sort((a, b) => {
+      const rank = (s: DownloadTask['status']) =>
+        s === 'downloading' ? 0 : s === 'queued' ? 1 : s === 'completed' ? 2 : 3;
+      const diff = rank(a.status) - rank(b.status);
+      return diff !== 0 ? diff : b.createdAt - a.createdAt;
+    });
+    if (filter === 'active') {
+      return sorted.filter((t) => t.status === 'queued' || t.status === 'downloading');
+    }
+    if (filter === 'completed') {
+      return sorted.filter((t) => t.status === 'completed');
+    }
+    if (filter === 'failed') {
+      return sorted.filter((t) => t.status === 'failed' || t.status === 'cancelled');
+    }
+    return sorted;
+  }, [filter, tasks]);
+
   const appBytes = stats
     ? stats.dbBytes + stats.pluginsBytes + stats.dexCacheBytes + stats.downloadsBytes
     : 0;
-  const appPct = Math.min(100, Math.max(appBytes > 0 ? 4 : 0, Math.round((appBytes / (10 * 1024 * 1024 * 1024)) * 100)));
+  const appPct = Math.min(
+    100,
+    Math.max(appBytes > 0 ? 4 : 0, Math.round((appBytes / (10 * 1024 * 1024 * 1024)) * 100)),
+  );
 
   const handlePlayNetwork = (e: React.FormEvent) => {
     e.preventDefault();
@@ -95,13 +126,74 @@ export function MobileDownloadsPage() {
     });
   };
 
+  const handleCancel = async (id: string) => {
+    setBusyId(id);
+    try {
+      await api.cancelDownload(id);
+      await loadData();
+    } catch (err) {
+      notify(extractErrorMessage(err), 'error');
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleRetry = async (id: string) => {
+    setBusyId(id);
+    try {
+      await api.retryDownload(id);
+      notify('Retrying download...', 'info');
+      await loadData();
+    } catch (err) {
+      notify(extractErrorMessage(err), 'error');
+    } finally {
+      setBusyId(null);
+    }
+  };
+
   const handleDelete = async (id: string) => {
+    setBusyId(id);
     try {
       await api.deleteDownload(id);
       await loadData();
     } catch (err) {
       notify(extractErrorMessage(err), 'error');
+    } finally {
+      setBusyId(null);
     }
+  };
+
+  const handleClearFailed = async () => {
+    const targets = tasks.filter((t) => t.status === 'failed' || t.status === 'cancelled');
+    if (targets.length === 0) return;
+    for (const t of targets) {
+      await api.deleteDownload(t.id).catch(() => {});
+    }
+    notify(`Cleared ${targets.length} item${targets.length === 1 ? '' : 's'}`, 'info');
+    await loadData();
+  };
+
+  const playOfflineTask = (task: DownloadTask) => {
+    startPlayback({
+      apiName: 'Offline',
+      mediaUrl: task.outputPath,
+      title: task.title,
+      episodeName: task.episodeName,
+      episodeData: task.outputPath,
+      links: [
+        {
+          name: 'Downloaded File',
+          source: 'Offline',
+          url: task.outputPath,
+          linkType: 'Video',
+          quality: 0,
+          headers: {},
+          isDrm: false,
+        },
+      ],
+      subtitles: [],
+      selectedLinkIndex: 0,
+    });
   };
 
   return (
@@ -111,7 +203,25 @@ export function MobileDownloadsPage() {
         style={{ paddingTop: 'calc(var(--cs-inset-top, 38px) + 10px)' }}
         className="px-4 pb-3"
       >
-        <p className="mb-2 text-sm font-semibold text-[var(--text-primary)]">Internal Storage</p>
+        <div className="mb-2 flex items-center justify-between">
+          <div>
+            <h1 className="text-lg font-bold tracking-tight text-[var(--text-primary)]">
+              Downloads
+            </h1>
+            <p className="text-[11px] text-[var(--text-secondary)]">
+              Internal Storage • {formatBytes(appBytes)}
+            </p>
+          </div>
+          {counts.failed > 0 && (
+            <button
+              type="button"
+              onClick={() => void handleClearFailed()}
+              className="rounded-full bg-[var(--bg-control)] px-3 py-1.5 text-[11px] font-semibold text-rose-400 active:scale-95"
+            >
+              Clear Failed
+            </button>
+          )}
+        </div>
         <div className="h-2.5 w-full overflow-hidden rounded-full bg-[var(--bg-control)]">
           <div
             className="h-full rounded-full bg-[var(--accent-brand)] transition-[width]"
@@ -120,148 +230,209 @@ export function MobileDownloadsPage() {
         </div>
         <div className="mt-2 flex flex-wrap items-center gap-3 text-[11px] text-[var(--text-secondary)]">
           <span className="inline-flex items-center gap-1.5">
-            <span className="h-2.5 w-2.5 rounded-sm bg-[var(--accent-brand)]" />
+            <span className="h-2 w-2 rounded-full bg-[var(--accent-brand)]" />
             App • {formatBytes(appBytes)}
           </span>
           <span className="inline-flex items-center gap-1.5">
-            <span className="h-2.5 w-2.5 rounded-sm bg-[var(--text-primary)]" />
+            <span className="h-2 w-2 rounded-full bg-[var(--text-primary)]" />
             Downloads • {formatBytes(stats?.downloadsBytes ?? 0)}
           </span>
           <span className="inline-flex items-center gap-1.5">
-            <span className="h-2.5 w-2.5 rounded-sm bg-[var(--text-muted)]" />
+            <span className="h-2 w-2 rounded-full bg-[var(--text-muted)]" />
             Plugins • {formatBytes(stats?.pluginsBytes ?? 0)}
           </span>
         </div>
+
+        {/* Filter pills */}
+        <div className="no-scrollbar mt-3 flex items-center gap-2 overflow-x-auto">
+          {(
+            [
+              ['all', `All (${counts.all})`],
+              ['active', `Active (${counts.active})`],
+              ['completed', `Completed (${counts.completed})`],
+              ['failed', `Failed (${counts.failed})`],
+            ] as Array<[DownloadFilter, string]>
+          ).map(([id, label]) => (
+            <button
+              key={id}
+              type="button"
+              onClick={() => setFilter(id)}
+              className={`shrink-0 rounded-full px-3.5 py-1.5 text-xs font-semibold transition-colors ${
+                filter === id
+                  ? 'bg-[var(--accent-brand)] font-bold text-[#14171C]'
+                  : 'bg-[var(--bg-control)] text-[var(--text-secondary)]'
+              }`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
       </div>
 
-      {/* Main Downloads List or Empty State */}
+      {/* Main Downloads List */}
       <div className="flex-1 overflow-y-auto px-4 pb-28">
-        {completed.length === 0 ? (
-          <div className="flex h-full items-center justify-center">
-            <p className="text-sm text-[var(--text-secondary)]">There are currently no downloads.</p>
+        {loading ? (
+          <div className="flex flex-col items-center justify-center py-20 text-[var(--text-secondary)]">
+            <Loader2 className="mb-2 h-6 w-6 animate-spin text-[var(--accent-brand)]" />
+            <span className="text-xs">Loading downloads...</span>
+          </div>
+        ) : visibleTasks.length === 0 ? (
+          <div className="flex flex-col items-center justify-center py-20 text-center text-[var(--text-secondary)]">
+            <Download className="mb-3 h-10 w-10 opacity-30" />
+            <p className="text-sm font-semibold text-[var(--text-primary)]">
+              {filter === 'all' ? 'No downloads yet' : `No ${filter} downloads`}
+            </p>
+            <p className="mt-1 max-w-xs text-xs text-[var(--text-muted)]">
+              Open any movie or episode and tap Download to save it for offline playback.
+            </p>
           </div>
         ) : (
-          <div className="space-y-2.5 pt-2">
-            {completed.map((task) => (
-              <div
-                key={task.id}
-                className="flex items-center justify-between gap-3 rounded-2xl bg-[var(--bg-card)] px-4 py-3 ring-1 ring-[var(--border-hairline)]"
-              >
-                <button
-                  type="button"
-                  onClick={() =>
-                    startPlayback({
-                      apiName: 'Offline',
-                      mediaUrl: task.outputPath,
-                      title: task.title,
-                      episodeName: task.episodeName,
-                      episodeData: task.outputPath,
-                      links: [
-                        {
-                          name: 'Downloaded File',
-                          source: 'Offline',
-                          url: task.outputPath,
-                          linkType: 'Video',
-                          quality: 0,
-                          headers: {},
-                          isDrm: false,
-                        },
-                      ],
-                      subtitles: [],
-                      selectedLinkIndex: 0,
-                    })
-                  }
-                  className="min-w-0 flex-1 text-left"
-                >
-                  <p className="truncate text-sm font-semibold text-[var(--text-primary)]">
-                    {task.title}
-                  </p>
-                  <p className="truncate text-[11px] text-[var(--text-secondary)]">
-                    {task.episodeName ? `${task.episodeName} • ` : ''}
-                    {formatBytes(task.totalBytes || task.bytesDownloaded)}
-                  </p>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => void handleDelete(task.id)}
-                  className="rounded-full p-2 text-[var(--text-muted)] active:bg-[var(--bg-control)]"
-                >
-                  <Trash2 className="h-4 w-4" />
-                </button>
-              </div>
-            ))}
-          </div>
-        )}
-      </div>
+          <div className="space-y-3 pt-1">
+            {visibleTasks.map((task) => {
+              const isActive = task.status === 'queued' || task.status === 'downloading';
+              const isDone = task.status === 'completed';
+              const isFailed = task.status === 'failed' || task.status === 'cancelled';
+              const pct =
+                task.totalBytes && task.totalBytes > 0
+                  ? Math.min(100, (task.bytesDownloaded / task.totalBytes) * 100)
+                  : Math.min(100, Math.max(0, task.percent || 0));
+              const busy = busyId === task.id;
 
-      {/* Floating Play & Network Stream pills (hidden when queue drawer is expanded to avoid overlap) */}
-      {!queueOpen && (
-        <div className="fixed right-4 bottom-[calc(122px+var(--cs-inset-bottom,18px))] z-20 flex flex-col items-end gap-2.5">
-          <button
-            type="button"
-            onClick={() => setNetworkOpen(true)}
-            aria-label="Quick stream URL"
-            className="flex h-11 w-11 items-center justify-center rounded-2xl bg-[var(--accent-brand)] text-[#14171C] shadow-xl active:scale-95"
-          >
-            <Play className="h-4 w-4 fill-[#14171C]" />
-          </button>
-          <button
-            type="button"
-            onClick={() => setNetworkOpen(true)}
-            className="inline-flex items-center gap-2 rounded-2xl bg-[var(--bg-elevated)] px-4 py-3 text-xs font-semibold text-[var(--text-primary)] shadow-xl ring-1 ring-[var(--border-hairline)] active:scale-95"
-          >
-            <Link2 className="h-4 w-4 text-[var(--accent-brand)]" />
-            Network stream
-          </button>
-        </div>
-      )}
-
-      {/* Expandable Download queue bar docked above bottom nav */}
-      <div className="border-t border-[var(--border-hairline)] bg-[var(--bg-sidebar)]">
-        <button
-          type="button"
-          onClick={() => setQueueOpen((v) => !v)}
-          className="flex w-full flex-col items-center py-2 text-[var(--text-primary)]"
-        >
-          {queueOpen ? (
-            <ChevronDown className="h-4 w-4 text-[var(--text-secondary)]" />
-          ) : (
-            <ChevronUp className="h-4 w-4 text-[var(--text-secondary)]" />
-          )}
-          <span className="text-xs font-semibold">
-            Download queue{active.length > 0 ? ` (${active.length})` : ''}
-          </span>
-        </button>
-        {queueOpen && (
-          <div className="max-h-48 space-y-2 overflow-y-auto px-4 pb-3">
-            {active.length === 0 ? (
-              <p className="py-3 text-center text-xs text-[var(--text-muted)]">
-                No active downloads in queue.
-              </p>
-            ) : (
-              active.map((task) => {
-                const pct =
-                  task.totalBytes && task.totalBytes > 0
-                    ? Math.round((task.bytesDownloaded / task.totalBytes) * 100)
-                    : Math.round(task.percent || 0);
-                return (
-                  <div key={task.id} className="rounded-xl bg-[var(--bg-card)] p-3 ring-1 ring-[var(--border-hairline)]">
-                    <div className="flex items-center justify-between text-xs">
-                      <span className="truncate font-medium">{task.title}</span>
-                      <span className="ml-2 font-mono font-bold text-[var(--accent-brand)]">{pct}%</span>
+              return (
+                <div
+                  key={task.id}
+                  className="rounded-2xl bg-[var(--bg-card)] p-3.5 ring-1 ring-[var(--border-hairline)]"
+                >
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <h3 className="truncate text-sm font-semibold text-[var(--text-primary)]">
+                          {task.title}
+                        </h3>
+                        <span
+                          className={`rounded-md px-2 py-0.5 text-[10px] font-bold uppercase ${
+                            isDone
+                              ? 'bg-emerald-500/15 text-emerald-400'
+                              : task.status === 'failed'
+                              ? 'bg-rose-500/15 text-rose-400'
+                              : task.status === 'cancelled'
+                              ? 'bg-slate-500/20 text-slate-400'
+                              : 'bg-[var(--accent-brand-soft)] text-[var(--accent-brand)]'
+                          }`}
+                        >
+                          {task.status}
+                        </span>
+                      </div>
+                      {task.episodeName && (
+                        <p className="mt-0.5 truncate text-xs text-[var(--text-secondary)]">
+                          {task.episodeName}
+                        </p>
+                      )}
+                      <p className="mt-1 truncate font-mono text-[10.5px] text-[var(--text-muted)]">
+                        {task.outputPath}
+                      </p>
                     </div>
-                    <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-[var(--bg-control)]">
+
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => void handleDelete(task.id)}
+                      aria-label="Delete download"
+                      className="rounded-full p-2 text-[var(--text-muted)] active:bg-rose-500/15 active:text-rose-400 disabled:opacity-40"
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </button>
+                  </div>
+
+                  {/* Progress bar */}
+                  <div className="mt-3">
+                    <div className="mb-1 flex items-center justify-between text-[11px] text-[var(--text-secondary)]">
+                      <span>
+                        {formatBytes(task.bytesDownloaded)}
+                        {task.totalBytes ? ` / ${formatBytes(task.totalBytes)}` : ''}
+                      </span>
+                      <span className="font-mono font-bold text-[var(--text-primary)]">
+                        {pct.toFixed(1)}%
+                      </span>
+                    </div>
+                    <div className="h-1.5 w-full overflow-hidden rounded-full bg-[var(--bg-control)]">
                       <div
-                        className="h-full bg-[var(--accent-brand)]"
+                        className={`h-full transition-all duration-300 ${
+                          isDone
+                            ? 'bg-emerald-500'
+                            : task.status === 'failed'
+                            ? 'bg-rose-500'
+                            : task.status === 'cancelled'
+                            ? 'bg-slate-500'
+                            : 'bg-[var(--accent-brand)]'
+                        }`}
                         style={{ width: `${pct}%` }}
                       />
                     </div>
                   </div>
-                );
-              })
-            )}
+
+                  {task.error && (
+                    <p className="mt-2 rounded-lg bg-rose-500/10 px-2.5 py-1.5 text-[11px] text-rose-300">
+                      {task.error}
+                    </p>
+                  )}
+
+                  {/* Row Actions */}
+                  <div className="mt-3 flex flex-wrap items-center gap-2">
+                    {isDone && (
+                      <button
+                        type="button"
+                        onClick={() => playOfflineTask(task)}
+                        className="inline-flex items-center gap-1.5 rounded-full bg-[var(--accent-brand)] px-4 py-1.5 text-xs font-bold text-[#14171C] active:scale-95"
+                      >
+                        <Play className="h-3.5 w-3.5 fill-[#14171C]" />
+                        Play Offline
+                      </button>
+                    )}
+                    {isActive && (
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => void handleCancel(task.id)}
+                        className="inline-flex items-center gap-1.5 rounded-full bg-amber-500/15 px-3.5 py-1.5 text-xs font-semibold text-amber-300 active:scale-95 disabled:opacity-40"
+                      >
+                        <XCircle className="h-3.5 w-3.5" />
+                        Cancel
+                      </button>
+                    )}
+                    {isFailed && (
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => void handleRetry(task.id)}
+                        className="inline-flex items-center gap-1.5 rounded-full bg-[var(--accent-brand-soft)] px-3.5 py-1.5 text-xs font-semibold text-[var(--accent-brand)] active:scale-95 disabled:opacity-40"
+                      >
+                        {busy ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        ) : (
+                          <RotateCw className="h-3.5 w-3.5" />
+                        )}
+                        Retry
+                      </button>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
           </div>
         )}
+      </div>
+
+      {/* Floating Network Stream pill */}
+      <div className="fixed right-4 bottom-[calc(92px+var(--cs-inset-bottom,18px))] z-20 flex flex-col items-end gap-2.5">
+        <button
+          type="button"
+          onClick={() => setNetworkOpen(true)}
+          className="inline-flex items-center gap-2 rounded-full bg-[var(--bg-elevated)] px-4 py-3 text-xs font-semibold text-[var(--text-primary)] shadow-xl ring-1 ring-[var(--border-hairline)] active:scale-95"
+        >
+          <Link2 className="h-4 w-4 text-[var(--accent-brand)]" />
+          Network stream
+        </button>
       </div>
 
       {/* Network stream modal */}

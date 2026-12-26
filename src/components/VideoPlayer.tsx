@@ -59,6 +59,7 @@ import {
   pickBestStreamIndexForSpeed,
   recordMeasuredBandwidthBps,
 } from '../utils/stream';
+import { isLocalMediaPath } from '../utils/streamHelpers';
 
 interface VideoPlayerProps {
   session: PlaybackSession;
@@ -978,13 +979,17 @@ export function VideoPlayer({
       initialSubtitles.map((s) => s.url).filter(Boolean),
     );
 
+    const isLocalFile = isLocalMediaPath(currentLink.url);
+
     Promise.all([
-      api.createStreamSession(
-        currentLink.url,
-        currentLink.referer,
-        currentLink.headers,
-        currentLink.linkType,
-      ),
+      isLocalFile
+        ? Promise.resolve(currentLink.url)
+        : api.createStreamSession(
+            currentLink.url,
+            currentLink.referer,
+            currentLink.headers,
+            currentLink.linkType,
+          ),
       Promise.all(
         initialSubtitles.map(async (sub) => {
           try {

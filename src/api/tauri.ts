@@ -275,6 +275,22 @@ export async function getCastStreamUrl(
   });
 }
 
+export async function getCastLocalFileUrl(filePath: string): Promise<string> {
+  if (!isTauriEnv()) return filePath;
+  return call<string>('get_cast_local_file_url', { filePath });
+}
+
+export async function getCastSubtitleUrl(
+  url: string,
+  headers?: Record<string, string> | null,
+): Promise<string> {
+  if (!isTauriEnv()) return url;
+  return call<string>('get_cast_subtitle_url', {
+    url,
+    headers: headers ?? null,
+  });
+}
+
 export async function startWatchTogetherHost(
   roomCode?: string | null,
 ): Promise<WatchTogetherHostInfo> {
@@ -615,6 +631,10 @@ export async function startDownload(params: {
 
 export async function cancelDownload(id: string): Promise<void> {
   return call<void>('cancel_download', { id });
+}
+
+export async function retryDownload(id: string): Promise<DownloadTask> {
+  return call<DownloadTask>('retry_download', { id });
 }
 
 export async function deleteDownload(id: string): Promise<void> {

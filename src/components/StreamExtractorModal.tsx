@@ -27,6 +27,7 @@ import {
   isPlayableStreamLink,
   pickBestStreamIndexForSpeed,
 } from '../utils/stream';
+import { shouldAutoPlayStream, type ExtractorMode } from '../utils/streamHelpers';
 
 const EXTRACTION_CACHE_TTL_MS = 180_000;
 const EXTRACTION_CACHE_MAX = 20;
@@ -73,6 +74,7 @@ interface StreamExtractorModalProps {
   currentEpisodeIndex?: number;
   startSecs?: number;
   autoPlayIfBuiltin?: boolean;
+  mode?: ExtractorMode;
   tvType?: string | null;
   externalIds?: Record<string, string> | null;
   onClose: () => void;
@@ -91,6 +93,7 @@ export function StreamExtractorModal({
   currentEpisodeIndex,
   startSecs = 0,
   autoPlayIfBuiltin = true,
+  mode = 'play',
   tvType,
   externalIds,
   onClose,
@@ -113,8 +116,12 @@ export function StreamExtractorModal({
     'all' | '4k' | '1080' | '720' | 'hindi' | 'english'
   >('all');
 
-  const shouldAutoPlay =
-    autoPlayIfBuiltin && settings.playerMode === 'builtin';
+  const shouldAutoPlay = shouldAutoPlayStream(
+    mode,
+    autoPlayIfBuiltin,
+    settings.playerMode,
+  );
+  const isDownloadMode = mode === 'download';
 
   const shouldAutoPlayRef = useRef(shouldAutoPlay);
   shouldAutoPlayRef.current = shouldAutoPlay;
@@ -466,15 +473,21 @@ export function StreamExtractorModal({
         headers: link.headers,
         referer: link.referer,
       });
-      notify('Download added to queue', 'success');
+      notify('Added to Downloads queue', 'success');
       onClose();
-      setActiveTab('downloads');
+      if (!isDownloadMode || !episodes || episodes.length <= 1) {
+        setActiveTab('downloads');
+      }
     } catch (err) {
       notify(extractErrorMessage(err), 'error');
     } finally {
       setBusyAction(null);
     }
   };
+
+  const bestDownloadableLink = result?.links.find(
+    (l) => l.linkType !== 'Torrent' && l.linkType !== 'Magnet',
+  );
 
   const preferredExternalId =
     settings.playerMode === 'mpv' ||
@@ -516,7 +529,7 @@ export function StreamExtractorModal({
           <div className="min-w-0">
             <div className="flex items-center gap-2">
               <h2 className="truncate text-base font-semibold text-white">
-                Select Stream Source
+                {isDownloadMode ? 'Select Source to Download' : 'Select Stream Source'}
                 {result && result.links.length > 0
                   ? ` (${result.links.length} ${result.links.length === 1 ? 'server' : 'servers'})`
                   : ''}
@@ -597,6 +610,22 @@ export function StreamExtractorModal({
             </div>
           ) : (
             <div className="space-y-3">
+              {isDownloadMode && bestDownloadableLink && (
+                <button
+                  type="button"
+                  disabled={busyAction !== null}
+                  onClick={() => void handleDownload(bestDownloadableLink)}
+                  className="flex w-full items-center justify-center gap-2 rounded-2xl bg-[var(--accent-brand)] px-4 py-3 text-sm font-bold text-[#14171C] shadow-lg transition-transform active:scale-[0.98] disabled:opacity-50"
+                >
+                  {busyAction === `dl-${bestDownloadableLink.url}` ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <Download className="h-4 w-4" />
+                  )}
+                  Download Best Quality ({qualityLabel(bestDownloadableLink.quality)})
+                </button>
+              )}
+
               {result.subtitles.length > 0 && (
                 <div className="flex items-center gap-2 rounded-2xl border border-[#F5B82E]/25 bg-[var(--accent-brand-soft)] px-3.5 py-2 text-xs text-white">
                   <Captions className="h-4 w-4 shrink-0 text-[var(--accent-brand)]" />
@@ -698,46 +727,76 @@ export function StreamExtractorModal({
                     </div>
 
                     <div className="flex shrink-0 flex-wrap items-center gap-2">
-                      <button
-                        type="button"
-                        disabled={!isBuiltinPlayable}
-                        onClick={() => handlePlayBuiltin(idx)}
-                        className="inline-flex items-center gap-1.5 rounded-full bg-[var(--accent-brand)] px-4 py-1.5 text-xs font-semibold text-[#14171C] transition-colors hover:bg-[var(--accent-brand-hover)] disabled:cursor-not-allowed disabled:opacity-40"
-                      >
-                        <Play className="h-3.5 w-3.5 fill-current" />
-                        Play
-                      </button>
+                      {isDownloadMode ? (
+                        <>
+                          <button
+                            type="button"
+                            disabled={isTorrentOrMagnet || isBusyDl}
+                            onClick={() => handleDownload(link)}
+                            className="inline-flex items-center gap-1.5 rounded-full bg-[var(--accent-brand)] px-4 py-1.5 text-xs font-bold text-[#14171C] transition-colors hover:bg-[var(--accent-brand-hover)] disabled:opacity-40"
+                          >
+                            {isBusyDl ? (
+                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                            ) : (
+                              <Download className="h-3.5 w-3.5" />
+                            )}
+                            Download
+                          </button>
+                          <button
+                            type="button"
+                            disabled={!isBuiltinPlayable}
+                            onClick={() => handlePlayBuiltin(idx)}
+                            className="inline-flex items-center gap-1.5 rounded-full bg-[var(--bg-control)] px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-[var(--bg-control-hover)] disabled:cursor-not-allowed disabled:opacity-40"
+                          >
+                            <Play className="h-3.5 w-3.5 fill-current" />
+                            Play
+                          </button>
+                        </>
+                      ) : (
+                        <>
+                          <button
+                            type="button"
+                            disabled={!isBuiltinPlayable}
+                            onClick={() => handlePlayBuiltin(idx)}
+                            className="inline-flex items-center gap-1.5 rounded-full bg-[var(--accent-brand)] px-4 py-1.5 text-xs font-semibold text-[#14171C] transition-colors hover:bg-[var(--accent-brand-hover)] disabled:cursor-not-allowed disabled:opacity-40"
+                          >
+                            <Play className="h-3.5 w-3.5 fill-current" />
+                            Play
+                          </button>
 
-                      <button
-                        type="button"
-                        disabled={isTorrentOrMagnet || isBusyExt}
-                        onClick={() =>
-                          handleExternalPlay(link, preferredExternalId)
-                        }
-                        title={`Open in ${preferredExternalId}`}
-                        className="inline-flex items-center gap-1.5 rounded-full bg-[var(--bg-control)] px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-[var(--bg-control-hover)] disabled:opacity-40"
-                      >
-                        {isBusyExt ? (
-                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                        ) : (
-                          <ExternalLink className="h-3.5 w-3.5" />
-                        )}
-                        {preferredExternalId === 'vlc' ? 'VLC' : 'mpv'}
-                      </button>
+                          <button
+                            type="button"
+                            disabled={isTorrentOrMagnet || isBusyExt}
+                            onClick={() =>
+                              handleExternalPlay(link, preferredExternalId)
+                            }
+                            title={`Open in ${preferredExternalId}`}
+                            className="inline-flex items-center gap-1.5 rounded-full bg-[var(--bg-control)] px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-[var(--bg-control-hover)] disabled:opacity-40"
+                          >
+                            {isBusyExt ? (
+                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                            ) : (
+                              <ExternalLink className="h-3.5 w-3.5" />
+                            )}
+                            {preferredExternalId === 'vlc' ? 'VLC' : 'mpv'}
+                          </button>
 
-                      <button
-                        type="button"
-                        disabled={isTorrentOrMagnet || isBusyDl}
-                        onClick={() => handleDownload(link)}
-                        title="Download"
-                        className="inline-flex items-center gap-1.5 rounded-full bg-[var(--bg-control)] px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-[var(--bg-control-hover)] disabled:opacity-40"
-                      >
-                        {isBusyDl ? (
-                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                        ) : (
-                          <Download className="h-3.5 w-3.5" />
-                        )}
-                      </button>
+                          <button
+                            type="button"
+                            disabled={isTorrentOrMagnet || isBusyDl}
+                            onClick={() => handleDownload(link)}
+                            title="Download"
+                            className="inline-flex items-center gap-1.5 rounded-full bg-[var(--bg-control)] px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-[var(--bg-control-hover)] disabled:opacity-40"
+                          >
+                            {isBusyDl ? (
+                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                            ) : (
+                              <Download className="h-3.5 w-3.5" />
+                            )}
+                            <span className="sm:hidden">Save</span>
+                          </button>
+                        </>
+                      )}
                     </div>
                   </div>
                 );

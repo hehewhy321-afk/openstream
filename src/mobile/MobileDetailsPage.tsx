@@ -220,6 +220,47 @@ export function MobileDetailsPage({ apiName, url }: MobileDetailsPageProps) {
       startSecs: 0,
       tvType: details.tvType,
       externalIds: details.externalIds,
+      mode: 'play',
+      autoPlayIfBuiltin: true,
+    });
+  };
+
+  const handleDownload = (episodeIndex?: number) => {
+    if (!details) return;
+    if (details.movieData && episodeIndex == null) {
+      openResumeModal({
+        apiName: details.apiName,
+        mediaUrl: details.url,
+        title: details.name,
+        posterUrl: details.posterUrl,
+        episodeData: details.movieData,
+        startSecs: 0,
+        tvType: details.tvType,
+        externalIds: details.externalIds,
+        mode: 'download',
+        autoPlayIfBuiltin: false,
+      });
+      return;
+    }
+    const idx = episodeIndex ?? 0;
+    const ep = details.episodes[idx];
+    if (!ep) return;
+    openResumeModal({
+      apiName: details.apiName,
+      mediaUrl: details.url,
+      title: details.name,
+      posterUrl: details.posterUrl,
+      episodeData: ep.data,
+      episodeName: ep.name,
+      season: ep.season,
+      episode: ep.episode,
+      episodes: details.episodes,
+      currentEpisodeIndex: idx,
+      startSecs: 0,
+      tvType: details.tvType,
+      externalIds: details.externalIds,
+      mode: 'download',
+      autoPlayIfBuiltin: false,
     });
   };
 
@@ -466,22 +507,24 @@ export function MobileDetailsPage({ apiName, url }: MobileDetailsPageProps) {
         )}
 
         {/* Primary Play & Download Buttons */}
-        <div className="mt-5 space-y-2.5">
+        <div className="mt-5 grid grid-cols-2 gap-2.5">
           <button
             type="button"
             onClick={() => handlePlay(isMovie ? undefined : 0)}
-            className="flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-[var(--accent-brand)] text-sm font-bold text-[#14171C] active:scale-[0.98] transition-transform"
+            className="flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-[var(--accent-brand)] px-3 text-sm font-bold text-[#14171C] transition-transform active:scale-[0.98]"
           >
-            <Play className="h-4 w-4 fill-[#14171C]" />
-            {isMovie ? 'Play Movie' : `Play ${details.episodes[0]?.name || 'Episode 1'}`}
+            <Play className="h-4 w-4 shrink-0 fill-[#14171C]" />
+            <span className="truncate">
+              {isMovie ? 'Play Movie' : `Play Ep ${details.episodes[0]?.episode ?? 1}`}
+            </span>
           </button>
           <button
             type="button"
-            onClick={() => handlePlay(isMovie ? undefined : 0)}
-            className="flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-[var(--bg-card)] text-sm font-semibold text-[var(--text-primary)] ring-1 ring-[var(--border-hairline)] active:scale-[0.98] transition-transform"
+            onClick={() => handleDownload(isMovie ? undefined : 0)}
+            className="flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-[var(--bg-card)] px-3 text-sm font-semibold text-[var(--text-primary)] ring-1 ring-[var(--border-hairline)] transition-transform active:scale-[0.98]"
           >
-            <Download className="h-4 w-4" />
-            Download / Sources
+            <Download className="h-4 w-4 shrink-0 text-[var(--accent-brand)]" />
+            <span>Download</span>
           </button>
         </div>
 
@@ -506,34 +549,49 @@ export function MobileDetailsPage({ apiName, url }: MobileDetailsPageProps) {
             </div>
             <div className="space-y-2">
               {seasonEpisodes.map(({ ep, idx }) => (
-                <button
+                <div
                   key={`${ep.data}-${idx}`}
-                  type="button"
-                  onClick={() => handlePlay(idx)}
-                  className="flex w-full items-center gap-3 rounded-2xl bg-[var(--bg-card)] p-2.5 text-left ring-1 ring-[var(--border-hairline)] active:bg-[var(--bg-control)]"
+                  className="flex w-full items-center gap-2.5 rounded-2xl bg-[var(--bg-card)] p-2.5 ring-1 ring-[var(--border-hairline)]"
                 >
-                  <div className="keep-dark-overlay relative h-14 w-24 shrink-0 overflow-hidden rounded-lg bg-[var(--bg-control)]">
-                    <ProxiedImage
-                      src={ep.posterUrl || details.posterUrl}
-                      alt={ep.name || `Ep ${ep.episode ?? idx + 1}`}
-                      className="h-full w-full object-cover"
-                    />
-                    <span className="absolute inset-0 flex items-center justify-center bg-black/35">
-                      <Play className="h-4 w-4 fill-white text-white" />
-                    </span>
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate text-xs font-bold text-[var(--text-primary)]">
-                      {ep.episode != null ? `${ep.episode}. ` : ''}
-                      {ep.name || `Episode ${idx + 1}`}
-                    </p>
-                    {ep.description && (
-                      <p className="mt-0.5 line-clamp-2 text-[11px] text-[var(--text-secondary)]">
-                        {ep.description}
+                  <button
+                    type="button"
+                    onClick={() => handlePlay(idx)}
+                    className="flex min-w-0 flex-1 items-center gap-3 text-left active:opacity-80"
+                  >
+                    <div className="keep-dark-overlay relative h-14 w-24 shrink-0 overflow-hidden rounded-lg bg-[var(--bg-control)]">
+                      <ProxiedImage
+                        src={ep.posterUrl || details.posterUrl}
+                        alt={ep.name || `Ep ${ep.episode ?? idx + 1}`}
+                        className="h-full w-full object-cover"
+                      />
+                      <span className="absolute inset-0 flex items-center justify-center bg-black/35">
+                        <Play className="h-4 w-4 fill-white text-white" />
+                      </span>
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-xs font-bold text-[var(--text-primary)]">
+                        {ep.episode != null ? `${ep.episode}. ` : ''}
+                        {ep.name || `Episode ${idx + 1}`}
                       </p>
-                    )}
-                  </div>
-                </button>
+                      {ep.description && (
+                        <p className="mt-0.5 line-clamp-2 text-[11px] text-[var(--text-secondary)]">
+                          {ep.description}
+                        </p>
+                      )}
+                    </div>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      handleDownload(idx);
+                    }}
+                    aria-label={`Download ${ep.name || `Episode ${idx + 1}`}`}
+                    className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[var(--bg-control)] text-[var(--text-primary)] active:scale-95 active:bg-[var(--accent-brand-soft)]"
+                  >
+                    <Download className="h-4 w-4 text-[var(--accent-brand)]" />
+                  </button>
+                </div>
               ))}
             </div>
           </div>

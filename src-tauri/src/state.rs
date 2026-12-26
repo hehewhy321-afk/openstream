@@ -286,6 +286,7 @@ impl AppState {
             Some(settings.dns_provider.clone()),
             Some(settings.stream_performance_mode.clone()),
         )?;
+        self.downloads.set_client(next_client.clone());
         let mut guard = self
             .http_client
             .write()

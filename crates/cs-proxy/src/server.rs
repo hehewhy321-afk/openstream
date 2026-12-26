@@ -26,8 +26,10 @@ use dashmap::DashMap;
 use serde::Deserialize;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::net::{SocketAddr, UdpSocket};
+use std::path::PathBuf;
 use std::sync::{Arc, RwLock};
 use std::time::Instant;
+use tokio::io::{AsyncReadExt, AsyncSeekExt};
 use tokio::sync::{oneshot, Mutex as AsyncMutex, Notify, OnceCell};
 use url::Url;
 use uuid::Uuid;
@@ -130,6 +132,7 @@ struct ProxyState {
     base_url: String,
     streams: Arc<DashMap<String, StreamSession>>,
     subtitles: Arc<DashMap<String, SubtitleSession>>,
+    local_files: Arc<DashMap<String, PathBuf>>,
     watch_together: Arc<WatchTogetherHub>,
 }
 
@@ -228,6 +231,7 @@ impl ProxyServer {
             base_url,
             streams: Arc::new(DashMap::new()),
             subtitles: Arc::new(DashMap::new()),
+            local_files: Arc::new(DashMap::new()),
             watch_together: Arc::new(WatchTogetherHub::new()),
         };
 
@@ -424,6 +428,7 @@ impl ProxyServer {
             base_url: format!("http://{lan_host}:{port}"),
             streams: Arc::clone(&self.state.streams),
             subtitles: Arc::clone(&self.state.subtitles),
+            local_files: Arc::clone(&self.state.local_files),
             watch_together: Arc::clone(&self.state.watch_together),
         };
         let app = build_proxy_router(lan_state);
@@ -464,6 +469,59 @@ impl ProxyServer {
         }
     }
 
+    /// Registers a local downloaded video file on the LAN server with full Range support
+    /// so Chromecast, DLNA TVs, or external players can stream it offline over Wi-Fi.
+    pub async fn register_cast_local_file(&self, path: PathBuf) -> Result<String> {
+        let port = self.ensure_lan_server().await?;
+        let lan_host = detect_lan_ip().unwrap_or_else(|| "127.0.0.1".to_string());
+        let file_id = Uuid::new_v4().to_string();
+        self.state.local_files.insert(file_id.clone(), path);
+        Ok(format!("http://{lan_host}:{port}/local/{file_id}/video"))
+    }
+
+    /// Registers a subtitle track and returns a LAN-accessible WebVTT URL for casting.
+    pub async fn register_cast_subtitle(
+        &self,
+        url: String,
+        headers: HashMap<String, String>,
+    ) -> Result<String> {
+        let port = self.ensure_lan_server().await?;
+        let lan_host = detect_lan_ip().unwrap_or_else(|| "127.0.0.1".to_string());
+        let sub_id = self.insert_subtitle_session(url, headers);
+        Ok(format!("http://{lan_host}:{port}/subtitle/{sub_id}.vtt"))
+    }
+
+    fn insert_subtitle_session(&self, url: String, headers: HashMap<String, String>) -> String {
+        let sub_id = Uuid::new_v4().to_string();
+        self.state.subtitles.insert(
+            sub_id.clone(),
+            SubtitleSession {
+                url,
+                headers,
+                created_at: Instant::now(),
+            },
+        );
+        if self.state.subtitles.len() > MAX_ACTIVE_SUBTITLE_SESSIONS {
+            let mut entries: Vec<(String, Instant)> = self
+                .state
+                .subtitles
+                .iter()
+                .filter(|entry| entry.key() != &sub_id)
+                .map(|entry| (entry.key().clone(), entry.value().created_at))
+                .collect();
+            entries.sort_by_key(|(_, created)| *created);
+            let remove_count = self
+                .state
+                .subtitles
+                .len()
+                .saturating_sub(MAX_ACTIVE_SUBTITLE_SESSIONS);
+            for (old_id, _) in entries.into_iter().take(remove_count) {
+                self.state.subtitles.remove(&old_id);
+            }
+        }
+        sub_id
+    }
+
     /// Ensures the LAN proxy/WebSocket server is listening and returns connection URLs
     /// for hosting a LAN Watch Together room.
     pub async fn start_watch_together_host(
@@ -494,33 +552,7 @@ impl ProxyServer {
     }
 
     pub fn register_subtitle(&self, url: String, headers: HashMap<String, String>) -> String {
-        let sub_id = Uuid::new_v4().to_string();
-        self.state.subtitles.insert(
-            sub_id.clone(),
-            SubtitleSession {
-                url,
-                headers,
-                created_at: Instant::now(),
-            },
-        );
-        if self.state.subtitles.len() > MAX_ACTIVE_SUBTITLE_SESSIONS {
-            let mut entries: Vec<(String, Instant)> = self
-                .state
-                .subtitles
-                .iter()
-                .filter(|entry| entry.key() != &sub_id)
-                .map(|entry| (entry.key().clone(), entry.value().created_at))
-                .collect();
-            entries.sort_by_key(|(_, created)| *created);
-            let remove_count = self
-                .state
-                .subtitles
-                .len()
-                .saturating_sub(MAX_ACTIVE_SUBTITLE_SESSIONS);
-            for (old_id, _) in entries.into_iter().take(remove_count) {
-                self.state.subtitles.remove(&old_id);
-            }
-        }
+        let sub_id = self.insert_subtitle_session(url, headers);
         format!("{}/subtitle/{}", self.state.base_url, sub_id)
     }
 
@@ -577,8 +609,16 @@ fn build_proxy_router(state: ProxyState) -> Router {
             get(handle_thumb).options(handle_cors_preflight),
         )
         .route(
+            "/local/{file_id}/video",
+            get(handle_local_file).options(handle_cors_preflight),
+        )
+        .route(
             "/subtitle/{sub_id}",
             get(handle_subtitle).options(handle_cors_preflight),
+        )
+        .route(
+            "/subtitle/{sub_id_vtt}",
+            get(handle_subtitle_vtt).options(handle_cors_preflight),
         )
         .route("/image", get(handle_image).options(handle_cors_preflight))
         .route(
@@ -601,6 +641,127 @@ fn detect_lan_ip() -> Option<String> {
     socket.connect("8.8.8.8:80").ok()?;
     let addr = socket.local_addr().ok()?;
     Some(addr.ip().to_string())
+}
+
+async fn handle_subtitle_vtt(
+    State(state): State<ProxyState>,
+    Path(sub_id_vtt): Path<String>,
+) -> Response {
+    let id = sub_id_vtt.strip_suffix(".vtt").unwrap_or(&sub_id_vtt).to_string();
+    handle_subtitle(State(state), Path(id)).await
+}
+
+fn guess_video_mime(path: &std::path::Path) -> &'static str {
+    match path
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|s| s.to_ascii_lowercase())
+        .as_deref()
+    {
+        Some("mkv") => "video/x-matroska",
+        Some("webm") => "video/webm",
+        Some("ts") => "video/mp2t",
+        Some("mov") => "video/quicktime",
+        _ => "video/mp4",
+    }
+}
+
+async fn handle_local_file(
+    State(state): State<ProxyState>,
+    Path(file_id): Path<String>,
+    headers: HeaderMap,
+) -> Response {
+    let Some(entry) = state.local_files.get(&file_id) else {
+        return (StatusCode::NOT_FOUND, "Local file session not found").into_response();
+    };
+    let path = entry.value().clone();
+    drop(entry);
+
+    let mut file = match tokio::fs::File::open(&path).await {
+        Ok(f) => f,
+        Err(_) => return (StatusCode::NOT_FOUND, "File not readable").into_response(),
+    };
+    let meta = match file.metadata().await {
+        Ok(m) => m,
+        Err(_) => return (StatusCode::INTERNAL_SERVER_ERROR, "Metadata error").into_response(),
+    };
+    let file_len = meta.len();
+    let mime = guess_video_mime(&path);
+
+    let range_hdr = headers.get(RANGE).and_then(|v| v.to_str().ok());
+    let (status, start, end) = if let Some(rng) = range_hdr.and_then(|s| s.strip_prefix("bytes=")) {
+        let mut parts = rng.splitn(2, '-');
+        let s_str = parts.next().unwrap_or("").trim();
+        let e_str = parts.next().unwrap_or("").trim();
+        if file_len == 0 {
+            return (StatusCode::RANGE_NOT_SATISFIABLE, "Empty file").into_response();
+        }
+        let start = if s_str.is_empty() {
+            let suffix: u64 = e_str.parse().unwrap_or(0);
+            file_len.saturating_sub(suffix)
+        } else {
+            s_str.parse::<u64>().unwrap_or(0)
+        };
+        let end = if e_str.is_empty() || s_str.is_empty() {
+            file_len - 1
+        } else {
+            e_str.parse::<u64>().unwrap_or(file_len - 1).min(file_len - 1)
+        };
+        if start >= file_len || start > end {
+            return (StatusCode::RANGE_NOT_SATISFIABLE, "Invalid range").into_response();
+        }
+        (StatusCode::PARTIAL_CONTENT, start, end)
+    } else {
+        (StatusCode::OK, 0, file_len.saturating_sub(1))
+    };
+
+    let content_len = if file_len == 0 {
+        0
+    } else {
+        end.saturating_sub(start).saturating_add(1)
+    };
+    if start > 0 && file.seek(std::io::SeekFrom::Start(start)).await.is_err() {
+        return (StatusCode::INTERNAL_SERVER_ERROR, "Seek error").into_response();
+    }
+
+    let body = Body::from_stream(futures_util::stream::unfold(
+        (file, content_len),
+        |(mut f, rem)| async move {
+            if rem == 0 {
+                return None;
+            }
+            let to_read = (rem as usize).min(64 * 1024);
+            let mut buf = vec![0u8; to_read];
+            match f.read(&mut buf).await {
+                Ok(0) => None,
+                Ok(n) => {
+                    buf.truncate(n);
+                    Some((Ok::<Bytes, std::io::Error>(Bytes::from(buf)), (f, rem - n as u64)))
+                }
+                Err(e) => Some((Err(e), (f, 0))),
+            }
+        },
+    ));
+
+    let mut resp = Response::new(body);
+    *resp.status_mut() = status;
+    let h = resp.headers_mut();
+    h.insert(CONTENT_TYPE, HeaderValue::from_static(mime));
+    h.insert(ACCEPT_RANGES, HeaderValue::from_static("bytes"));
+    if let Ok(v) = HeaderValue::from_str(&content_len.to_string()) {
+        h.insert(CONTENT_LENGTH, v);
+    }
+    if status == StatusCode::PARTIAL_CONTENT {
+        if let Ok(v) = HeaderValue::from_str(&format!("bytes {start}-{end}/{file_len}")) {
+            h.insert(CONTENT_RANGE, v);
+        }
+    }
+    h.insert(ACCESS_CONTROL_ALLOW_ORIGIN, HeaderValue::from_static("*"));
+    h.insert(
+        ACCESS_CONTROL_EXPOSE_HEADERS,
+        HeaderValue::from_static("Content-Length, Content-Range, Accept-Ranges"),
+    );
+    resp
 }
 
 async fn handle_cors_preflight() -> Response {

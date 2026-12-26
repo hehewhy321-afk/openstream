@@ -53,6 +53,8 @@ export interface ResumeTarget {
   startSecs: number;
   tvType?: string | null;
   externalIds?: Record<string, string> | null;
+  mode?: 'play' | 'download' | 'sources';
+  autoPlayIfBuiltin?: boolean;
 }
 
 export interface PlaybackSession {
