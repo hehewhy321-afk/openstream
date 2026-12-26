@@ -174,7 +174,9 @@ object AndroidNativePlayer {
         val speed = req.optDouble("playbackRate", 1.0).takeIf { it.isFinite() } ?: 1.0
         val resizeMode = req.optString("resizeMode", "contain")
         val softwareDecoding = req.optBoolean("softwareDecoding", false)
+        val autoRotateVideo = req.optBoolean("autoRotateVideo", false)
         val bufferLengthSecs = req.optInt("videoBufferLengthSecs", 45).coerceIn(15, 180)
+        val bufferRamMb = req.optInt("videoBufferRamMb", 64).coerceIn(0, 256)
         currentAudioDelayMs = req.optInt("audioDelayMs", 0)
         currentNightMode = req.optBoolean("audioNightMode", false)
         currentEqBands = parseEqBands(req.optJSONArray("audioEqBands"))
@@ -254,9 +256,12 @@ object AndroidNativePlayer {
                     )
                 val maxBufMs = (bufferLengthSecs * 1000).coerceIn(15_000, 180_000)
                 val minBufMs = (maxBufMs / 3).coerceIn(5_000, 30_000)
-                val loadControl = DefaultLoadControl.Builder()
+                val loadControlBuilder = DefaultLoadControl.Builder()
                     .setBufferDurationsMs(minBufMs, maxBufMs, 400, 1_200)
-                    .build()
+                if (bufferRamMb > 0) {
+                    loadControlBuilder.setTargetBufferBytes(bufferRamMb * 1024 * 1024)
+                }
+                val loadControl = loadControlBuilder.build()
                 val audioAttrs = AudioAttributes.Builder()
                     .setUsage(C.USAGE_MEDIA)
                     .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
@@ -336,6 +341,10 @@ object AndroidNativePlayer {
                             videoReady = true
                             videoWidth = videoSize.width
                             videoHeight = videoSize.height
+                            if (autoRotateVideo) {
+                                val nextMode = if (videoSize.height > videoSize.width) "portrait" else "landscape"
+                                setOrientationMode(nextMode)
+                            }
                             Log.i(
                                 "AndroidNativePlayer",
                                 "Video size=${videoSize.width}x${videoSize.height}"

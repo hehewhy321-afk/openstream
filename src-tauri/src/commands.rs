@@ -774,6 +774,77 @@ pub async fn cast_command(
 }
 
 #[tauri::command]
+pub async fn get_biometric_status() -> Result<serde_json::Value, String> {
+    tokio::task::spawn_blocking(|| {
+        let (status, text) = crate::android_bridge::get("/security/biometric-status")?;
+        if !(200..300).contains(&status) {
+            return Err(format!("Biometric status HTTP {status}: {text}"));
+        }
+        serde_json::from_str(&text).map_err(|e| format!("Biometric status JSON error: {e}"))
+    })
+    .await
+    .map_err(err_str)?
+}
+
+#[tauri::command]
+pub async fn authenticate_biometric(
+    title: Option<String>,
+    subtitle: Option<String>,
+) -> Result<serde_json::Value, String> {
+    tokio::task::spawn_blocking(move || {
+        let body = serde_json::json!({
+            "title": title.unwrap_or_else(|| "Unlock CloudStream".to_string()),
+            "subtitle": subtitle.unwrap_or_else(|| "Verify your identity to continue".to_string()),
+        })
+        .to_string();
+        let (status, text) = crate::android_bridge::post_json_with_timeout(
+            "/security/biometric-auth",
+            &body,
+            std::time::Duration::from_secs(65),
+        )?;
+        if !(200..300).contains(&status) {
+            return Err(format!("Biometric auth HTTP {status}: {text}"));
+        }
+        serde_json::from_str(&text).map_err(|e| format!("Biometric auth JSON error: {e}"))
+    })
+    .await
+    .map_err(err_str)?
+}
+
+#[tauri::command]
+pub async fn get_battery_optimization_status() -> Result<serde_json::Value, String> {
+    tokio::task::spawn_blocking(|| {
+        let (status, text) = crate::android_bridge::get("/system/battery-status")?;
+        if !(200..300).contains(&status) {
+            return Err(format!("Battery status HTTP {status}: {text}"));
+        }
+        serde_json::from_str(&text).map_err(|e| format!("Battery status JSON error: {e}"))
+    })
+    .await
+    .map_err(err_str)?
+}
+
+#[tauri::command]
+pub async fn request_battery_optimization_exemption() -> Result<bool, String> {
+    tokio::task::spawn_blocking(|| {
+        let (status, _) = crate::android_bridge::post_empty("/system/battery-optimize")?;
+        Ok((200..300).contains(&status))
+    })
+    .await
+    .map_err(err_str)?
+}
+
+#[tauri::command]
+pub async fn clear_app_caches(state: State<'_, AppState>) -> Result<u64, String> {
+    state.proxy.clear_media_sessions();
+    let paths = state.paths.clone();
+    tokio::task::spawn_blocking(move || cs_core::paths::clear_dex_cache(&paths))
+        .await
+        .map_err(err_str)?
+        .map_err(err_str)
+}
+
+#[tauri::command]
 pub fn start_window_drag(_window: tauri::WebviewWindow) -> Result<(), String> {
     Ok(())
 }

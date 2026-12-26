@@ -8,7 +8,9 @@ import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.util.Log
 import androidx.core.content.FileProvider
+import androidx.fragment.app.FragmentActivity
 import androidx.media3.common.util.UnstableApi
+import com.lagradost.cloudstream3.CommonActivity
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.BufferedInputStream
@@ -201,6 +203,26 @@ class AndroidBridgeServer(private val context: Context) {
                 val obj = JSONObject(body.ifBlank { "{}" })
                 val res = AndroidCastManager.command(obj.optString("action"), obj.opt("value"))
                 writeJson(sock, if (res.optBoolean("ok", false)) 200 else 500, res.toString())
+            }
+            method == "GET" && path == "/security/biometric-status" -> {
+                writeJson(sock, 200, AndroidSecurityHelper.getBiometricStatusJson(context))
+            }
+            method == "POST" && path == "/security/biometric-auth" -> {
+                val obj = JSONObject(body.ifBlank { "{}" })
+                val act = (AndroidNativePlayer.getActivity() ?: CommonActivity.activity) as? FragmentActivity
+                val res = AndroidSecurityHelper.authenticate(
+                    act,
+                    obj.optString("title", "Unlock CloudStream"),
+                    obj.optString("subtitle", "Verify your identity to continue")
+                )
+                writeJson(sock, 200, res.toString())
+            }
+            method == "GET" && path == "/system/battery-status" -> {
+                writeJson(sock, 200, AndroidSecurityHelper.getBatteryOptimizationStatusJson(context))
+            }
+            method == "POST" && path == "/system/battery-optimize" -> {
+                val ok = AndroidSecurityHelper.requestIgnoreBatteryOptimization(context)
+                writeJson(sock, if (ok) 200 else 500, """{"ok":$ok}""")
             }
             method == "GET" && path == "/deeplink/take" -> {
                 val link = pendingDeepLink.getAndSet(null).orEmpty()

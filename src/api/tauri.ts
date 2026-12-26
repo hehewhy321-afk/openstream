@@ -428,6 +428,37 @@ export async function castCommand(
   });
 }
 
+export async function getBiometricStatus(): Promise<{ available: boolean; reason: string }> {
+  if (!isTauriEnv()) return { available: false, reason: 'Browser preview' };
+  return call<{ available: boolean; reason: string }>('get_biometric_status');
+}
+
+export async function authenticateBiometric(
+  title?: string,
+  subtitle?: string,
+): Promise<{ authenticated: boolean; error?: string | null }> {
+  if (!isTauriEnv()) return { authenticated: true, error: null };
+  return call<{ authenticated: boolean; error?: string | null }>('authenticate_biometric', {
+    title: title ?? null,
+    subtitle: subtitle ?? null,
+  });
+}
+
+export async function getBatteryOptimizationStatus(): Promise<{ ignoring: boolean }> {
+  if (!isTauriEnv()) return { ignoring: true };
+  return call<{ ignoring: boolean }>('get_battery_optimization_status');
+}
+
+export async function requestBatteryOptimizationExemption(): Promise<boolean> {
+  if (!isTauriEnv()) return true;
+  return call<boolean>('request_battery_optimization_exemption');
+}
+
+export async function clearAppCaches(): Promise<number> {
+  if (!isTauriEnv()) return 0;
+  return call<number>('clear_app_caches');
+}
+
 export async function startWindowDrag(): Promise<void> {
   if (!isTauriEnv()) return;
   return call<void>('start_window_drag');

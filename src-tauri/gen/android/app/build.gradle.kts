@@ -152,6 +152,9 @@ dependencies {
     implementation("androidx.mediarouter:mediarouter:1.7.0")
     implementation("com.google.android.gms:play-services-cast-framework:22.0.0")
 
+    // Native Android Biometric / Device Credential app lock
+    implementation("androidx.biometric:biometric:1.1.0")
+
     // CloudStream .cs3 extension runtime dependencies
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("org.jsoup:jsoup:1.18.3")
