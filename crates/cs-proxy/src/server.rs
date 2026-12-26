@@ -616,10 +616,6 @@ fn build_proxy_router(state: ProxyState) -> Router {
             "/subtitle/{sub_id}",
             get(handle_subtitle).options(handle_cors_preflight),
         )
-        .route(
-            "/subtitle/{sub_id_vtt}",
-            get(handle_subtitle_vtt).options(handle_cors_preflight),
-        )
         .route("/image", get(handle_image).options(handle_cors_preflight))
         .route(
             "/ws/watch-together/{room_code}",
@@ -641,14 +637,6 @@ fn detect_lan_ip() -> Option<String> {
     socket.connect("8.8.8.8:80").ok()?;
     let addr = socket.local_addr().ok()?;
     Some(addr.ip().to_string())
-}
-
-async fn handle_subtitle_vtt(
-    State(state): State<ProxyState>,
-    Path(sub_id_vtt): Path<String>,
-) -> Response {
-    let id = sub_id_vtt.strip_suffix(".vtt").unwrap_or(&sub_id_vtt).to_string();
-    handle_subtitle(State(state), Path(id)).await
 }
 
 fn guess_video_mime(path: &std::path::Path) -> &'static str {
@@ -1477,7 +1465,8 @@ async fn handle_subtitle(
     State(state): State<ProxyState>,
     Path(sub_id): Path<String>,
 ) -> Response {
-    let Some(sub) = state.subtitles.get(&sub_id).map(|s| s.clone()) else {
+    let clean_id = sub_id.strip_suffix(".vtt").unwrap_or(&sub_id);
+    let Some(sub) = state.subtitles.get(clean_id).map(|s| s.clone()) else {
         return error_response(StatusCode::NOT_FOUND, "Unknown subtitle ID");
     };
 

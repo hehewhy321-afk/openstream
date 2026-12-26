@@ -1706,7 +1706,7 @@ export function VideoPlayer({
       setNativeSelectedAid(st.selectedAid ?? null);
       setNativeSelectedSid(st.selectedSid ?? null);
       setNativeSelectedVid(st.selectedVid ?? null);
-      if (!gestureRef.current?.active) {
+      if (gestureRef.current?.mode !== 'vertical') {
         if (typeof st.systemVolume === 'number' && Number.isFinite(st.systemVolume)) {
           mobileVolPctRef.current = st.systemVolume;
         }
