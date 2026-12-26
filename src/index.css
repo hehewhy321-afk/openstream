@@ -367,8 +367,8 @@ html.cs-native-video-active #root > div > :not(.cs-native-player-overlay) {
     var(--glass-specular-soft) 0%,
     var(--glass-bg-strong) 100%
   );
-  -webkit-backdrop-filter: blur(28px) saturate(200%);
-  backdrop-filter: blur(28px) saturate(200%);
+  -webkit-backdrop-filter: blur(16px) saturate(170%);
+  backdrop-filter: blur(16px) saturate(170%);
   box-shadow:
     var(--glass-dock-shadow),
     inset 0 1px 0 var(--glass-specular-top),
@@ -481,45 +481,25 @@ html[data-glass="classic"] .liquid-glass-sheet::before {
   scroll-snap-align: start;
 }
 
-/* Stretchy lava / liquid glass morphing capsule behind active bottom-nav tab */
-.liquid-glass-lava {
+/* Persistent 120fps GPU-composited sliding dock indicator */
+.liquid-glass-indicator {
   background: var(--accent-brand-soft);
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.32),
-    inset 0 -1px 0 rgba(0, 0, 0, 0.08),
-    0 3px 14px rgba(0, 0, 0, 0.18);
-  transform-origin: center center;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.24);
+  transition:
+    transform 240ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 160ms ease-out;
   will-change: transform;
 }
 
-.liquid-glass-lava::after {
-  content: "";
-  position: absolute;
-  inset: -2px;
-  border-radius: inherit;
-  background: radial-gradient(
-    ellipse at center,
-    var(--accent-brand-soft) 0%,
-    transparent 72%
-  );
-  opacity: 0.7;
-  pointer-events: none;
-}
-
-html[data-theme="light"] .liquid-glass-lava {
+html[data-theme="light"] .liquid-glass-indicator {
   border-color: rgba(15, 23, 42, 0.08);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.88),
-    0 2px 10px rgba(15, 23, 42, 0.08);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.85);
 }
 
-html[data-glass="classic"] .liquid-glass-lava {
+html[data-glass="classic"] .liquid-glass-indicator {
   border-color: transparent;
   box-shadow: none;
-}
-html[data-glass="classic"] .liquid-glass-lava::after {
-  display: none;
 }
 
 /* Progressive scroll-aware blur guarding phone status-bar safe area on Home */
@@ -536,8 +516,8 @@ html[data-glass="classic"] .liquid-glass-lava::after {
     color-mix(in oklab, var(--bg-stage) 58%, transparent) 58%,
     transparent 100%
   );
-  -webkit-backdrop-filter: blur(22px) saturate(185%);
-  backdrop-filter: blur(22px) saturate(185%);
+  -webkit-backdrop-filter: blur(18px) saturate(175%);
+  backdrop-filter: blur(18px) saturate(175%);
   -webkit-mask-image: linear-gradient(to bottom, #000 58%, transparent 100%);
   mask-image: linear-gradient(to bottom, #000 58%, transparent 100%);
   will-change: opacity;
@@ -555,63 +535,39 @@ html[data-glass="classic"] .home-status-blur {
   mask-image: none;
 }
 
-/* Smooth liquid crossfade & stretchy lava morph (compositor-only, non-shakey) */
+/* Featherweight opacity-only tab fade & snappy page push-in */
 @media (prefers-reduced-motion: no-preference) {
-  .liquid-glass-lava--moving {
-    animation: cs-lava-morph 460ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
-    animation-timing-function: linear(
-      0, 0.14 8%, 0.42 18%, 0.74 30%, 0.96 44%, 1.04 58%, 0.99 76%, 1.005 90%, 1
-    );
-  }
   .cs-tab-liquid-in {
-    animation: cs-tab-liquid-in 240ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+    animation: cs-tab-liquid-in 140ms ease-out backwards;
   }
   .cs-page-push-in {
-    animation: cs-page-push-in 280ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+    animation: cs-page-push-in 180ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .liquid-glass-lava--moving,
+  .liquid-glass-indicator {
+    transition: none;
+  }
   .cs-tab-liquid-in,
   .cs-page-push-in {
     animation: none;
   }
 }
 
-@keyframes cs-lava-morph {
-  0% {
-    transform: translate3d(var(--lava-from), 0, 0) scaleX(1) scaleY(1);
-  }
-  32% {
-    transform: translate3d(var(--lava-mid), 0, 0) scaleX(var(--lava-sx)) scaleY(0.82);
-  }
-  66% {
-    transform: translate3d(var(--lava-to), 0, 0) scaleX(0.92) scaleY(1.07);
-  }
-  84% {
-    transform: translate3d(var(--lava-to), 0, 0) scaleX(1.03) scaleY(0.98);
-  }
-  100% {
-    transform: translate3d(var(--lava-to), 0, 0) scaleX(1) scaleY(1);
-  }
-}
-
 @keyframes cs-tab-liquid-in {
   from {
-    opacity: 0;
-    transform: scale(0.985);
+    opacity: 0.78;
   }
   to {
     opacity: 1;
-    transform: none;
   }
 }
 
 @keyframes cs-page-push-in {
   from {
-    opacity: 0.72;
-    transform: translate3d(24px, 0, 0);
+    opacity: 0.82;
+    transform: translate3d(14px, 0, 0);
   }
   to {
     opacity: 1;

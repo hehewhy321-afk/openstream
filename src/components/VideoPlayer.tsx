@@ -63,7 +63,12 @@ import {
   pickBestStreamIndexForSpeed,
   recordMeasuredBandwidthBps,
 } from '../utils/stream';
-import { isLocalMediaPath, LOCK_PROMPT_MS, truncateTitle } from '../utils/streamHelpers';
+import {
+  computeScrubTime,
+  isLocalMediaPath,
+  LOCK_PROMPT_MS,
+  truncateTitle,
+} from '../utils/streamHelpers';
 
 interface VideoPlayerProps {
   session: PlaybackSession;
@@ -506,6 +511,8 @@ export function VideoPlayer({
   const initialSeekAppliedRef = useRef(false);
   const scrubTimeRef = useRef<number | null>(null);
   scrubTimeRef.current = scrubTime;
+  const mobileSeekTrackRef = useRef<HTMLDivElement | null>(null);
+  const mobileSeekingRef = useRef(false);
   const nativeActiveRef = useRef(false);
   nativeActiveRef.current = nativeActive;
   const nativeVideoReadyRef = useRef(false);
@@ -4056,14 +4063,6 @@ export function VideoPlayer({
                       {playbackRate}x
                     </button>
                   )}
-                  <button
-                    type="button"
-                    onClick={() => setActiveDrawer((d) => (d === 'audiofx' ? null : 'audiofx'))}
-                    aria-label="Audio FX & Equalizer"
-                    className="flex h-9 w-9 items-center justify-center rounded-full text-white/85 active:bg-white/15"
-                  >
-                    <Sliders className="h-4 w-4" />
-                  </button>
                   {(settings.showRotateButton ?? true) && (
                     <button
                       type="button"
@@ -4167,52 +4166,132 @@ export function VideoPlayer({
                 )}
               </div>
 
-              {/* Bottom Cobalt Seek Bar + Direct Action Bar (Subtitles beside Audio!) */}
+              {/* Bottom Seek Bar (Direct Touch/Pointer Scrubber) + Direct Action Bar */}
               <div
                 onClick={(e) => e.stopPropagation()}
+                onTouchStart={(e) => e.stopPropagation()}
+                onTouchMove={(e) => e.stopPropagation()}
+                onTouchEnd={(e) => e.stopPropagation()}
+                onTouchCancel={(e) => e.stopPropagation()}
                 className="bg-gradient-to-t from-black/90 via-black/55 to-transparent px-5 pt-4 pb-3.5"
               >
                 <div className="mb-2 flex items-center gap-3">
                   <span className="w-12 text-left font-mono text-xs font-medium text-white">
                     {formatDuration(displayedTime)}
                   </span>
-                  <div className="relative flex h-10 flex-1 items-center">
-                    <div className="h-1 w-full overflow-hidden rounded-full bg-white/25">
+                  <div
+                    ref={mobileSeekTrackRef}
+                    role="slider"
+                    aria-label="Seek timeline"
+                    aria-valuemin={0}
+                    aria-valuemax={Math.round(effectiveDuration || 0)}
+                    aria-valuenow={Math.round(displayedTime)}
+                    onTouchStart={(e) => {
+                      e.stopPropagation();
+                      if (effectiveDuration <= 0 || e.touches.length === 0) return;
+                      mobileSeekingRef.current = true;
+                      const rect = e.currentTarget.getBoundingClientRect();
+                      const target = computeScrubTime(
+                        e.touches[0].clientX,
+                        rect.left,
+                        rect.width,
+                        effectiveDuration,
+                      );
+                      scrubTimeRef.current = target;
+                      setScrubTime(target);
+                      revealHud();
+                    }}
+                    onTouchMove={(e) => {
+                      e.stopPropagation();
+                      if (!mobileSeekingRef.current || effectiveDuration <= 0 || e.touches.length === 0) return;
+                      const rect = e.currentTarget.getBoundingClientRect();
+                      const target = computeScrubTime(
+                        e.touches[0].clientX,
+                        rect.left,
+                        rect.width,
+                        effectiveDuration,
+                      );
+                      scrubTimeRef.current = target;
+                      setScrubTime(target);
+                    }}
+                    onTouchEnd={(e) => {
+                      e.stopPropagation();
+                      if (!mobileSeekingRef.current) return;
+                      mobileSeekingRef.current = false;
+                      commitPendingScrub();
+                    }}
+                    onTouchCancel={(e) => {
+                      e.stopPropagation();
+                      if (!mobileSeekingRef.current) return;
+                      mobileSeekingRef.current = false;
+                      commitPendingScrub();
+                    }}
+                    onPointerDown={(e) => {
+                      e.stopPropagation();
+                      if (e.pointerType === 'touch' || effectiveDuration <= 0) return;
+                      mobileSeekingRef.current = true;
+                      e.currentTarget.setPointerCapture(e.pointerId);
+                      const rect = e.currentTarget.getBoundingClientRect();
+                      const target = computeScrubTime(
+                        e.clientX,
+                        rect.left,
+                        rect.width,
+                        effectiveDuration,
+                      );
+                      scrubTimeRef.current = target;
+                      setScrubTime(target);
+                      revealHud();
+                    }}
+                    onPointerMove={(e) => {
+                      e.stopPropagation();
+                      if (e.pointerType === 'touch' || !mobileSeekingRef.current || effectiveDuration <= 0) return;
+                      const rect = e.currentTarget.getBoundingClientRect();
+                      const target = computeScrubTime(
+                        e.clientX,
+                        rect.left,
+                        rect.width,
+                        effectiveDuration,
+                      );
+                      scrubTimeRef.current = target;
+                      setScrubTime(target);
+                    }}
+                    onPointerUp={(e) => {
+                      e.stopPropagation();
+                      if (e.pointerType === 'touch' || !mobileSeekingRef.current) return;
+                      mobileSeekingRef.current = false;
+                      commitPendingScrub();
+                    }}
+                    onPointerCancel={(e) => {
+                      e.stopPropagation();
+                      if (e.pointerType === 'touch' || !mobileSeekingRef.current) return;
+                      mobileSeekingRef.current = false;
+                      commitPendingScrub();
+                    }}
+                    className="relative flex h-11 flex-1 cursor-pointer touch-none select-none items-center"
+                  >
+                    {scrubTime !== null && effectiveDuration > 0 && (
+                      <span
+                        style={{ left: `${progressPct}%` }}
+                        className="pointer-events-none absolute -top-7 -translate-x-1/2 rounded-full bg-black/85 px-2.5 py-0.5 font-mono text-[11px] font-bold text-white shadow-lg ring-1 ring-white/15"
+                      >
+                        {formatDuration(scrubTime)}
+                      </span>
+                    )}
+                    <div className="h-1.5 w-full overflow-hidden rounded-full bg-white/25">
                       <div
                         className="h-full rounded-full bg-white/35 transition-[width] duration-200"
                         style={{ width: `${bufferedPct}%` }}
                       />
                     </div>
                     <div
-                      className="pointer-events-none absolute left-0 h-1 rounded-full bg-[#F5B82E]"
+                      className="pointer-events-none absolute left-0 h-1.5 rounded-full bg-[var(--accent-brand,#F5B82E)]"
                       style={{ width: `${progressPct}%` }}
-                    />
-                    <input
-                      type="range"
-                      min={0}
-                      max={effectiveDuration > 0 ? effectiveDuration : 100}
-                      step={0.5}
-                      disabled={effectiveDuration <= 0}
-                      value={
-                        effectiveDuration > 0
-                          ? Math.min(displayedTime, effectiveDuration)
-                          : 0
-                      }
-                      onChange={(e) => {
-                        const target = Number(e.target.value);
-                        scrubTimeRef.current = target;
-                        setScrubTime(target);
-                        revealHud();
-                      }}
-                      onPointerUp={() => commitPendingScrub()}
-                      onTouchEnd={() => commitPendingScrub()}
-                      onMouseUp={() => commitPendingScrub()}
-                      onPointerCancel={() => commitPendingScrub()}
-                      className="absolute inset-0 z-10 h-full w-full cursor-pointer opacity-0 disabled:cursor-not-allowed"
                     />
                     <span
                       style={{ left: `${progressPct}%` }}
-                      className="pointer-events-none absolute h-4 w-4 -translate-x-1/2 rounded-full bg-[#F5B82E] shadow-md ring-2 ring-black/25"
+                      className={`pointer-events-none absolute -translate-x-1/2 rounded-full bg-[var(--accent-brand,#F5B82E)] shadow-md ring-2 ring-black/30 transition-transform duration-100 ${
+                        scrubTime !== null ? 'h-5 w-5 scale-110' : 'h-4 w-4'
+                      }`}
                     />
                   </div>
                   <span className="w-14 text-right font-mono text-xs font-medium text-white/85">

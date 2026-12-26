@@ -241,9 +241,9 @@ export function MobileAppShell({
 
   const tabClass = (tab: NavTab) => {
     if (activeTab === tab) {
-      return 'relative h-full w-full cs-tab-liquid-in';
+      return 'relative h-full w-full [contain:layout_style_paint] cs-tab-liquid-in';
     }
-    return 'pointer-events-none invisible absolute inset-0 -z-10 h-full w-full overflow-hidden';
+    return 'pointer-events-none invisible absolute inset-0 -z-10 h-full w-full overflow-hidden [contain:layout_style_paint]';
   };
 
   const handleSubTabBack = () => {

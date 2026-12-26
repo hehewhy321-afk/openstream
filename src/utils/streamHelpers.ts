@@ -149,3 +149,54 @@ export function getTabDirection(fromTab: string, toTab: string): 1 | -1 | 0 {
   if (fromIdx === -1 || toIdx === -1) return 1;
   return toIdx > fromIdx ? 1 : -1;
 }
+
+export function computeScrubTime(
+  clientX: number,
+  rectLeft: number,
+  rectWidth: number,
+  duration: number,
+): number {
+  if (!Number.isFinite(duration) || duration <= 0 || !Number.isFinite(rectWidth) || rectWidth <= 0) {
+    return 0;
+  }
+  const ratio = Math.min(1, Math.max(0, (clientX - rectLeft) / rectWidth));
+  return ratio * duration;
+}
+
+export function getContrastTextColor(hex: string): '#111827' | '#FFFFFF' {
+  const clean = normalizeHexAccent(hex).replace('#', '');
+  const r = parseInt(clean.slice(0, 2), 16) / 255;
+  const g = parseInt(clean.slice(2, 4), 16) / 255;
+  const b = parseInt(clean.slice(4, 6), 16) / 255;
+  const toLin = (c: number) => (c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4));
+  const lum = 0.2126 * toLin(r) + 0.7152 * toLin(g) + 0.0722 * toLin(b);
+  return lum > 0.42 ? '#111827' : '#FFFFFF';
+}
+
+export function getMobilePosterLayout(posterSize?: string): {
+  cardWidthClass: string;
+  gridColsClass: string;
+} {
+  switch (posterSize) {
+    case 'compact':
+      return { cardWidthClass: 'w-[96px] shrink-0', gridColsClass: 'grid-cols-4 gap-2' };
+    case 'large':
+      return { cardWidthClass: 'w-[144px] shrink-0', gridColsClass: 'grid-cols-2 gap-3' };
+    default:
+      return { cardWidthClass: 'w-[116px] shrink-0', gridColsClass: 'grid-cols-3 gap-2.5' };
+  }
+}
+
+export function extractItemYear(
+  year?: number | null,
+  title?: string | null,
+): number | null {
+  if (typeof year === 'number' && Number.isFinite(year) && year >= 1900 && year <= 2100) {
+    return Math.round(year);
+  }
+  if (!title) return null;
+  const match = title.match(/(?:\(|\[|\b)(19\d{2}|20\d{2})(?:\)|\]|\b)/);
+  if (!match) return null;
+  const parsed = Number(match[1]);
+  return parsed >= 1900 && parsed <= 2100 ? parsed : null;
+}
