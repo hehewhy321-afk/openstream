@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "vite --port 1420 --strictPort",
     "build": "tsc && vite build",
+    "test": "vitest run",
     "preview": "vite preview",
     "tauri": "tauri",
     "android:dev": "tauri android dev",
@@ -28,6 +29,7 @@
     "@vitejs/plugin-react": "^4.4.1",
     "tailwindcss": "^4.1.0",
     "typescript": "^5.8.2",
-    "vite": "^6.3.2"
+    "vite": "^6.3.2",
+    "vitest": "^5.1.2"
   }
 }

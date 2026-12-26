@@ -916,3 +916,86 @@ async fn test_raw_passthrough_supports_range_and_cors() {
     let body = resp.bytes().await.unwrap();
     assert_eq!(&body[..], &media_bytes[4..=14]);
 }
+
+#[tokio::test]
+async fn test_cast_local_file_range_and_cast_subtitle_vtt() {
+    let payload = b"0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+    let tmp_path = std::env::temp_dir().join(format!(
+        "cs-cast-local-test-{}.mp4",
+        uuid::Uuid::new_v4()
+    ));
+    std::fs::write(&tmp_path, payload).unwrap();
+
+    // Local mock upstream for SRT subtitle conversion
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let srt_url = format!("http://127.0.0.1:{}/sub.srt", addr.port());
+    tokio::spawn(async move {
+        if let Ok((mut socket, _)) = listener.accept().await {
+            let mut buf = vec![0u8; 4096];
+            let _ = socket.read(&mut buf).await;
+            let body = b"1\n00:00:01,000 --> 00:00:03,000\nCast subtitle line\n";
+            let hdr = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                body.len()
+            );
+            let _ = socket.write_all(hdr.as_bytes()).await;
+            let _ = socket.write_all(body).await;
+        }
+    });
+
+    let proxy = ProxyServer::start().await.unwrap();
+    let cast_file_url = proxy
+        .register_cast_local_file(tmp_path.clone())
+        .await
+        .unwrap();
+    let client = reqwest::Client::new();
+
+    // Full 200 OK
+    let full = client.get(&cast_file_url).send().await.unwrap();
+    assert_eq!(full.status(), reqwest::StatusCode::OK);
+    assert_eq!(
+        full.headers()
+            .get("accept-ranges")
+            .and_then(|v| v.to_str().ok()),
+        Some("bytes")
+    );
+    assert_eq!(
+        full.headers()
+            .get("access-control-allow-origin")
+            .and_then(|v| v.to_str().ok()),
+        Some("*")
+    );
+    assert_eq!(full.bytes().await.unwrap().as_ref(), payload);
+
+    // Partial 206 Range request
+    let partial = client
+        .get(&cast_file_url)
+        .header(RANGE, "bytes=4-9")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(partial.status(), reqwest::StatusCode::PARTIAL_CONTENT);
+    assert_eq!(
+        partial
+            .headers()
+            .get("content-range")
+            .and_then(|v| v.to_str().ok()),
+        Some("bytes 4-9/36")
+    );
+    assert_eq!(partial.bytes().await.unwrap().as_ref(), b"456789");
+
+    // LAN cast subtitle .vtt conversion
+    let cast_sub_url = proxy
+        .register_cast_subtitle(srt_url, HashMap::new())
+        .await
+        .unwrap();
+    assert!(cast_sub_url.ends_with(".vtt"));
+    let sub_resp = client.get(&cast_sub_url).send().await.unwrap();
+    assert_eq!(sub_resp.status(), reqwest::StatusCode::OK);
+    let sub_text = sub_resp.text().await.unwrap();
+    assert!(sub_text.starts_with("WEBVTT\n\n"));
+    assert!(sub_text.contains("Cast subtitle line"));
+
+    let _ = std::fs::remove_file(&tmp_path);
+}

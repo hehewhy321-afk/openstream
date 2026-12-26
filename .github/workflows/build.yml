@@ -26,9 +26,10 @@ jobs:
       - name: Install frontend dependencies
         run: npm ci
 
-      - name: Typecheck & build frontend
+      - name: Typecheck, test & build frontend
         run: |
           npx tsc --noEmit
+          npm test
           npm run build
 
       - name: Clippy & tests
@@ -65,6 +66,12 @@ jobs:
 
       - name: Install frontend dependencies
         run: npm ci
+
+      - name: Run Android unit tests
+        env:
+          NDK_HOME: ${{ env.ANDROID_HOME }}/ndk/27.0.12077973
+        run: |
+          cd src-tauri/gen/android && ./gradlew testDebugUnitTest
 
       - name: Build arm64 debug APK
         env:

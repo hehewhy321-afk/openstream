@@ -787,6 +787,20 @@ fn test_app_settings_backward_compatible_deserialization_and_new_models() {
     assert_eq!(parsed.download_format, "mp4");
     assert_eq!(parsed.jvm_max_heap_mb, 256);
 
+    // Mobile & official CloudStream parity settings defaults
+    assert!(parsed.auto_pip_on_minimize);
+    assert!(parsed.swipe_brightness_volume);
+    assert!(parsed.swipe_to_seek);
+    assert!(parsed.double_tap_to_seek);
+    assert!(parsed.hold_for_speedup);
+    assert!(!parsed.software_decoding);
+    assert!(!parsed.extra_brightness);
+    assert_eq!(parsed.mobile_data_quality, 720);
+    assert_eq!(parsed.video_buffer_length_secs, 45);
+    assert!(parsed.show_player_info);
+    assert_eq!(parsed.accent_color, "#F5B82E");
+    assert_eq!(parsed.glass_style, "liquid");
+
     // Empty JSON also deserializes to AppSettings::default()
     let empty_parsed: AppSettings = serde_json::from_str("{}").unwrap();
     assert_eq!(empty_parsed, AppSettings::default());
@@ -1095,4 +1109,72 @@ fn test_strip_windows_verbatim_prefix() {
             Path::new(r"\\nas\share\app.jar")
         );
     }
+}
+
+#[tokio::test]
+async fn test_download_manager_retry_failed_download() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    let attempts = Arc::new(AtomicUsize::new(0));
+    let attempts_clone = Arc::clone(&attempts);
+    let payload = Arc::new(b"RETRY_VIDEO_PAYLOAD_BYTES".to_vec());
+    let payload_clone = Arc::clone(&payload);
+
+    let base = spawn_mock_http(move |_req| {
+        let count = attempts_clone.fetch_add(1, Ordering::SeqCst);
+        let p = Arc::clone(&payload_clone);
+        async move {
+            if count == 0 {
+                b"HTTP/1.1 500 Internal Server Error\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                    .to_vec()
+            } else {
+                http_ok("video/mp4", &p)
+            }
+        }
+    })
+    .await;
+
+    let tmp = TempDir::new().unwrap();
+    let db = Arc::new(Database::open(&tmp.path().join("retry.db")).unwrap());
+    let mgr = DownloadManager::new(Arc::clone(&db), reqwest::Client::new());
+
+    let task = mgr
+        .start_download(
+            "Retry Movie".into(),
+            None,
+            format!("{base}/video.mp4"),
+            tmp.path(),
+            None,
+            None,
+        )
+        .await
+        .unwrap();
+
+    let mut failed = false;
+    for _ in 0..40 {
+        tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+        if let Some(t) = db.list_downloads().unwrap().into_iter().find(|x| x.id == task.id) {
+            if t.status == "failed" {
+                failed = true;
+                break;
+            }
+        }
+    }
+    assert!(failed, "Expected initial download attempt to fail on HTTP 500");
+
+    mgr.retry_download(&task.id, tmp.path()).await.unwrap();
+
+    let mut completed = None;
+    for _ in 0..40 {
+        tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+        if let Some(t) = db.list_downloads().unwrap().into_iter().find(|x| x.id == task.id) {
+            if t.status == "completed" {
+                completed = Some(t);
+                break;
+            }
+        }
+    }
+    let done = completed.expect("Expected retried download to complete");
+    assert_eq!(done.percent, 100.0);
+    assert_eq!(std::fs::read(&done.output_path).unwrap(), *payload);
 }
