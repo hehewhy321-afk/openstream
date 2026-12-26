@@ -21,6 +21,53 @@ export function shouldAutoPlayStream(
   return effectiveMode === 'play' && effectiveAuto && playerMode === 'builtin';
 }
 
+export const LOCK_PROMPT_MS = 2000;
+
+export function createLockPromptController(
+  onVisibilityChange: (visible: boolean) => void,
+  delayMs: number = LOCK_PROMPT_MS,
+) {
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  let visible = false;
+
+  const clear = () => {
+    if (timer !== null) {
+      clearTimeout(timer);
+      timer = null;
+    }
+  };
+
+  const hide = () => {
+    clear();
+    visible = false;
+    onVisibilityChange(false);
+  };
+
+  const reveal = () => {
+    clear();
+    visible = true;
+    onVisibilityChange(true);
+    timer = setTimeout(() => {
+      timer = null;
+      visible = false;
+      onVisibilityChange(false);
+    }, delayMs);
+  };
+
+  const toggle = () => {
+    if (visible) hide();
+    else reveal();
+  };
+
+  return {
+    reveal,
+    hide,
+    toggle,
+    clear,
+    isVisible: () => visible,
+  };
+}
+
 export function normalizeHexAccent(hex: string | undefined | null): string {
   const fallback = '#F5B82E';
   if (!hex) return fallback;

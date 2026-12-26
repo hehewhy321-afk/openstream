@@ -59,7 +59,7 @@ import {
   pickBestStreamIndexForSpeed,
   recordMeasuredBandwidthBps,
 } from '../utils/stream';
-import { isLocalMediaPath } from '../utils/streamHelpers';
+import { isLocalMediaPath, LOCK_PROMPT_MS } from '../utils/streamHelpers';
 
 interface VideoPlayerProps {
   session: PlaybackSession;
@@ -516,7 +516,31 @@ export function VideoPlayer({
   const touchSeekTimerRef = useRef<number | null>(null);
   const [touchSeekBadge, setTouchSeekBadge] = useState<'back' | 'forward' | null>(null);
   const [controlsLocked, setControlsLocked] = useState(false);
+  const [lockPromptVisible, setLockPromptVisible] = useState(false);
+  const lockHideTimerRef = useRef<number | null>(null);
   const [inAndroidPip, setInAndroidPip] = useState(false);
+
+  const clearLockHideTimer = useCallback(() => {
+    if (lockHideTimerRef.current !== null) {
+      window.clearTimeout(lockHideTimerRef.current);
+      lockHideTimerRef.current = null;
+    }
+  }, []);
+
+  const revealLockPrompt = useCallback(() => {
+    clearLockHideTimer();
+    setLockPromptVisible(true);
+    lockHideTimerRef.current = window.setTimeout(() => {
+      lockHideTimerRef.current = null;
+      setLockPromptVisible(false);
+    }, LOCK_PROMPT_MS);
+  }, [clearLockHideTimer]);
+
+  useEffect(() => {
+    return () => {
+      clearLockHideTimer();
+    };
+  }, [clearLockHideTimer]);
   const [switchingEpIndex, setSwitchingEpIndex] = useState<number | null>(null);
   const [epDrawerSeason, setEpDrawerSeason] = useState<number>(session.season ?? 1);
   const mobileVolPctRef = useRef<number>(65);
@@ -3232,7 +3256,12 @@ export function VideoPlayer({
         return;
       }
       if (controlsLocked) {
-        revealHud();
+        if (lockPromptVisible) {
+          clearLockHideTimer();
+          setLockPromptVisible(false);
+        } else {
+          revealLockPrompt();
+        }
         return;
       }
       const rect = e.currentTarget.getBoundingClientRect();
@@ -3262,7 +3291,7 @@ export function VideoPlayer({
         revealHud();
       }
     },
-    [controlsLocked, revealHud, seekBy],
+    [clearLockHideTimer, controlsLocked, lockPromptVisible, revealHud, revealLockPrompt, seekBy],
   );
 
   return (
@@ -3767,21 +3796,37 @@ export function VideoPlayer({
             >
               <div
                 onClick={(e) => e.stopPropagation()}
-                className={`absolute top-5 left-5 z-40 transition-opacity duration-200 ${
-                  showHud ? 'opacity-100' : 'opacity-80'
+                className={`absolute top-5 left-5 z-40 transition-all duration-200 ${
+                  lockPromptVisible
+                    ? 'pointer-events-auto scale-100 opacity-100'
+                    : 'pointer-events-none scale-95 opacity-0'
                 }`}
               >
                 <button
                   type="button"
                   onClick={() => {
+                    clearLockHideTimer();
+                    setLockPromptVisible(false);
                     setControlsLocked(false);
                     revealHud();
                   }}
-                  className="inline-flex items-center gap-2 rounded-full bg-black/80 px-4 py-2 text-xs font-semibold text-white ring-1 ring-white/25 backdrop-blur-md"
+                  className="inline-flex items-center gap-2 rounded-full bg-black/80 px-4 py-2 text-xs font-semibold text-white ring-1 ring-white/25 backdrop-blur-md active:scale-95"
                 >
-                  <Unlock className="h-4 w-4 text-[#F5B82E]" />
+                  <Unlock className="h-4 w-4 text-[var(--accent-brand,#F5B82E)]" />
                   <span>Unlock</span>
                 </button>
+              </div>
+              <div
+                className={`pointer-events-none absolute inset-x-0 bottom-8 flex justify-center transition-all duration-200 ${
+                  lockPromptVisible
+                    ? 'translate-y-0 opacity-100'
+                    : 'translate-y-2 opacity-0'
+                }`}
+              >
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-black/65 px-3.5 py-1.5 text-[11px] font-medium text-white/90 ring-1 ring-white/15 backdrop-blur-md">
+                  <Lock className="h-3 w-3 text-[var(--accent-brand,#F5B82E)]" />
+                  Screen locked • Tap Unlock
+                </span>
               </div>
             </div>
           ) : mobileUi ? (
@@ -3961,6 +4006,7 @@ export function VideoPlayer({
                     onClick={() => {
                       setControlsLocked(true);
                       setActiveDrawer(null);
+                      revealLockPrompt();
                     }}
                     className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1.5 text-xs font-semibold active:bg-white/15"
                   >
