@@ -26,6 +26,11 @@ export function MobileBottomNav() {
     activeTab === 'watch_together' ||
     activeTab === 'guide';
 
+  const resolvedTab: NavTab = isSettingsSubTab ? 'settings' : activeTab;
+  const activeIndex = selectedMedia
+    ? -1
+    : TABS.findIndex((t) => t.id === resolvedTab);
+
   return (
     <div
       style={{
@@ -35,8 +40,20 @@ export function MobileBottomNav() {
     >
       <nav
         aria-label="Mobile navigation"
-        className="liquid-glass-dock pointer-events-auto flex w-full max-w-[420px] items-center justify-between gap-1 rounded-full p-1.5"
+        className="liquid-glass-dock pointer-events-auto relative flex w-full max-w-[420px] items-center rounded-full p-1.5"
       >
+        {/* Sliding Apple Liquid Glass active lens */}
+        {activeIndex >= 0 && (
+          <div
+            aria-hidden="true"
+            style={{
+              width: `calc((100% - 12px) / ${TABS.length})`,
+              transform: `translate3d(calc(${activeIndex} * 100%), 0, 0)`,
+            }}
+            className="liquid-glass-lens pointer-events-none absolute top-1.5 bottom-1.5 left-1.5 rounded-full"
+          />
+        )}
+
         {TABS.map(({ id, icon: Icon, label }) => {
           const active =
             !selectedMedia &&
@@ -48,13 +65,19 @@ export function MobileBottomNav() {
               aria-label={label}
               aria-current={active ? 'page' : undefined}
               onClick={() => setActiveTab(id)}
-              className={`relative flex flex-1 flex-col items-center justify-center gap-0.5 rounded-full py-2 transition-all duration-200 active:scale-90 ${
+              className={`relative z-10 flex flex-1 flex-col items-center justify-center gap-0.5 rounded-full py-2 transition-colors duration-200 active:scale-90 ${
                 active
-                  ? 'bg-[var(--accent-brand-soft)] text-[var(--accent-brand)] shadow-[inset_0_1px_0_rgba(255,255,255,0.22)]'
+                  ? 'text-[var(--accent-brand)]'
                   : 'text-[var(--text-secondary)]'
               }`}
             >
-              <Icon className="h-[20px] w-[20px]" strokeWidth={active ? 2.3 : 1.8} />
+              <Icon
+                className={`h-[20px] w-[20px] transition-transform duration-300 ${
+                  active ? 'scale-105' : 'scale-100'
+                }`}
+                style={{ transitionTimingFunction: 'var(--spring-glass)' }}
+                strokeWidth={active ? 2.3 : 1.8}
+              />
               <span
                 className={`text-[9.5px] leading-none tracking-tight ${
                   active ? 'font-bold' : 'font-medium opacity-80'
