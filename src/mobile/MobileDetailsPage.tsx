@@ -510,7 +510,9 @@ export function MobileDetailsPage({ apiName, url }: MobileDetailsPageProps) {
           </span>
           <span>{isMovie ? 'Movie' : 'Series'}</span>
           {details.year && <span>{details.year}</span>}
-          {ratingText && <span className="text-[var(--accent-brand)] font-semibold">{ratingText}</span>}
+          {settings.showRatings && ratingText && (
+            <span className="text-[var(--accent-brand)] font-semibold">{ratingText}</span>
+          )}
         </div>
 
         {(details.plot || meta?.description) && (
@@ -584,9 +586,9 @@ export function MobileDetailsPage({ apiName, url }: MobileDetailsPageProps) {
           <button
             type="button"
             onClick={() => handlePlay(isMovie ? undefined : 0)}
-            className="flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-[var(--accent-brand)] px-3 text-sm font-bold text-[#14171C] transition-transform active:scale-[0.98]"
+            className="flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-[var(--accent-brand)] px-3 text-sm font-bold text-[var(--accent-brand-fg,#14171C)] transition-transform active:scale-[0.98]"
           >
-            <Play className="h-4 w-4 shrink-0 fill-[#14171C]" />
+            <Play className="h-4 w-4 shrink-0 fill-[var(--accent-brand-fg,#14171C)]" />
             <span className="truncate">
               {isMovie ? 'Play Movie' : `Play Ep ${details.episodes[0]?.episode ?? 1}`}
             </span>

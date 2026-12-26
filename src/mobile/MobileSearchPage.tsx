@@ -12,7 +12,11 @@ import { useApp } from '../context/AppContext';
 import type { SearchItem } from '../types/cloudstream';
 import { extractErrorMessage } from '../utils/format';
 import { resolveQualityBadge } from '../utils/qualityBadge';
-import { shouldHideSearchItemByQuality } from '../utils/streamHelpers';
+import {
+  extractItemYear,
+  getMobilePosterLayout,
+  shouldHideSearchItemByQuality,
+} from '../utils/streamHelpers';
 
 const HISTORY_KEY = 'cs_mobile_search_history_v1';
 
@@ -50,6 +54,8 @@ export function MobileSearchPage() {
     activeProvider,
     setActiveProvider,
     settings,
+    library,
+    watchHistory,
     openMediaDetails,
     notify,
   } = useApp();
@@ -172,9 +178,40 @@ export function MobileSearchPage() {
 
   const matchingSuggestions = useMemo(() => {
     const q = query.trim().toLowerCase();
-    if (!(settings.searchSuggestionsEnabled ?? true) || !q || hasSearched) return [];
-    return history.filter((h) => h.toLowerCase().includes(q) && h.toLowerCase() !== q).slice(0, 5);
-  }, [hasSearched, history, query, settings.searchSuggestionsEnabled]);
+    if (!(settings.searchSuggestionsEnabled ?? true) || !q) return [];
+    const seen = new Set<string>();
+    const out: string[] = [];
+    const push = (raw: string | undefined | null) => {
+      const s = (raw || '').trim();
+      if (!s) return;
+      const key = s.toLowerCase();
+      if (key === q || !key.includes(q) || seen.has(key)) return;
+      seen.add(key);
+      out.push(s);
+    };
+    for (const h of history) push(h);
+    for (const w of watchHistory) push(w.title);
+    for (const l of library) push(l.name);
+    try {
+      for (let i = 0; i < localStorage.length && out.length < 12; i += 1) {
+        const k = localStorage.key(i);
+        if (!k || !k.startsWith('cs_home_cache_v2:')) continue;
+        const parsed = JSON.parse(localStorage.getItem(k) || '{}') as {
+          sections?: Array<{ items?: Array<{ name?: string }> }>;
+        };
+        for (const sec of parsed.sections ?? []) {
+          for (const it of sec.items ?? []) {
+            push(it.name);
+            if (out.length >= 12) break;
+          }
+          if (out.length >= 12) break;
+        }
+      }
+    } catch {
+      // ignore storage errors
+    }
+    return out.slice(0, 6);
+  }, [history, library, query, settings.searchSuggestionsEnabled, watchHistory]);
 
   const removeHistoryItem = (entry: string) => {
     const next = history.filter((h) => h !== entry);
@@ -237,7 +274,7 @@ export function MobileSearchPage() {
               onClick={() => toggleType(chip.id)}
               className={`shrink-0 rounded-full px-4 py-1.5 text-xs font-semibold transition-colors ${
                 active
-                  ? 'bg-[var(--accent-brand)] font-bold text-[#14171C]'
+                  ? 'bg-[var(--accent-brand)] font-bold text-[var(--accent-brand-fg,#14171C)]'
                   : 'bg-[var(--bg-control)] text-[var(--text-secondary)]'
               }`}
             >
@@ -354,6 +391,14 @@ export function MobileSearchPage() {
                     const badge = settings.showQualityBadges
                       ? resolveQualityBadge(item.quality, item.name, item.url, item.apiName)
                       : null;
+                    const yearLabel = settings.showPosterYear
+                      ? extractItemYear(item.year, item.name)
+                      : null;
+                    const ratingLabel =
+                      settings.showRatings && typeof item.rating === 'number' && item.rating > 0
+                        ? item.rating.toFixed(1)
+                        : null;
+                    const titleBelow = settings.posterTitleBelow ?? true;
                     const referer =
                       item.posterHeaders?.Referer ?? item.posterHeaders?.referer ?? undefined;
                     return (
@@ -361,7 +406,7 @@ export function MobileSearchPage() {
                         key={`${item.apiName}-${item.url}-${idx}`}
                         type="button"
                         onClick={() => openMediaDetails(item.apiName, item.url, item)}
-                        className="flex w-[112px] shrink-0 flex-col text-left transition-transform active:scale-[0.97]"
+                        className={`flex ${getMobilePosterLayout(settings.posterSize).cardWidthClass} flex-col text-left transition-transform active:scale-[0.97]`}
                       >
                         <div className="relative aspect-[2/3] w-full overflow-hidden rounded-xl bg-[var(--bg-card)]">
                           <ProxiedImage
@@ -375,10 +420,34 @@ export function MobileSearchPage() {
                               {badge.label}
                             </span>
                           )}
+                          {yearLabel && (
+                            <span className="keep-dark-overlay absolute top-1.5 right-1.5 rounded-md bg-black/75 px-1.5 py-0.5 text-[9.5px] font-semibold text-white">
+                              {yearLabel}
+                            </span>
+                          )}
+                          {ratingLabel && titleBelow && (
+                            <span className="keep-dark-overlay absolute right-1.5 bottom-1.5 rounded-md bg-black/80 px-1.5 py-0.5 text-[9.5px] font-bold text-amber-300">
+                              ★ {ratingLabel}
+                            </span>
+                          )}
+                          {!titleBelow && (
+                            <div className="keep-dark-overlay absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/90 via-black/55 to-transparent px-2 pt-5 pb-1.5">
+                              <p className="line-clamp-2 text-[11px] leading-tight font-semibold text-white">
+                                {item.name}
+                              </p>
+                              {ratingLabel && (
+                                <p className="mt-0.5 text-[9.5px] font-bold text-amber-300">
+                                  ★ {ratingLabel}
+                                </p>
+                              )}
+                            </div>
+                          )}
                         </div>
-                        <p className="mt-1.5 line-clamp-2 text-[11.5px] leading-[1.3] font-medium text-[var(--text-primary)]">
-                          {item.name}
-                        </p>
+                        {titleBelow && (
+                          <p className="mt-1.5 line-clamp-2 text-[11.5px] leading-[1.3] font-medium text-[var(--text-primary)]">
+                            {item.name}
+                          </p>
+                        )}
                       </button>
                     );
                   })}
@@ -387,11 +456,19 @@ export function MobileSearchPage() {
             ))}
           </div>
         ) : (
-          <div className="grid grid-cols-3 gap-2.5">
+          <div className={`grid ${getMobilePosterLayout(settings.posterSize).gridColsClass}`}>
             {filteredResults.map((item, idx) => {
               const badge = settings.showQualityBadges
                 ? resolveQualityBadge(item.quality, item.name, item.url, item.apiName)
                 : null;
+              const yearLabel = settings.showPosterYear
+                ? extractItemYear(item.year, item.name)
+                : null;
+              const ratingLabel =
+                settings.showRatings && typeof item.rating === 'number' && item.rating > 0
+                  ? item.rating.toFixed(1)
+                  : null;
+              const titleBelow = settings.posterTitleBelow ?? true;
               const referer =
                 item.posterHeaders?.Referer ?? item.posterHeaders?.referer ?? undefined;
               return (
@@ -413,10 +490,34 @@ export function MobileSearchPage() {
                         {badge.label}
                       </span>
                     )}
+                    {yearLabel && (
+                      <span className="keep-dark-overlay absolute top-1.5 right-1.5 rounded-md bg-black/75 px-1.5 py-0.5 text-[9.5px] font-semibold text-white">
+                        {yearLabel}
+                      </span>
+                    )}
+                    {ratingLabel && titleBelow && (
+                      <span className="keep-dark-overlay absolute right-1.5 bottom-1.5 rounded-md bg-black/80 px-1.5 py-0.5 text-[9.5px] font-bold text-amber-300">
+                        ★ {ratingLabel}
+                      </span>
+                    )}
+                    {!titleBelow && (
+                      <div className="keep-dark-overlay absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/90 via-black/55 to-transparent px-2 pt-5 pb-1.5">
+                        <p className="line-clamp-2 text-[11px] leading-tight font-semibold text-white">
+                          {item.name}
+                        </p>
+                        {ratingLabel && (
+                          <p className="mt-0.5 text-[9.5px] font-bold text-amber-300">
+                            ★ {ratingLabel}
+                          </p>
+                        )}
+                      </div>
+                    )}
                   </div>
-                  <p className="mt-1.5 line-clamp-2 text-[11.5px] leading-[1.3] font-medium text-[var(--text-primary)]">
-                    {item.name}
-                  </p>
+                  {titleBelow && (
+                    <p className="mt-1.5 line-clamp-2 text-[11.5px] leading-[1.3] font-medium text-[var(--text-primary)]">
+                      {item.name}
+                    </p>
+                  )}
                 </button>
               );
             })}

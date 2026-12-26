@@ -38,6 +38,7 @@ interface HomeSectionFoundEvent {
 }
 import { extractErrorMessage } from '../utils/format';
 import { resolveQualityBadge } from '../utils/qualityBadge';
+import { extractItemYear, getMobilePosterLayout } from '../utils/streamHelpers';
 
 const HOME_CACHE_PREFIX = 'cs_home_cache_v2:';
 
@@ -84,20 +85,29 @@ function MobilePosterCard({
   item,
   onSelect,
   showQuality,
+  showRatings = true,
   showYear = false,
   titleBelow = true,
+  widthClass = 'w-[116px] shrink-0',
   fluid = false,
 }: {
   item: SearchItem;
   onSelect: (it: SearchItem) => void;
   showQuality: boolean;
+  showRatings?: boolean;
   showYear?: boolean;
   titleBelow?: boolean;
+  widthClass?: string;
   fluid?: boolean;
 }) {
   const badge = showQuality
     ? resolveQualityBadge(item.quality, item.name, item.url, item.apiName)
     : null;
+  const yearLabel = showYear ? extractItemYear(item.year, item.name) : null;
+  const ratingLabel =
+    showRatings && typeof item.rating === 'number' && item.rating > 0
+      ? item.rating.toFixed(1)
+      : null;
   const referer =
     item.posterHeaders?.Referer ?? item.posterHeaders?.referer ?? undefined;
 
@@ -106,7 +116,7 @@ function MobilePosterCard({
       type="button"
       onClick={() => onSelect(item)}
       className={`group flex flex-col text-left active:scale-[0.97] transition-transform ${
-        fluid ? 'w-full min-w-0' : 'w-[114px] shrink-0'
+        fluid ? 'w-full min-w-0' : widthClass
       }`}
     >
       <div className="relative aspect-[2/3] w-full overflow-hidden rounded-xl bg-[var(--bg-card)]">
@@ -121,9 +131,14 @@ function MobilePosterCard({
             {badge.label}
           </span>
         )}
-        {showYear && item.year && (
+        {yearLabel && (
           <span className="keep-dark-overlay absolute top-1.5 right-1.5 rounded-md bg-black/75 px-1.5 py-0.5 text-[9.5px] font-semibold text-white/95 backdrop-blur-xs">
-            {item.year}
+            {yearLabel}
+          </span>
+        )}
+        {ratingLabel && titleBelow && (
+          <span className="keep-dark-overlay absolute right-1.5 bottom-1.5 rounded-md bg-black/80 px-1.5 py-0.5 text-[9.5px] font-bold text-amber-300 backdrop-blur-xs">
+            ★ {ratingLabel}
           </span>
         )}
         {!titleBelow && (
@@ -131,6 +146,11 @@ function MobilePosterCard({
             <p className="line-clamp-2 text-[11px] leading-tight font-semibold text-white">
               {item.name}
             </p>
+            {ratingLabel && (
+              <p className="mt-0.5 text-[9.5px] font-bold text-amber-300">
+                ★ {ratingLabel}
+              </p>
+            )}
           </div>
         )}
       </div>
@@ -357,14 +377,15 @@ export function MobileHomePage({ isActive = true }: { isActive?: boolean }) {
   }, [heroIndex, heroItems.length]);
 
   useEffect(() => {
-    if (heroItems.length <= 1 || !isActive || heroPaused || heroBusy || expandedSection) {
+    const secs = settings.heroAutoRotateSecs ?? 8;
+    if (secs <= 0 || heroItems.length <= 1 || !isActive || heroPaused || heroBusy || expandedSection) {
       return;
     }
     const id = window.setInterval(() => {
       setHeroIndex((prev) => (prev + 1) % heroItems.length);
-    }, 2000);
+    }, Math.max(2, secs) * 1000);
     return () => window.clearInterval(id);
-  }, [expandedSection, heroBusy, heroItems.length, heroPaused, isActive]);
+  }, [expandedSection, heroBusy, heroItems.length, heroPaused, isActive, settings.heroAutoRotateSecs]);
 
   useEffect(() => {
     return () => {
@@ -579,13 +600,14 @@ export function MobileHomePage({ isActive = true }: { isActive?: boolean }) {
           <h1 className="truncate text-lg font-bold">{expandedSection}</h1>
         </div>
         <div className="flex-1 overflow-y-auto px-3 pb-6">
-          <div className="grid grid-cols-3 gap-2.5">
+          <div className={`grid ${getMobilePosterLayout(settings.posterSize).gridColsClass}`}>
             {items.map((item, idx) => (
               <MobilePosterCard
                 key={`${item.url}-${idx}`}
                 item={item}
                 onSelect={openItem}
                 showQuality={settings.showQualityBadges}
+                showRatings={settings.showRatings}
                 showYear={Boolean(settings.showPosterYear)}
                 titleBelow={settings.posterTitleBelow ?? true}
                 fluid
@@ -633,7 +655,7 @@ export function MobileHomePage({ isActive = true }: { isActive?: boolean }) {
         <button
           type="button"
           onClick={() => setActiveTab('extensions')}
-          className="mt-6 rounded-full bg-[var(--accent-brand)] px-6 py-2.5 text-sm font-bold text-[#14171C]"
+          className="mt-6 rounded-full bg-[var(--accent-brand)] px-6 py-2.5 text-sm font-bold text-[var(--accent-brand-fg,#14171C)]"
         >
           Install Extensions
         </button>
@@ -758,7 +780,7 @@ export function MobileHomePage({ isActive = true }: { isActive?: boolean }) {
                 type="button"
                 disabled={heroBusy}
                 onClick={() => void handleHeroPlay()}
-                className="inline-flex h-11 min-w-[120px] items-center justify-center gap-2 rounded-lg bg-[var(--accent-brand)] px-5 text-sm font-bold text-[#14171C] shadow-lg active:scale-95 transition-transform disabled:opacity-60"
+                className="inline-flex h-11 min-w-[120px] items-center justify-center gap-2 rounded-lg bg-[var(--accent-brand)] px-5 text-sm font-bold text-[var(--accent-brand-fg,#14171C)] shadow-lg active:scale-95 transition-transform disabled:opacity-60"
               >
                 {heroBusy ? (
                   <Loader2 className="h-4 w-4 animate-spin" />
@@ -876,7 +898,7 @@ export function MobileHomePage({ isActive = true }: { isActive?: boolean }) {
           <button
             type="button"
             onClick={() => void loadFeed()}
-            className="mt-3 inline-flex items-center gap-1.5 rounded-full bg-[var(--accent-brand)] px-4 py-1.5 text-xs font-bold text-[#14171C]"
+            className="mt-3 inline-flex items-center gap-1.5 rounded-full bg-[var(--accent-brand)] px-4 py-1.5 text-xs font-bold text-[var(--accent-brand-fg,#14171C)]"
           >
             <RefreshCw className="h-3.5 w-3.5" />
             Retry
@@ -927,8 +949,10 @@ export function MobileHomePage({ isActive = true }: { isActive?: boolean }) {
                     item={item}
                     onSelect={openItem}
                     showQuality={settings.showQualityBadges}
+                    showRatings={settings.showRatings}
                     showYear={Boolean(settings.showPosterYear)}
                     titleBelow={settings.posterTitleBelow ?? true}
+                    widthClass={getMobilePosterLayout(settings.posterSize).cardWidthClass}
                   />
                 ))}
               </div>
@@ -946,7 +970,7 @@ export function MobileHomePage({ isActive = true }: { isActive?: boolean }) {
       >
         <ListFilter className="h-5 w-5" />
         {activeFilterCount > 0 && (
-          <span className="absolute -top-1 -right-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-[var(--accent-brand)] px-1 text-[10px] font-bold text-[#14171C]">
+          <span className="absolute -top-1 -right-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-[var(--accent-brand)] px-1 text-[10px] font-bold text-[var(--accent-brand-fg,#14171C)]">
             {activeFilterCount}
           </span>
         )}

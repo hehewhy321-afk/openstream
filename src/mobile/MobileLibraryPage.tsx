@@ -13,6 +13,8 @@ import * as api from '../api/tauri';
 import { ProxiedImage } from '../components/ProxiedImage';
 import { useApp } from '../context/AppContext';
 import type { CustomCollection, LibraryStatus } from '../types/cloudstream';
+import { resolveQualityBadge } from '../utils/qualityBadge';
+import { extractItemYear, getMobilePosterLayout } from '../utils/streamHelpers';
 import { extractErrorMessage } from '../utils/format';
 
 type MobileLibTab = LibraryStatus | 'collections';
@@ -196,8 +198,15 @@ export function MobileLibraryPage() {
                   This collection is empty. Open any title and tap Save → Add to Collection.
                 </p>
               ) : (
-                <div className="grid grid-cols-3 gap-2.5">
-                  {activeCollection.items.map((entry) => (
+                <div className={`grid ${getMobilePosterLayout(settings.posterSize).gridColsClass}`}>
+                  {activeCollection.items.map((entry) => {
+                    const badge = settings.showQualityBadges
+                      ? resolveQualityBadge(entry.quality, entry.name, entry.url, entry.apiName)
+                      : null;
+                    const yearLabel = settings.showPosterYear
+                      ? extractItemYear(entry.year, entry.name)
+                      : null;
+                    return (
                     <div key={`${entry.apiName}::${entry.url}`} className="relative flex flex-col">
                       <button
                         type="button"
@@ -212,16 +221,35 @@ export function MobileLibraryPage() {
                         }
                         className="flex flex-col text-left active:scale-[0.97] transition-transform"
                       >
-                        <div className="aspect-[2/3] w-full overflow-hidden rounded-xl bg-[var(--bg-card)]">
+                        <div className="relative aspect-[2/3] w-full overflow-hidden rounded-xl bg-[var(--bg-card)]">
                           <ProxiedImage
                             src={entry.posterUrl}
                             alt={entry.name}
                             className="h-full w-full object-cover"
                           />
+                          {badge && (
+                            <span className="keep-dark-overlay absolute top-1.5 left-1.5 rounded-md bg-black/80 px-1.5 py-0.5 text-[10px] font-bold text-white">
+                              {badge.label}
+                            </span>
+                          )}
+                          {yearLabel && (
+                            <span className="keep-dark-overlay absolute bottom-1.5 left-1.5 rounded-md bg-black/75 px-1.5 py-0.5 text-[9.5px] font-semibold text-white">
+                              {yearLabel}
+                            </span>
+                          )}
+                          {!(settings.posterTitleBelow ?? true) && (
+                            <div className="keep-dark-overlay absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/90 via-black/55 to-transparent px-2 pt-5 pb-1.5">
+                              <p className="line-clamp-2 text-[11px] leading-tight font-semibold text-white">
+                                {entry.name}
+                              </p>
+                            </div>
+                          )}
                         </div>
-                        <p className="mt-1.5 line-clamp-2 text-[11.5px] leading-[1.3] font-medium text-[var(--text-primary)]">
-                          {entry.name}
-                        </p>
+                        {(settings.posterTitleBelow ?? true) && (
+                          <p className="mt-1.5 line-clamp-2 text-[11.5px] leading-[1.3] font-medium text-[var(--text-primary)]">
+                            {entry.name}
+                          </p>
+                        )}
                       </button>
                       <button
                         type="button"
@@ -238,7 +266,8 @@ export function MobileLibraryPage() {
                         <X className="h-3.5 w-3.5" />
                       </button>
                     </div>
-                  ))}
+                    );
+                  })}
                 </div>
               )}
             </div>
@@ -291,8 +320,12 @@ export function MobileLibraryPage() {
             Nothing saved in {STATUS_PILLS.find((p) => p.id === tab)?.label}.
           </div>
         ) : (
-          <div className="grid grid-cols-3 gap-2.5 pt-1">
-            {items.map((entry) => (
+          <div className={`grid ${getMobilePosterLayout(settings.posterSize).gridColsClass} pt-1`}>
+            {items.map((entry) => {
+              const yearLabel = settings.showPosterYear
+                ? extractItemYear(undefined, entry.name)
+                : null;
+              return (
               <button
                 key={entry.id}
                 type="button"
@@ -307,12 +340,17 @@ export function MobileLibraryPage() {
                 }
                 className="flex flex-col text-left active:scale-[0.97] transition-transform"
               >
-                <div className="aspect-[2/3] w-full overflow-hidden rounded-xl bg-[var(--bg-card)]">
+                <div className="relative aspect-[2/3] w-full overflow-hidden rounded-xl bg-[var(--bg-card)]">
                   <ProxiedImage
                     src={entry.posterUrl}
                     alt={entry.name}
                     className="h-full w-full object-cover"
                   />
+                  {yearLabel && (
+                    <span className="keep-dark-overlay absolute top-1.5 right-1.5 rounded-md bg-black/75 px-1.5 py-0.5 text-[9.5px] font-semibold text-white">
+                      {yearLabel}
+                    </span>
+                  )}
                   {!(settings.posterTitleBelow ?? true) && (
                     <div className="keep-dark-overlay absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/90 via-black/55 to-transparent px-2 pt-5 pb-1.5">
                       <p className="line-clamp-2 text-[11px] leading-tight font-semibold text-white">
@@ -327,7 +365,8 @@ export function MobileLibraryPage() {
                   </p>
                 )}
               </button>
-            ))}
+              );
+            })}
           </div>
         )}
       </div>

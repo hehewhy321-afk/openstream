@@ -32,7 +32,7 @@ import {
   type WatchProgress,
 } from '../types/cloudstream';
 import { extractErrorMessage } from '../utils/format';
-import { normalizeHexAccent } from '../utils/streamHelpers';
+import { getContrastTextColor, normalizeHexAccent } from '../utils/streamHelpers';
 
 export interface SelectedMedia {
   apiName: string;
@@ -586,12 +586,16 @@ export function AppProvider({ children }: { children: ReactNode }) {
     const root = document.documentElement;
     const accent = normalizeHexAccent(settings.accentColor);
     const hex = accent.replace('#', '');
-    const r = parseInt(hex.slice(0, 2), 16) || 245;
-    const g = parseInt(hex.slice(2, 4), 16) || 184;
-    const b = parseInt(hex.slice(4, 6), 16) || 46;
+    const pr = parseInt(hex.slice(0, 2), 16);
+    const pg = parseInt(hex.slice(2, 4), 16);
+    const pb = parseInt(hex.slice(4, 6), 16);
+    const r = Number.isNaN(pr) ? 245 : pr;
+    const g = Number.isNaN(pg) ? 184 : pg;
+    const b = Number.isNaN(pb) ? 46 : pb;
     root.style.setProperty('--accent-brand', accent);
     root.style.setProperty('--accent-brand-hover', accent);
     root.style.setProperty('--accent-brand-soft', `rgba(${r}, ${g}, ${b}, 0.16)`);
+    root.style.setProperty('--accent-brand-fg', getContrastTextColor(accent));
     root.dataset.glass = settings.glassStyle === 'classic' ? 'classic' : 'liquid';
   }, [settings.accentColor, settings.glassStyle]);
 

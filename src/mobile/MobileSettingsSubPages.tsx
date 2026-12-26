@@ -1215,6 +1215,35 @@ export function MobilePlayerSettings() {
 
 export function MobileLayoutSettings() {
   const { settings, patch } = usePatchSettings();
+  const [customHexDraft, setCustomHexDraft] = useState(
+    (settings.accentColor || '#F5B82E').toUpperCase(),
+  );
+
+  useEffect(() => {
+    setCustomHexDraft((settings.accentColor || '#F5B82E').toUpperCase());
+  }, [settings.accentColor]);
+
+  const ACCENT_PRESETS: Array<[string, string]> = [
+    ['#FFFFFF', 'Pure White'],
+    ['#CBD5E1', 'Slate Silver'],
+    ['#9CA3AF', 'Cool Grey'],
+    ['#F5B82E', 'Gold'],
+    ['#0A84FF', 'Apple Blue'],
+    ['#32ADE6', 'Cyan'],
+    ['#00C7BE', 'Mint'],
+    ['#30D158', 'Emerald'],
+    ['#FF375F', 'Crimson'],
+    ['#FF6482', 'Rose'],
+    ['#BF5AF2', 'Violet'],
+    ['#FF9F0A', 'Orange'],
+  ];
+
+  const applyCustomHex = (raw: string) => {
+    const cleaned = raw.trim().startsWith('#') ? raw.trim() : `#${raw.trim()}`;
+    if (/^#[0-9A-Fa-f]{6}$/.test(cleaned)) {
+      patch({ accentColor: cleaned.toUpperCase() });
+    }
+  };
 
   return (
     <div className="h-full space-y-5 overflow-y-auto bg-[var(--bg-stage)] px-4 py-4 pb-28 text-[var(--text-primary)]">
@@ -1241,17 +1270,15 @@ export function MobileLayoutSettings() {
           ]}
           onChange={(glassStyle) => patch({ glassStyle })}
         />
-        <div className="px-4 py-3.5">
-          <p className="mb-2.5 text-[14px] font-semibold text-[var(--text-primary)]">Primary Color</p>
+        <div className="space-y-3 px-4 py-3.5">
+          <div className="flex items-center justify-between">
+            <p className="text-[14px] font-semibold text-[var(--text-primary)]">Primary Color</p>
+            <span className="font-mono text-[11px] font-semibold text-[var(--text-secondary)]">
+              {(settings.accentColor || '#F5B82E').toUpperCase()}
+            </span>
+          </div>
           <div className="flex flex-wrap gap-3">
-            {[
-              ['#F5B82E', 'Gold'],
-              ['#0A84FF', 'Apple Blue'],
-              ['#FF375F', 'Crimson'],
-              ['#30D158', 'Emerald'],
-              ['#BF5AF2', 'Violet'],
-              ['#FF9F0A', 'Orange'],
-            ].map(([hex, label]) => (
+            {ACCENT_PRESETS.map(([hex, label]) => (
               <button
                 key={hex}
                 type="button"
@@ -1259,15 +1286,65 @@ export function MobileLayoutSettings() {
                 title={label}
                 onClick={() => patch({ accentColor: hex })}
                 style={{ backgroundColor: hex }}
-                className={`h-8 w-8 rounded-full ring-1 ring-black/20 transition-transform active:scale-90 ${
+                className={`h-8 w-8 rounded-full ring-1 ring-white/25 transition-transform active:scale-90 ${
                   (settings.accentColor || '#F5B82E').toLowerCase() === hex.toLowerCase()
-                    ? 'ring-2 ring-[var(--text-primary)] ring-offset-2 ring-offset-[var(--bg-card)]'
+                    ? 'scale-110 ring-2 ring-[var(--text-primary)] ring-offset-2 ring-offset-[var(--bg-card)]'
                     : ''
                 }`}
               />
             ))}
           </div>
+          <div className="flex items-center gap-2 pt-1">
+            <label
+              title="Pick custom color"
+              className="relative flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center overflow-hidden rounded-xl border border-white/20"
+              style={{ backgroundColor: settings.accentColor || '#F5B82E' }}
+            >
+              <input
+                type="color"
+                aria-label="Custom accent color wheel"
+                value={
+                  /^#[0-9A-Fa-f]{6}$/.test(settings.accentColor || '')
+                    ? settings.accentColor
+                    : '#F5B82E'
+                }
+                onChange={(e) => {
+                  const val = e.target.value.toUpperCase();
+                  setCustomHexDraft(val);
+                  patch({ accentColor: val });
+                }}
+                className="h-14 w-14 cursor-pointer opacity-0"
+              />
+            </label>
+            <input
+              type="text"
+              value={customHexDraft}
+              onChange={(e) => setCustomHexDraft(e.target.value)}
+              placeholder="#0A84FF"
+              maxLength={7}
+              className="h-10 min-w-0 flex-1 rounded-xl bg-[var(--bg-control)] px-3 font-mono text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:ring-1 focus:ring-[var(--accent-brand)]"
+            />
+            <button
+              type="button"
+              onClick={() => applyCustomHex(customHexDraft)}
+              className="h-10 shrink-0 rounded-xl bg-[var(--accent-brand)] px-4 text-xs font-bold text-[var(--accent-brand-fg,#14171C)] active:scale-95"
+            >
+              Apply
+            </button>
+          </div>
         </div>
+        <ChoicePillsRow<number>
+          title="Hero Auto-Rotate"
+          subtitle="Spotlight banner slide interval on Home"
+          value={settings.heroAutoRotateSecs ?? 8}
+          options={[
+            { id: 0, label: 'Off' },
+            { id: 4, label: '4s' },
+            { id: 8, label: '8s' },
+            { id: 15, label: '15s' },
+          ]}
+          onChange={(heroAutoRotateSecs) => patch({ heroAutoRotateSecs })}
+        />
         <ChoicePillsRow<PosterSize>
           title="Poster Size"
           value={settings.posterSize}
@@ -1365,7 +1442,7 @@ export function MobileLayoutSettings() {
 export function MobileUpdatesBackupSettings() {
   const { settings, patch } = usePatchSettings();
   const { refreshWatchHistory, refreshLibrary, notify } = useApp();
-  const [version, setVersion] = useState('0.2.11');
+  const [version, setVersion] = useState('1.1.0');
   const [stats, setStats] = useState<StorageStats | null>(null);
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [logsOpen, setLogsOpen] = useState(false);
