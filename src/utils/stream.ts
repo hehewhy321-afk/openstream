@@ -178,10 +178,22 @@ export function pickBestStreamIndexForSpeed(
   links: StreamLink[],
   preferredQuality: number,
   streamPerformanceMode?: StreamPerformanceMode,
+  sourcePriority?: string,
 ): number {
   const effectiveQuality = getEffectivePreferredQuality(
     preferredQuality,
     streamPerformanceMode,
   );
+  if (sourcePriority === 'hls_first' || sourcePriority === 'mp4_first') {
+    const wantHls = sourcePriority === 'hls_first';
+    const preferredIdx = links.findIndex(
+      (l) =>
+        isPlayableStreamLink(l) &&
+        (wantHls
+          ? l.linkType === 'M3u8' || l.url.toLowerCase().includes('.m3u8')
+          : l.linkType === 'Video' || l.url.toLowerCase().includes('.mp4')),
+    );
+    if (preferredIdx >= 0) return preferredIdx;
+  }
   return pickBestStreamIndex(links, effectiveQuality);
 }

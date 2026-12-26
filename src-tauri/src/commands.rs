@@ -82,8 +82,14 @@ pub async fn add_repo(
     state: State<'_, AppState>,
     url: String,
 ) -> Result<RepositoryConfig, String> {
+    let use_proxy = state
+        .db
+        .get_settings()
+        .map(|s| s.use_github_proxy)
+        .unwrap_or(false);
+    let proxied = cs_core::repo::apply_github_proxy(url.trim(), use_proxy);
     let client = state.http_client();
-    let repo = RepoManager::fetch_repo(&client, url.trim())
+    let repo = RepoManager::fetch_repo(&client, &proxied)
         .await
         .map_err(err_str)?;
     state.db.upsert_repo(&repo).map_err(err_str)?;
@@ -100,8 +106,14 @@ pub async fn fetch_repo_plugins(
     state: State<'_, AppState>,
     repo_url: String,
 ) -> Result<Vec<SitePlugin>, String> {
+    let use_proxy = state
+        .db
+        .get_settings()
+        .map(|s| s.use_github_proxy)
+        .unwrap_or(false);
+    let proxied = cs_core::repo::apply_github_proxy(repo_url.trim(), use_proxy);
     let client = state.http_client();
-    RepoManager::fetch_repo_plugins(&client, repo_url.trim())
+    RepoManager::fetch_repo_plugins(&client, &proxied)
         .await
         .map_err(err_str)
 }
@@ -111,9 +123,15 @@ pub async fn preview_repo(
     state: State<'_, AppState>,
     url: String,
 ) -> Result<RepoPreview, String> {
+    let use_proxy = state
+        .db
+        .get_settings()
+        .map(|s| s.use_github_proxy)
+        .unwrap_or(false);
+    let proxied = cs_core::repo::apply_github_proxy(url.trim(), use_proxy);
     let existing = state.db.list_repos().map_err(err_str)?;
     let client = state.http_client();
-    RepoManager::preview_repo(&client, url.trim(), &existing)
+    RepoManager::preview_repo(&client, &proxied, &existing)
         .await
         .map_err(err_str)
 }
@@ -137,8 +155,14 @@ pub async fn list_installed_plugins(
 pub async fn install_plugin(
     app: AppHandle,
     state: State<'_, AppState>,
-    plugin: SitePlugin,
+    mut plugin: SitePlugin,
 ) -> Result<InstalledPlugin, String> {
+    let use_proxy = state
+        .db
+        .get_settings()
+        .map(|s| s.use_github_proxy)
+        .unwrap_or(false);
+    plugin.url = cs_core::repo::apply_github_proxy(&plugin.url, use_proxy);
     let client = state.http_client();
     let installed =
         RepoManager::download_plugin_cs3(&client, &plugin, &state.paths.plugins_dir)

@@ -153,6 +153,10 @@ pub struct NativePlayerOpenRequest {
     pub software_decoding: Option<bool>,
     #[serde(default)]
     pub video_buffer_length_secs: Option<u32>,
+    #[serde(default)]
+    pub auto_rotate_video: Option<bool>,
+    #[serde(default)]
+    pub video_buffer_ram_mb: Option<u32>,
 }
 
 struct PollSession {

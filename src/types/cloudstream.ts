@@ -374,6 +374,44 @@ export interface AppSettings {
   showPlayerInfo: boolean;
   accentColor: string;
   glassStyle: 'liquid' | 'classic';
+
+  appLocale: string;
+  downloadConcurrentConnections: number;
+  useGithubProxy: boolean;
+
+  updateWatchProgress: boolean;
+  playerTitleMaxChars: number;
+  hidePlayerControlNames: boolean;
+  assSubtitlesRichStyle: boolean;
+  sourcePriority: 'quality' | 'speed' | 'hls_first' | 'mp4_first';
+  showResizeButton: boolean;
+  showSpeedButton: boolean;
+  showRotateButton: boolean;
+  autoRotateVideo: boolean;
+  enableSkipOp: boolean;
+  doubleTapToPause: boolean;
+  videoBufferDiskMb: number;
+  videoBufferRamMb: number;
+
+  posterTitleBelow: boolean;
+  showPosterYear: boolean;
+  advancedSearchGrouped: boolean;
+  searchSuggestionsEnabled: boolean;
+  showTrailers: boolean;
+  showCastInDetails: boolean;
+  showRealTimeClock: boolean;
+  showRandomButton: boolean;
+  hiddenSearchQualities: string[];
+
+  includePrereleaseUpdates: boolean;
+  autoBackupFrequency: 'off' | 'daily' | 'weekly' | 'monthly';
+  autoDownloadPlugins: boolean;
+
+  biometricLockEnabled: boolean;
+  appLockPin?: string | null;
+  skipStartupProfileSelect: boolean;
+  opensubtitlesApiKey?: string | null;
+  subdlApiKey?: string | null;
 }
 
 export const DEFAULT_APP_SETTINGS: AppSettings = {
@@ -468,6 +506,44 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   showPlayerInfo: true,
   accentColor: '#F5B82E',
   glassStyle: 'liquid',
+
+  appLocale: 'system',
+  downloadConcurrentConnections: 4,
+  useGithubProxy: false,
+
+  updateWatchProgress: true,
+  playerTitleMaxChars: 0,
+  hidePlayerControlNames: false,
+  assSubtitlesRichStyle: true,
+  sourcePriority: 'quality',
+  showResizeButton: true,
+  showSpeedButton: true,
+  showRotateButton: true,
+  autoRotateVideo: false,
+  enableSkipOp: true,
+  doubleTapToPause: false,
+  videoBufferDiskMb: 0,
+  videoBufferRamMb: 64,
+
+  posterTitleBelow: true,
+  showPosterYear: false,
+  advancedSearchGrouped: false,
+  searchSuggestionsEnabled: true,
+  showTrailers: true,
+  showCastInDetails: true,
+  showRealTimeClock: false,
+  showRandomButton: true,
+  hiddenSearchQualities: [],
+
+  includePrereleaseUpdates: false,
+  autoBackupFrequency: 'off',
+  autoDownloadPlugins: false,
+
+  biometricLockEnabled: false,
+  appLockPin: null,
+  skipStartupProfileSelect: true,
+  opensubtitlesApiKey: null,
+  subdlApiKey: null,
 };
 
 export interface SuggestedRepo {
@@ -762,6 +838,8 @@ export interface NativePlayerOpenRequest {
   audioEqBands?: number[] | null;
   softwareDecoding?: boolean | null;
   videoBufferLengthSecs?: number | null;
+  autoRotateVideo?: boolean | null;
+  videoBufferRamMb?: number | null;
 }
 
 export interface UserProfile {

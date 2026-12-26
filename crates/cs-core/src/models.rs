@@ -161,6 +161,26 @@ fn default_glass_style() -> String {
     "liquid".to_string()
 }
 
+fn default_app_locale() -> String {
+    "system".to_string()
+}
+
+fn default_download_concurrent_connections() -> u32 {
+    4
+}
+
+fn default_source_priority() -> String {
+    "quality".to_string()
+}
+
+fn default_video_buffer_ram_mb() -> u32 {
+    64
+}
+
+fn default_auto_backup_frequency() -> String {
+    "off".to_string()
+}
+
 fn deserialize_null_default<'de, D, T>(deserializer: D) -> Result<T, D::Error>
 where
     T: Default + Deserialize<'de>,
@@ -700,6 +720,78 @@ pub struct AppSettings {
     pub accent_color: String,
     #[serde(default = "default_glass_style")]
     pub glass_style: String,
+
+    // Official CloudStream Full Settings Parity
+    #[serde(default = "default_app_locale")]
+    pub app_locale: String,
+    #[serde(default = "default_download_concurrent_connections")]
+    pub download_concurrent_connections: u32,
+    #[serde(default)]
+    pub use_github_proxy: bool,
+
+    #[serde(default = "default_true")]
+    pub update_watch_progress: bool,
+    #[serde(default)]
+    pub player_title_max_chars: u32,
+    #[serde(default)]
+    pub hide_player_control_names: bool,
+    #[serde(default = "default_true")]
+    pub ass_subtitles_rich_style: bool,
+    #[serde(default = "default_source_priority")]
+    pub source_priority: String,
+    #[serde(default = "default_true")]
+    pub show_resize_button: bool,
+    #[serde(default = "default_true")]
+    pub show_speed_button: bool,
+    #[serde(default = "default_true")]
+    pub show_rotate_button: bool,
+    #[serde(default)]
+    pub auto_rotate_video: bool,
+    #[serde(default = "default_true")]
+    pub enable_skip_op: bool,
+    #[serde(default)]
+    pub double_tap_to_pause: bool,
+    #[serde(default)]
+    pub video_buffer_disk_mb: u32,
+    #[serde(default = "default_video_buffer_ram_mb")]
+    pub video_buffer_ram_mb: u32,
+
+    #[serde(default = "default_true")]
+    pub poster_title_below: bool,
+    #[serde(default)]
+    pub show_poster_year: bool,
+    #[serde(default)]
+    pub advanced_search_grouped: bool,
+    #[serde(default = "default_true")]
+    pub search_suggestions_enabled: bool,
+    #[serde(default = "default_true")]
+    pub show_trailers: bool,
+    #[serde(default = "default_true")]
+    pub show_cast_in_details: bool,
+    #[serde(default)]
+    pub show_real_time_clock: bool,
+    #[serde(default = "default_true")]
+    pub show_random_button: bool,
+    #[serde(default)]
+    pub hidden_search_qualities: Vec<String>,
+
+    #[serde(default)]
+    pub include_prerelease_updates: bool,
+    #[serde(default = "default_auto_backup_frequency")]
+    pub auto_backup_frequency: String,
+    #[serde(default)]
+    pub auto_download_plugins: bool,
+
+    #[serde(default)]
+    pub biometric_lock_enabled: bool,
+    #[serde(default)]
+    pub app_lock_pin: Option<String>,
+    #[serde(default = "default_true")]
+    pub skip_startup_profile_select: bool,
+    #[serde(default)]
+    pub opensubtitles_api_key: Option<String>,
+    #[serde(default)]
+    pub subdl_api_key: Option<String>,
 }
 
 impl Default for AppSettings {
@@ -798,6 +890,44 @@ impl Default for AppSettings {
             show_player_info: true,
             accent_color: default_accent_color(),
             glass_style: default_glass_style(),
+
+            app_locale: default_app_locale(),
+            download_concurrent_connections: default_download_concurrent_connections(),
+            use_github_proxy: false,
+
+            update_watch_progress: true,
+            player_title_max_chars: 0,
+            hide_player_control_names: false,
+            ass_subtitles_rich_style: true,
+            source_priority: default_source_priority(),
+            show_resize_button: true,
+            show_speed_button: true,
+            show_rotate_button: true,
+            auto_rotate_video: false,
+            enable_skip_op: true,
+            double_tap_to_pause: false,
+            video_buffer_disk_mb: 0,
+            video_buffer_ram_mb: default_video_buffer_ram_mb(),
+
+            poster_title_below: true,
+            show_poster_year: false,
+            advanced_search_grouped: false,
+            search_suggestions_enabled: true,
+            show_trailers: true,
+            show_cast_in_details: true,
+            show_real_time_clock: false,
+            show_random_button: true,
+            hidden_search_qualities: Vec::new(),
+
+            include_prerelease_updates: false,
+            auto_backup_frequency: default_auto_backup_frequency(),
+            auto_download_plugins: false,
+
+            biometric_lock_enabled: false,
+            app_lock_pin: None,
+            skip_startup_profile_select: true,
+            opensubtitles_api_key: None,
+            subdl_api_key: None,
         }
     }
 }

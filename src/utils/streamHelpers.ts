@@ -74,3 +74,78 @@ export function normalizeHexAccent(hex: string | undefined | null): string {
   const trimmed = hex.trim();
   return /^#[0-9A-Fa-f]{6}$/.test(trimmed) ? trimmed : fallback;
 }
+
+export type SourcePriority = 'quality' | 'speed' | 'hls_first' | 'mp4_first';
+
+export function applySourcePriority<
+  T extends { quality?: number; linkType?: string; url?: string },
+>(links: T[], priority: SourcePriority | string | undefined): T[] {
+  const mode = priority || 'quality';
+  const copy = [...links];
+  const isHls = (l: T) =>
+    l.linkType === 'M3u8' || (l.url || '').toLowerCase().includes('.m3u8');
+  const isMp4 = (l: T) =>
+    (l.linkType === 'Video' || (l.url || '').toLowerCase().includes('.mp4')) &&
+    !isHls(l);
+
+  copy.sort((a, b) => {
+    if (mode === 'hls_first') {
+      const ha = isHls(a) ? 1 : 0;
+      const hb = isHls(b) ? 1 : 0;
+      if (hb !== ha) return hb - ha;
+    } else if (mode === 'mp4_first') {
+      const ma = isMp4(a) ? 1 : 0;
+      const mb = isMp4(b) ? 1 : 0;
+      if (mb !== ma) return mb - ma;
+    } else if (mode === 'speed') {
+      // Balance quality (cap preference at 1080p) and prefer adaptive HLS
+      const qa = (a.quality || 0) === 1080 ? 1500 : Math.min(1200, a.quality || 0);
+      const qb = (b.quality || 0) === 1080 ? 1500 : Math.min(1200, b.quality || 0);
+      const sa = qa + (isHls(a) ? 300 : 0);
+      const sb = qb + (isHls(b) ? 300 : 0);
+      if (sb !== sa) return sb - sa;
+    }
+    return (b.quality || 0) - (a.quality || 0);
+  });
+  return copy;
+}
+
+export function truncateTitle(title: string, maxChars: number | undefined): string {
+  const limit = maxChars ?? 0;
+  if (!limit || limit <= 0 || title.length <= limit) return title;
+  return `${title.slice(0, Math.max(1, limit - 1)).trimEnd()}…`;
+}
+
+export function shouldHideSearchItemByQuality(
+  qualityLabelText: string | null | undefined,
+  hiddenQualities: string[] | undefined,
+): boolean {
+  if (!hiddenQualities || hiddenQualities.length === 0 || !qualityLabelText) {
+    return false;
+  }
+  const q = qualityLabelText.trim().toLowerCase();
+  return hiddenQualities.some((h) => {
+    const token = h.trim().toLowerCase();
+    return Boolean(token) && q.includes(token);
+  });
+}
+
+export const MOBILE_TAB_ORDER = [
+  'home',
+  'search',
+  'library',
+  'downloads',
+  'settings',
+] as const;
+
+export function getTabDirection(fromTab: string, toTab: string): 1 | -1 | 0 {
+  if (fromTab === toTab) return 0;
+  const fromIdx = MOBILE_TAB_ORDER.indexOf(
+    fromTab as (typeof MOBILE_TAB_ORDER)[number],
+  );
+  const toIdx = MOBILE_TAB_ORDER.indexOf(
+    toTab as (typeof MOBILE_TAB_ORDER)[number],
+  );
+  if (fromIdx === -1 || toIdx === -1) return 1;
+  return toIdx > fromIdx ? 1 : -1;
+}

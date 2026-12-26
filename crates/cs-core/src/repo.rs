@@ -41,6 +41,27 @@ pub fn normalize_repo_url(input: &str) -> String {
     trimmed.to_string()
 }
 
+/// Rewrites `https://raw.githubusercontent.com/{owner}/{repo}/{branch}/{path}` to
+/// `https://cdn.jsdelivr.net/gh/{owner}/{repo}@{branch}/{path}` when GitHub proxy is enabled.
+pub fn apply_github_proxy(url: &str, enabled: bool) -> String {
+    let trimmed = url.trim();
+    if !enabled {
+        return trimmed.to_string();
+    }
+    const RAW_PREFIX: &str = "https://raw.githubusercontent.com/";
+    if let Some(rest) = trimmed.strip_prefix(RAW_PREFIX) {
+        let mut parts = rest.splitn(4, '/');
+        if let (Some(owner), Some(repo), Some(branch), Some(path)) =
+            (parts.next(), parts.next(), parts.next(), parts.next())
+        {
+            if !owner.is_empty() && !repo.is_empty() && !branch.is_empty() && !path.is_empty() {
+                return format!("https://cdn.jsdelivr.net/gh/{owner}/{repo}@{branch}/{path}");
+            }
+        }
+    }
+    trimmed.to_string()
+}
+
 #[derive(Debug, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 struct Cs3Manifest {

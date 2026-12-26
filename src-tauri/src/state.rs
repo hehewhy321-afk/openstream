@@ -195,7 +195,46 @@ impl AppState {
             }
         }
 
+        self.maybe_run_auto_backup();
         self.emit_pending_deep_link();
+    }
+
+    fn maybe_run_auto_backup(&self) {
+        let settings = match self.db.get_settings() {
+            Ok(s) => s,
+            Err(_) => return,
+        };
+        let interval_secs: i64 = match settings.auto_backup_frequency.as_str() {
+            "daily" => 86_400,
+            "weekly" => 7 * 86_400,
+            "monthly" => 30 * 86_400,
+            _ => return,
+        };
+        let now = chrono::Utc::now().timestamp();
+        let last = self
+            .db
+            .get_meta("last_auto_backup_at")
+            .ok()
+            .flatten()
+            .and_then(|v| v.parse::<i64>().ok())
+            .unwrap_or(0);
+        if now.saturating_sub(last) < interval_secs {
+            return;
+        }
+        let Ok(bundle) = self.db.export_backup() else {
+            return;
+        };
+        let Ok(json) = serde_json::to_string_pretty(&bundle) else {
+            return;
+        };
+        let backup_dir = self.paths.data_dir.join("backups");
+        if std::fs::create_dir_all(&backup_dir).is_ok() {
+            let target = backup_dir.join("auto-backup.json");
+            if std::fs::write(&target, json).is_ok() {
+                let _ = self.db.set_meta("last_auto_backup_at", &now.to_string());
+                info!("Automatic backup written to {}", target.display());
+            }
+        }
     }
 
     pub fn handle_deep_link(&self, url: String) {
