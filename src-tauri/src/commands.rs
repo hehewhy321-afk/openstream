@@ -655,6 +655,20 @@ pub fn set_window_popup_mode(
 }
 
 #[tauri::command]
+pub fn set_auto_pip(enabled: bool) -> Result<(), String> {
+    let body = serde_json::json!({ "autoEnter": enabled }).to_string();
+    let _ = crate::android_bridge::post_json("/window/pip-config", &body)?;
+    Ok(())
+}
+
+#[tauri::command]
+pub fn set_screen_orientation(mode: String) -> Result<(), String> {
+    let body = serde_json::json!({ "mode": mode }).to_string();
+    let _ = crate::android_bridge::post_json("/window/orientation", &body)?;
+    Ok(())
+}
+
+#[tauri::command]
 pub fn start_window_drag(_window: tauri::WebviewWindow) -> Result<(), String> {
     Ok(())
 }

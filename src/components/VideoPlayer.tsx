@@ -544,10 +544,12 @@ export function VideoPlayer({
   useEffect(() => {
     if (!mobileUi) return;
     void api.setWindowFullscreen(true).catch(() => {});
+    void api.setAutoPip(true).catch(() => {});
     const win = window as unknown as { __csPipChanged?: (v: boolean) => void };
     win.__csPipChanged = (v: boolean) => setInAndroidPip(Boolean(v));
     return () => {
       delete win.__csPipChanged;
+      void api.setAutoPip(false).catch(() => {});
       void api.setWindowFullscreen(false).catch(() => {});
     };
   }, [mobileUi]);

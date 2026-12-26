@@ -1,14 +1,19 @@
 package dev.cloudstream.mobile
 
 import android.app.Activity
+import android.app.PendingIntent
 import android.app.PictureInPictureParams
+import android.app.RemoteAction
 import android.content.Context
+import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.graphics.Color
+import android.graphics.drawable.Icon
 import android.media.AudioManager
 import android.media.audiofx.Equalizer
 import android.media.audiofx.LoudnessEnhancer
 import android.net.Uri
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
@@ -29,6 +34,7 @@ import androidx.media3.common.Player
 import androidx.media3.common.Tracks
 import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
@@ -40,11 +46,29 @@ import androidx.media3.ui.PlayerView
 import okhttp3.OkHttpClient
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.File
 import java.lang.ref.WeakReference
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.abs
 import kotlin.math.roundToInt
+
+/** Pure helper for clamping PiP aspect ratios to Android's valid range [100/239, 239/100]. */
+object PipRatioHelper {
+    private const val MIN_RATIO = 100.0 / 239.0
+    private const val MAX_RATIO = 239.0 / 100.0
+
+    fun clamp(width: Int, height: Int): Pair<Int, Int> {
+        if (width <= 0 || height <= 0) return 16 to 9
+        val ratio = width.toDouble() / height.toDouble()
+        return when {
+            !ratio.isFinite() || ratio <= 0.0 -> 16 to 9
+            ratio < MIN_RATIO -> 100 to 239
+            ratio > MAX_RATIO -> 239 to 100
+            else -> width to height
+        }
+    }
+}
 
 /**
  * Singleton Media3 ExoPlayer controller mounted behind Tauri's transparent WebView.
@@ -53,6 +77,12 @@ import kotlin.math.roundToInt
  */
 @UnstableApi
 object AndroidNativePlayer {
+    const val ACTION_PIP_CONTROL = "dev.cloudstream.mobile.PIP_CONTROL"
+    const val EXTRA_CONTROL_TYPE = "control_type"
+    const val PIP_REWIND = 1
+    const val PIP_PLAY_PAUSE = 2
+    const val PIP_FORWARD = 3
+
     private const val SNAPSHOT_INTERVAL_MS = 150L
     private val mainHandler = Handler(Looper.getMainLooper())
     private val sessionGen = AtomicLong(0)
@@ -65,6 +95,15 @@ object AndroidNativePlayer {
 
     @Volatile
     private var active: Boolean = false
+    @Volatile
+    var autoPipEnabled: Boolean = true
+        private set
+    @Volatile
+    private var videoWidth: Int = 16
+    @Volatile
+    private var videoHeight: Int = 9
+    @Volatile
+    private var enteringPip: Boolean = false
     @Volatile
     private var lastError: String? = null
     @Volatile
@@ -134,6 +173,8 @@ object AndroidNativePlayer {
         val muted = req.optBoolean("muted", false)
         val speed = req.optDouble("playbackRate", 1.0).takeIf { it.isFinite() } ?: 1.0
         val resizeMode = req.optString("resizeMode", "contain")
+        val softwareDecoding = req.optBoolean("softwareDecoding", false)
+        val bufferLengthSecs = req.optInt("videoBufferLengthSecs", 45).coerceIn(15, 180)
         currentAudioDelayMs = req.optInt("audioDelayMs", 0)
         currentNightMode = req.optBoolean("audioNightMode", false)
         currentEqBands = parseEqBands(req.optJSONArray("audioEqBands"))
@@ -197,18 +238,24 @@ object AndroidNativePlayer {
                 (act as? MainActivity)?.ensureMedia3UnderlayAttached()
                 val pv = playerView ?: return@post
 
-                val dsFactory = OkHttpDataSource.Factory(httpClient)
+                val okHttpFactory = OkHttpDataSource.Factory(httpClient)
                 if (currentHeaders.isNotEmpty()) {
-                    dsFactory.setDefaultRequestProperties(currentHeaders)
+                    okHttpFactory.setDefaultRequestProperties(currentHeaders)
                 }
+                val dsFactory = DefaultDataSource.Factory(act, okHttpFactory)
                 val extractorsFactory = DefaultExtractorsFactory()
                     .setConstantBitrateSeekingEnabled(true)
                     .setConstantBitrateSeekingAlwaysEnabled(true)
                 val renderersFactory = DefaultRenderersFactory(act)
                     .setEnableDecoderFallback(true)
-                    .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
+                    .setExtensionRendererMode(
+                        if (softwareDecoding) DefaultRenderersFactory.EXTENSION_RENDERER_MODE_OFF
+                        else DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER
+                    )
+                val maxBufMs = (bufferLengthSecs * 1000).coerceIn(15_000, 180_000)
+                val minBufMs = (maxBufMs / 3).coerceIn(5_000, 30_000)
                 val loadControl = DefaultLoadControl.Builder()
-                    .setBufferDurationsMs(12_000, 45_000, 400, 1_200)
+                    .setBufferDurationsMs(minBufMs, maxBufMs, 400, 1_200)
                     .build()
                 val audioAttrs = AudioAttributes.Builder()
                     .setUsage(C.USAGE_MEDIA)
@@ -265,6 +312,7 @@ object AndroidNativePlayer {
                             "AndroidNativePlayer",
                             "isPlaying=$isPlaying state=${player.playbackState} pos=${player.currentPosition}ms"
                         )
+                        updatePipParams()
                         updateSnapshotOnMain()
                     }
 
@@ -279,16 +327,20 @@ object AndroidNativePlayer {
                         } else if (playbackState == Player.STATE_READY) {
                             eofReached = false
                         }
+                        updatePipParams()
                         updateSnapshotOnMain()
                     }
 
                     override fun onVideoSizeChanged(videoSize: VideoSize) {
                         if (videoSize.width > 0 && videoSize.height > 0) {
                             videoReady = true
+                            videoWidth = videoSize.width
+                            videoHeight = videoSize.height
                             Log.i(
                                 "AndroidNativePlayer",
                                 "Video size=${videoSize.width}x${videoSize.height}"
                             )
+                            updatePipParams()
                             updateSnapshotOnMain()
                         }
                     }
@@ -307,13 +359,20 @@ object AndroidNativePlayer {
                     }
                 })
 
+                val mediaUri = when {
+                    url.startsWith("/") -> Uri.fromFile(File(url))
+                    url.startsWith("file://", ignoreCase = true) -> Uri.parse(url)
+                    else -> Uri.parse(url)
+                }
                 val mediaItemBuilder = MediaItem.Builder()
-                    .setUri(Uri.parse(url))
+                    .setUri(mediaUri)
                     .setSubtitleConfigurations(subConfigs)
-                if (url.contains(".m3u8", true) || url.contains("playlist", true)) {
-                    mediaItemBuilder.setMimeType(MimeTypes.APPLICATION_M3U8)
-                } else if (url.contains(".mpd", true)) {
-                    mediaItemBuilder.setMimeType(MimeTypes.APPLICATION_MPD)
+                if (!url.startsWith("/") && !url.startsWith("file://", ignoreCase = true)) {
+                    if (url.contains(".m3u8", true) || url.contains("playlist", true)) {
+                        mediaItemBuilder.setMimeType(MimeTypes.APPLICATION_M3U8)
+                    } else if (url.contains(".mpd", true)) {
+                        mediaItemBuilder.setMimeType(MimeTypes.APPLICATION_MPD)
+                    }
                 }
 
                 player.setMediaItem(mediaItemBuilder.build(), (startSecs * 1000.0).toLong())
@@ -324,6 +383,7 @@ object AndroidNativePlayer {
                 if (needsAudioFx()) {
                     attachAndApplyAudioFx(player.audioSessionId)
                 }
+                updatePipParams()
                 updateSnapshotOnMain()
                 mainHandler.removeCallbacks(snapshotTicker)
                 mainHandler.postDelayed(snapshotTicker, SNAPSHOT_INTERVAL_MS)
@@ -427,9 +487,39 @@ object AndroidNativePlayer {
 
     fun pauseIfBackgrounded() {
         mainHandler.post {
-            if (active) {
+            if (active && !enteringPip) {
                 exoPlayer?.playWhenReady = false
+                updatePipParams()
                 updateSnapshotOnMain()
+            }
+        }
+    }
+
+    fun isActiveAndPlaying(): Boolean = active && (exoPlayer?.playWhenReady == true) && !eofReached
+
+    fun shouldAutoEnterPip(): Boolean = autoPipEnabled && active && !eofReached
+
+    fun isEnteringPip(): Boolean = enteringPip
+
+    fun onPipModeChanged(inPip: Boolean) {
+        enteringPip = false
+        if (inPip) {
+            updatePipParams()
+        }
+    }
+
+    fun setAutoPipEnabled(enabled: Boolean) {
+        autoPipEnabled = enabled
+        updatePipParams()
+    }
+
+    fun setOrientationMode(mode: String) {
+        val act = activityRef?.get() ?: return
+        mainHandler.post {
+            act.requestedOrientation = when (mode.lowercase()) {
+                "landscape" -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                "portrait" -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+                else -> ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
             }
         }
     }
@@ -437,10 +527,14 @@ object AndroidNativePlayer {
     fun close() {
         sessionGen.incrementAndGet()
         active = false
+        enteringPip = false
+        videoWidth = 16
+        videoHeight = 9
         cachedSnapshotJson = emptySnapshot()
         mainHandler.post {
             mainHandler.removeCallbacks(snapshotTicker)
             releaseInternal()
+            updatePipParams()
         }
     }
 
@@ -463,21 +557,100 @@ object AndroidNativePlayer {
         }
     }
 
+    fun buildPipParams(context: Context): PictureInPictureParams {
+        val (rw, rh) = PipRatioHelper.clamp(videoWidth, videoHeight)
+        val isPlaying = exoPlayer?.playWhenReady == true && !eofReached
+
+        val actions = ArrayList<RemoteAction>(3)
+        actions.add(
+            buildPipAction(
+                context,
+                R.drawable.ic_pip_rewind,
+                "Rewind 10s",
+                "Rewind 10 seconds",
+                PIP_REWIND
+            )
+        )
+        actions.add(
+            buildPipAction(
+                context,
+                if (isPlaying) R.drawable.ic_pip_pause else R.drawable.ic_pip_play,
+                if (isPlaying) "Pause" else "Play",
+                if (isPlaying) "Pause playback" else "Resume playback",
+                PIP_PLAY_PAUSE
+            )
+        )
+        actions.add(
+            buildPipAction(
+                context,
+                R.drawable.ic_pip_forward,
+                "Forward 10s",
+                "Forward 10 seconds",
+                PIP_FORWARD
+            )
+        )
+
+        val builder = PictureInPictureParams.Builder()
+            .setAspectRatio(Rational(rw, rh))
+            .setActions(actions)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            builder.setAutoEnterEnabled(shouldAutoEnterPip() && isPlaying)
+            builder.setSeamlessResizeEnabled(true)
+        }
+        return builder.build()
+    }
+
+    private fun buildPipAction(
+        context: Context,
+        iconRes: Int,
+        title: String,
+        contentDescription: String,
+        controlType: Int
+    ): RemoteAction {
+        val intent = Intent(ACTION_PIP_CONTROL).apply {
+            setPackage(context.packageName)
+            putExtra(EXTRA_CONTROL_TYPE, controlType)
+        }
+        val pi = PendingIntent.getBroadcast(
+            context,
+            controlType,
+            intent,
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+        return RemoteAction(Icon.createWithResource(context, iconRes), title, contentDescription, pi)
+    }
+
+    fun updatePipParams() {
+        val act = activityRef?.get() ?: return
+        mainHandler.post {
+            try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    act.setPictureInPictureParams(buildPipParams(act))
+                }
+            } catch (e: Throwable) {
+                Log.w("AndroidNativePlayer", "updatePipParams failed: ${e.message}")
+            }
+        }
+    }
+
     fun enterPip(): Boolean {
         val act = activityRef?.get() ?: return false
         return try {
-            val params = PictureInPictureParams.Builder()
-                .setAspectRatio(Rational(16, 9))
-                .build()
+            enteringPip = true
+            val params = buildPipParams(act)
             act.runOnUiThread {
                 try {
-                    act.enterPictureInPictureMode(params)
+                    val ok = act.enterPictureInPictureMode(params)
+                    if (!ok) enteringPip = false
                 } catch (e: Throwable) {
+                    enteringPip = false
                     Log.w("AndroidNativePlayer", "PiP failed: ${e.message}")
                 }
             }
+            mainHandler.postDelayed({ enteringPip = false }, 1500L)
             true
         } catch (_: Throwable) {
+            enteringPip = false
             false
         }
     }

@@ -1,6 +1,9 @@
 package dev.cloudstream.mobile
 
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
@@ -11,6 +14,7 @@ import android.view.ViewGroup
 import android.webkit.WebView
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.enableEdgeToEdge
+import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.media3.common.util.UnstableApi
@@ -24,6 +28,18 @@ class MainActivity : TauriActivity() {
     private var portraitInsetTopDp: Int = 38
     private var portraitInsetBottomDp: Int = 18
     private var insetsBoundFor: WebView? = null
+    private var pipReceiverRegistered = false
+
+    private val pipControlReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent?.action != AndroidNativePlayer.ACTION_PIP_CONTROL) return
+            when (intent.getIntExtra(AndroidNativePlayer.EXTRA_CONTROL_TYPE, 0)) {
+                AndroidNativePlayer.PIP_REWIND -> AndroidNativePlayer.command("seek_relative", -10.0)
+                AndroidNativePlayer.PIP_PLAY_PAUSE -> AndroidNativePlayer.command("toggle_pause", null)
+                AndroidNativePlayer.PIP_FORWARD -> AndroidNativePlayer.command("seek_relative", 10.0)
+            }
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
@@ -31,6 +47,16 @@ class MainActivity : TauriActivity() {
         CommonActivity.activity = this
         window.setBackgroundDrawable(ColorDrawable(Color.BLACK))
         captureDeepLink(intent)
+
+        if (!pipReceiverRegistered) {
+            ContextCompat.registerReceiver(
+                this,
+                pipControlReceiver,
+                IntentFilter(AndroidNativePlayer.ACTION_PIP_CONTROL),
+                ContextCompat.RECEIVER_NOT_EXPORTED
+            )
+            pipReceiverRegistered = true
+        }
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
@@ -78,11 +104,22 @@ class MainActivity : TauriActivity() {
         }
     }
 
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        if (!isInPictureInPictureMode &&
+            AndroidNativePlayer.shouldAutoEnterPip() &&
+            AndroidNativePlayer.isActiveAndPlaying()
+        ) {
+            AndroidNativePlayer.enterPip()
+        }
+    }
+
     override fun onPictureInPictureModeChanged(
         isInPictureInPictureMode: Boolean,
         newConfig: Configuration
     ) {
         super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        AndroidNativePlayer.onPipModeChanged(isInPictureInPictureMode)
         trackedWebView?.evaluateJavascript(
             "window.__csPipChanged && window.__csPipChanged($isInPictureInPictureMode)",
             null
@@ -91,9 +128,20 @@ class MainActivity : TauriActivity() {
 
     override fun onStop() {
         super.onStop()
-        if (!isInPictureInPictureMode) {
+        if (!isInPictureInPictureMode && !AndroidNativePlayer.isEnteringPip()) {
             AndroidNativePlayer.pauseIfBackgrounded()
         }
+    }
+
+    override fun onDestroy() {
+        if (pipReceiverRegistered) {
+            try {
+                unregisterReceiver(pipControlReceiver)
+            } catch (_: Throwable) {
+            }
+            pipReceiverRegistered = false
+        }
+        super.onDestroy()
     }
 
     private fun captureDeepLink(intent: Intent?) {

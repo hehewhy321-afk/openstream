@@ -365,6 +365,18 @@ export async function setWindowPopupMode(enabled: boolean): Promise<boolean> {
   return call<boolean>('set_window_popup_mode', { enabled });
 }
 
+export async function setAutoPip(enabled: boolean): Promise<void> {
+  if (!isTauriEnv()) return;
+  return call<void>('set_auto_pip', { enabled });
+}
+
+export async function setScreenOrientation(
+  mode: 'landscape' | 'portrait' | 'auto',
+): Promise<void> {
+  if (!isTauriEnv()) return;
+  return call<void>('set_screen_orientation', { mode });
+}
+
 export async function startWindowDrag(): Promise<void> {
   if (!isTauriEnv()) return;
   return call<void>('start_window_drag');

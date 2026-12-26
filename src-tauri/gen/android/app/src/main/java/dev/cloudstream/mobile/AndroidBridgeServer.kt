@@ -176,6 +176,16 @@ class AndroidBridgeServer(private val context: Context) {
                 val ok = AndroidNativePlayer.enterPip()
                 writeJson(sock, if (ok) 200 else 500, """{"ok":$ok}""")
             }
+            method == "POST" && path == "/window/pip-config" -> {
+                val obj = JSONObject(body.ifBlank { "{}" })
+                AndroidNativePlayer.setAutoPipEnabled(obj.optBoolean("autoEnter", true))
+                writeJson(sock, 200, """{"ok":true}""")
+            }
+            method == "POST" && path == "/window/orientation" -> {
+                val obj = JSONObject(body.ifBlank { "{}" })
+                AndroidNativePlayer.setOrientationMode(obj.optString("mode", "auto"))
+                writeJson(sock, 200, """{"ok":true}""")
+            }
             method == "GET" && path == "/deeplink/take" -> {
                 val link = pendingDeepLink.getAndSet(null).orEmpty()
                 writeBytes(sock, 200, "text/plain; charset=utf-8", link.toByteArray(StandardCharsets.UTF_8))

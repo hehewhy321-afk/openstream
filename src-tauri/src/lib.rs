@@ -81,6 +81,8 @@ pub fn run() {
             commands::set_window_fullscreen,
             commands::is_window_fullscreen,
             commands::set_window_popup_mode,
+            commands::set_auto_pip,
+            commands::set_screen_orientation,
             commands::start_window_drag,
             commands::enrich_media_metadata,
             commands::get_actor_bio,
