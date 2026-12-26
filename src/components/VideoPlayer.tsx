@@ -5,6 +5,7 @@ import {
   ArrowLeft,
   AudioLines,
   Captions,
+  Cast,
   Check,
   ChevronLeft,
   ChevronRight,
@@ -37,6 +38,7 @@ import {
   X,
 } from 'lucide-react';
 import * as api from '../api/tauri';
+import { CastSheetModal } from './CastSheetModal';
 import { PlayerAudioFxDrawer } from './PlayerAudioFxDrawer';
 import { useApp, type PlaybackSession } from '../context/AppContext';
 import { useWatchTogether } from '../context/WatchTogetherContext';
@@ -517,6 +519,7 @@ export function VideoPlayer({
   const [touchSeekBadge, setTouchSeekBadge] = useState<'back' | 'forward' | null>(null);
   const [controlsLocked, setControlsLocked] = useState(false);
   const [lockPromptVisible, setLockPromptVisible] = useState(false);
+  const [castOpen, setCastOpen] = useState(false);
   const lockHideTimerRef = useRef<number | null>(null);
   const [inAndroidPip, setInAndroidPip] = useState(false);
 
@@ -3874,6 +3877,17 @@ export function VideoPlayer({
                   <button
                     type="button"
                     onClick={() => {
+                      if (playing) togglePlay();
+                      setCastOpen(true);
+                    }}
+                    aria-label="Cast"
+                    className="flex h-9 w-9 items-center justify-center rounded-full text-white/85 active:bg-white/15"
+                  >
+                    <Cast className="h-4 w-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
                       void api.setWindowPopupMode(true).catch(() => {});
                     }}
                     aria-label="Picture in Picture"
@@ -5669,6 +5683,23 @@ export function VideoPlayer({
       )}
 
         </>
+      )}
+
+      {castOpen && activeLink && (
+        <CastSheetModal
+          media={{
+            title: session.title,
+            subtitle: session.episodeName || activeLink.source,
+            posterUrl: session.posterUrl,
+            url: activeLink.url,
+            referer: activeLink.referer,
+            headers: activeLink.headers,
+            linkType: activeLink.linkType,
+            positionSecs: currentTimeRef.current,
+            subtitles: session.subtitles,
+          }}
+          onClose={() => setCastOpen(false)}
+        />
       )}
     </div>
   );

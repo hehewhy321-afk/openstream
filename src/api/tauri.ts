@@ -4,6 +4,9 @@ import {
   type ActorBioResult,
   type AppSettings,
   type BackupBundle,
+  type CastDiscoveryResult,
+  type CastLoadRequest,
+  type CastState,
   type CustomCollection,
   type DetectedPlayer,
   type DiscordPresencePayload,
@@ -391,6 +394,38 @@ export async function setScreenOrientation(
 ): Promise<void> {
   if (!isTauriEnv()) return;
   return call<void>('set_screen_orientation', { mode });
+}
+
+export async function castDiscoverDevices(): Promise<CastDiscoveryResult> {
+  if (!isTauriEnv()) {
+    return {
+      devices: [],
+      externalApps: [{ id: 'system', name: 'System Video Chooser', packageName: 'system' }],
+      castFrameworkReady: false,
+    };
+  }
+  return call<CastDiscoveryResult>('cast_discover_devices');
+}
+
+export async function castGetState(): Promise<CastState> {
+  if (!isTauriEnv()) {
+    return { connected: false, paused: false, positionSecs: 0, durationSecs: 0 };
+  }
+  return call<CastState>('cast_get_state');
+}
+
+export async function castLoadMedia(req: CastLoadRequest): Promise<{ ok: boolean; error?: string }> {
+  return call<{ ok: boolean; error?: string }>('cast_load_media', { req });
+}
+
+export async function castCommand(
+  action: 'play' | 'pause' | 'seek' | 'stop' | 'disconnect',
+  value?: unknown,
+): Promise<{ ok: boolean; error?: string }> {
+  return call<{ ok: boolean; error?: string }>('cast_command', {
+    action,
+    value: value === undefined ? null : value,
+  });
 }
 
 export async function startWindowDrag(): Promise<void> {

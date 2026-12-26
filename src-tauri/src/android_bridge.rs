@@ -65,8 +65,20 @@ pub fn get(path: &str) -> Result<(u16, String), String> {
     send_request("GET", path, None, Duration::from_secs(5))
 }
 
+pub fn get_with_timeout(path: &str, timeout: Duration) -> Result<(u16, String), String> {
+    send_request("GET", path, None, timeout)
+}
+
 pub fn post_json(path: &str, body: &str) -> Result<(u16, String), String> {
     send_request("POST", path, Some(body), Duration::from_secs(10))
+}
+
+pub fn post_json_with_timeout(
+    path: &str,
+    body: &str,
+    timeout: Duration,
+) -> Result<(u16, String), String> {
+    send_request("POST", path, Some(body), timeout)
 }
 
 pub fn post_empty(path: &str) -> Result<(u16, String), String> {

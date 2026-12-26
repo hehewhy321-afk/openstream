@@ -694,6 +694,86 @@ pub fn set_screen_orientation(mode: String) -> Result<(), String> {
 }
 
 #[tauri::command]
+pub async fn cast_discover_devices() -> Result<serde_json::Value, String> {
+    tokio::task::spawn_blocking(|| {
+        let (status, text) = crate::android_bridge::get_with_timeout(
+            "/cast/devices",
+            std::time::Duration::from_secs(15),
+        )?;
+        if !(200..300).contains(&status) {
+            return Err(format!("Cast discovery HTTP {status}: {text}"));
+        }
+        serde_json::from_str(&text).map_err(|e| format!("Cast discovery JSON error: {e}"))
+    })
+    .await
+    .map_err(err_str)?
+}
+
+#[tauri::command]
+pub async fn cast_get_state() -> Result<serde_json::Value, String> {
+    tokio::task::spawn_blocking(|| {
+        let (status, text) = crate::android_bridge::get("/cast/state")?;
+        if !(200..300).contains(&status) {
+            return Err(format!("Cast state HTTP {status}: {text}"));
+        }
+        serde_json::from_str(&text).map_err(|e| format!("Cast state JSON error: {e}"))
+    })
+    .await
+    .map_err(err_str)?
+}
+
+#[tauri::command]
+pub async fn cast_load_media(req: serde_json::Value) -> Result<serde_json::Value, String> {
+    tokio::task::spawn_blocking(move || {
+        let body = serde_json::to_string(&req).map_err(err_str)?;
+        let (status, text) = crate::android_bridge::post_json_with_timeout(
+            "/cast/load",
+            &body,
+            std::time::Duration::from_secs(20),
+        )?;
+        let parsed: serde_json::Value = serde_json::from_str(&text)
+            .unwrap_or_else(|_| serde_json::json!({ "ok": false, "error": text }));
+        if !(200..300).contains(&status) {
+            let msg = parsed
+                .get("error")
+                .and_then(|v| v.as_str())
+                .unwrap_or("Failed to cast media");
+            return Err(msg.to_string());
+        }
+        Ok(parsed)
+    })
+    .await
+    .map_err(err_str)?
+}
+
+#[tauri::command]
+pub async fn cast_command(
+    action: String,
+    value: Option<serde_json::Value>,
+) -> Result<serde_json::Value, String> {
+    tokio::task::spawn_blocking(move || {
+        let body = serde_json::json!({
+            "action": action,
+            "value": value.unwrap_or(serde_json::Value::Null),
+        })
+        .to_string();
+        let (status, text) = crate::android_bridge::post_json("/cast/command", &body)?;
+        let parsed: serde_json::Value = serde_json::from_str(&text)
+            .unwrap_or_else(|_| serde_json::json!({ "ok": false, "error": text }));
+        if !(200..300).contains(&status) {
+            let msg = parsed
+                .get("error")
+                .and_then(|v| v.as_str())
+                .unwrap_or("Cast command failed");
+            return Err(msg.to_string());
+        }
+        Ok(parsed)
+    })
+    .await
+    .map_err(err_str)?
+}
+
+#[tauri::command]
 pub fn start_window_drag(_window: tauri::WebviewWindow) -> Result<(), String> {
     Ok(())
 }

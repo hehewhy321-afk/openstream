@@ -186,6 +186,22 @@ class AndroidBridgeServer(private val context: Context) {
                 AndroidNativePlayer.setOrientationMode(obj.optString("mode", "auto"))
                 writeJson(sock, 200, """{"ok":true}""")
             }
+            method == "GET" && path == "/cast/devices" -> {
+                writeJson(sock, 200, AndroidCastManager.discoverDevicesJson(context))
+            }
+            method == "GET" && path == "/cast/state" -> {
+                writeJson(sock, 200, AndroidCastManager.getStateJson())
+            }
+            method == "POST" && path == "/cast/load" -> {
+                val obj = JSONObject(body.ifBlank { "{}" })
+                val res = AndroidCastManager.loadMedia(context, obj)
+                writeJson(sock, if (res.optBoolean("ok", false)) 200 else 500, res.toString())
+            }
+            method == "POST" && path == "/cast/command" -> {
+                val obj = JSONObject(body.ifBlank { "{}" })
+                val res = AndroidCastManager.command(obj.optString("action"), obj.opt("value"))
+                writeJson(sock, if (res.optBoolean("ok", false)) 200 else 500, res.toString())
+            }
             method == "GET" && path == "/deeplink/take" -> {
                 val link = pendingDeepLink.getAndSet(null).orEmpty()
                 writeBytes(sock, 200, "text/plain; charset=utf-8", link.toByteArray(StandardCharsets.UTF_8))

@@ -13,6 +13,7 @@ import {
   X,
 } from 'lucide-react';
 import * as api from '../api/tauri';
+import { CastSheetModal, type CastMediaPayload } from '../components/CastSheetModal';
 import { ProxiedImage } from '../components/ProxiedImage';
 import { useApp } from '../context/AppContext';
 import type {
@@ -60,6 +61,8 @@ export function MobileDetailsPage({ apiName, url }: MobileDetailsPageProps) {
   const [selectedSeason, setSelectedSeason] = useState<number>(1);
   const [statusSheetOpen, setStatusSheetOpen] = useState(false);
   const [actorModal, setActorModal] = useState<ActorBioResult | null>(null);
+  const [castMedia, setCastMedia] = useState<CastMediaPayload | null>(null);
+  const [castBusy, setCastBusy] = useState(false);
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const scrollKey = `${apiName}::${url}`;
 
@@ -81,6 +84,10 @@ export function MobileDetailsPage({ apiName, url }: MobileDetailsPageProps) {
     };
     if (!win.__csMobileSubBackMap) win.__csMobileSubBackMap = {};
     win.__csMobileSubBackMap.details = () => {
+      if (castMedia) {
+        setCastMedia(null);
+        return true;
+      }
       if (actorModal) {
         setActorModal(null);
         return true;
@@ -94,7 +101,7 @@ export function MobileDetailsPage({ apiName, url }: MobileDetailsPageProps) {
     return () => {
       if (win.__csMobileSubBackMap) delete win.__csMobileSubBackMap.details;
     };
-  }, [actorModal, statusSheetOpen]);
+  }, [actorModal, castMedia, statusSheetOpen]);
 
   const savedEntry = useMemo(
     () => library.find((l) => l.apiName === apiName && l.url === url) ?? null,
@@ -264,6 +271,39 @@ export function MobileDetailsPage({ apiName, url }: MobileDetailsPageProps) {
     });
   };
 
+  const handleOpenCast = async () => {
+    if (!details || castBusy) return;
+    const ep = details.movieData ? null : details.episodes[0];
+    const data = details.movieData || ep?.data;
+    if (!data) {
+      notify('No playable source available to cast', 'error');
+      return;
+    }
+    setCastBusy(true);
+    try {
+      const res = await api.getStreamLinks(details.apiName, data);
+      const best = res.links.find((l) => l.linkType !== 'Torrent' && l.linkType !== 'Magnet');
+      if (!best) {
+        notify('No castable stream links returned', 'error');
+        return;
+      }
+      setCastMedia({
+        title: details.name,
+        subtitle: ep?.name || best.source,
+        posterUrl: details.posterUrl,
+        url: best.url,
+        referer: best.referer,
+        headers: best.headers,
+        linkType: best.linkType,
+        subtitles: res.subtitles,
+      });
+    } catch (err) {
+      notify(extractErrorMessage(err), 'error');
+    } finally {
+      setCastBusy(false);
+    }
+  };
+
   const handleShare = async () => {
     if (!details) return;
     const text = `${details.name}${details.year ? ` (${details.year})` : ''}\n${details.url}`;
@@ -360,11 +400,16 @@ export function MobileDetailsPage({ apiName, url }: MobileDetailsPageProps) {
         <div className="flex items-center gap-1">
           <button
             type="button"
-            onClick={() => notify('Select External Player in player menu to cast', 'info')}
+            disabled={castBusy}
+            onClick={() => void handleOpenCast()}
             aria-label="Cast"
-            className="flex h-9 w-9 items-center justify-center rounded-full text-[var(--text-primary)] active:bg-[var(--bg-control)]"
+            className="flex h-9 w-9 items-center justify-center rounded-full text-[var(--text-primary)] active:bg-[var(--bg-control)] disabled:opacity-50"
           >
-            <Cast className="h-5 w-5" />
+            {castBusy ? (
+              <Loader2 className="h-4 w-4 animate-spin text-[var(--accent-brand)]" />
+            ) : (
+              <Cast className="h-5 w-5" />
+            )}
           </button>
           <button
             type="button"
@@ -716,6 +761,10 @@ export function MobileDetailsPage({ apiName, url }: MobileDetailsPageProps) {
             </p>
           </div>
         </div>
+      )}
+
+      {castMedia && (
+        <CastSheetModal media={castMedia} onClose={() => setCastMedia(null)} />
       )}
     </div>
   );

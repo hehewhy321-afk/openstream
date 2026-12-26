@@ -501,6 +501,49 @@ export interface RuntimeStatus {
   lastError?: string | null;
 }
 
+export interface CastDevice {
+  id: string;
+  name: string;
+  protocol: 'chromecast' | 'dlna' | string;
+  description?: string | null;
+}
+
+export interface CastExternalApp {
+  id: string;
+  name: string;
+  packageName: string;
+}
+
+export interface CastDiscoveryResult {
+  devices: CastDevice[];
+  externalApps: CastExternalApp[];
+  castFrameworkReady: boolean;
+}
+
+export interface CastState {
+  connected: boolean;
+  protocol?: string | null;
+  deviceId?: string | null;
+  deviceName?: string | null;
+  title?: string | null;
+  paused: boolean;
+  positionSecs: number;
+  durationSecs: number;
+  error?: string | null;
+}
+
+export interface CastLoadRequest {
+  deviceId: string;
+  protocol: 'chromecast' | 'dlna' | 'external' | string;
+  url: string;
+  title: string;
+  subtitle?: string;
+  posterUrl?: string | null;
+  contentType?: string;
+  positionSecs?: number;
+  subtitles?: Array<{ lang: string; url: string }>;
+}
+
 export interface DetectedPlayer {
   id: string;
   name: string;

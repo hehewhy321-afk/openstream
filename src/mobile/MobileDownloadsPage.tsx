@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
+  Cast,
   Download,
   Link2,
   Loader2,
@@ -10,6 +11,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import * as api from '../api/tauri';
+import { CastSheetModal, type CastMediaPayload } from '../components/CastSheetModal';
 import { useApp } from '../context/AppContext';
 import type { DownloadTask, StorageStats } from '../types/cloudstream';
 import { extractErrorMessage, formatBytes } from '../utils/format';
@@ -25,14 +27,19 @@ export function MobileDownloadsPage() {
   const [networkOpen, setNetworkOpen] = useState(false);
   const [streamUrl, setStreamUrl] = useState('');
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [castMedia, setCastMedia] = useState<CastMediaPayload | null>(null);
 
-  // Register Downloads sub-back handler so Back closes network modal first.
+  // Register Downloads sub-back handler so Back closes cast/network modal first.
   useEffect(() => {
     const win = window as unknown as {
       __csMobileSubBackMap?: Record<string, (() => boolean) | undefined>;
     };
     if (!win.__csMobileSubBackMap) win.__csMobileSubBackMap = {};
     win.__csMobileSubBackMap.downloads = () => {
+      if (castMedia) {
+        setCastMedia(null);
+        return true;
+      }
       if (networkOpen) {
         setNetworkOpen(false);
         return true;
@@ -42,7 +49,7 @@ export function MobileDownloadsPage() {
     return () => {
       if (win.__csMobileSubBackMap) delete win.__csMobileSubBackMap.downloads;
     };
-  }, [networkOpen]);
+  }, [castMedia, networkOpen]);
 
   const loadData = useCallback(async () => {
     try {
@@ -380,14 +387,31 @@ export function MobileDownloadsPage() {
                   {/* Row Actions */}
                   <div className="mt-3 flex flex-wrap items-center gap-2">
                     {isDone && (
-                      <button
-                        type="button"
-                        onClick={() => playOfflineTask(task)}
-                        className="inline-flex items-center gap-1.5 rounded-full bg-[var(--accent-brand)] px-4 py-1.5 text-xs font-bold text-[#14171C] active:scale-95"
-                      >
-                        <Play className="h-3.5 w-3.5 fill-[#14171C]" />
-                        Play Offline
-                      </button>
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => playOfflineTask(task)}
+                          className="inline-flex items-center gap-1.5 rounded-full bg-[var(--accent-brand)] px-4 py-1.5 text-xs font-bold text-[#14171C] active:scale-95"
+                        >
+                          <Play className="h-3.5 w-3.5 fill-[#14171C]" />
+                          Play Offline
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setCastMedia({
+                              title: task.title,
+                              subtitle: task.episodeName || 'Offline file',
+                              url: task.outputPath,
+                              linkType: 'Video',
+                            })
+                          }
+                          className="inline-flex items-center gap-1.5 rounded-full bg-[var(--bg-control)] px-3.5 py-1.5 text-xs font-semibold text-[var(--text-primary)] active:scale-95"
+                        >
+                          <Cast className="h-3.5 w-3.5 text-[var(--accent-brand)]" />
+                          Cast
+                        </button>
+                      </>
                     )}
                     {isActive && (
                       <button
@@ -472,6 +496,9 @@ export function MobileDownloadsPage() {
             </button>
           </form>
         </div>
+      )}
+      {castMedia && (
+        <CastSheetModal media={castMedia} onClose={() => setCastMedia(null)} />
       )}
     </div>
   );
