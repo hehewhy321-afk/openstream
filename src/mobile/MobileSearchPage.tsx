@@ -236,6 +236,21 @@ export function MobileSearchPage() {
             </div>
           ) : (
             <div className="divide-y divide-[var(--border-hairline)]">
+              <div className="flex items-center justify-between pb-2">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
+                  Recent Searches
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setHistory([]);
+                    saveHistory([]);
+                  }}
+                  className="text-[11px] font-semibold text-rose-400 active:opacity-70"
+                >
+                  Clear All
+                </button>
+              </div>
               {history.map((entry) => (
                 <div
                   key={entry}

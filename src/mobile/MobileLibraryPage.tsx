@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
+  ArrowLeft,
   ArrowUpDown,
   FolderPlus,
   ListFilter,
@@ -32,6 +33,7 @@ export function MobileLibraryPage() {
     library,
     collections,
     refreshCollections,
+    removeItemFromCollection,
     activeProfile,
     openMediaDetails,
     setActiveTab,
@@ -44,6 +46,7 @@ export function MobileLibraryPage() {
   const [sortOpen, setSortOpen] = useState(false);
   const [newColOpen, setNewColOpen] = useState(false);
   const [colName, setColName] = useState('');
+  const [openCollectionId, setOpenCollectionId] = useState<string | null>(null);
 
   // Register Library sub-back handler so Back closes sort/collection sheets first.
   useEffect(() => {
@@ -60,12 +63,29 @@ export function MobileLibraryPage() {
         setSortOpen(false);
         return true;
       }
+      if (openCollectionId) {
+        setOpenCollectionId(null);
+        return true;
+      }
       return false;
     };
     return () => {
       if (win.__csMobileSubBackMap) delete win.__csMobileSubBackMap.library;
     };
-  }, [newColOpen, sortOpen]);
+  }, [newColOpen, openCollectionId, sortOpen]);
+
+  const statusCounts = useMemo(() => {
+    const map: Record<string, number> = { collections: collections.length };
+    for (const entry of library) {
+      map[entry.status] = (map[entry.status] ?? 0) + 1;
+    }
+    return map;
+  }, [collections.length, library]);
+
+  const activeCollection = useMemo(
+    () => (openCollectionId ? collections.find((c) => c.id === openCollectionId) ?? null : null),
+    [collections, openCollectionId],
+  );
 
   const items = useMemo(() => {
     if (tab === 'collections') return [];
@@ -151,6 +171,77 @@ export function MobileLibraryPage() {
       {/* Main 3-column poster grid or Collections */}
       <div className="flex-1 overflow-y-auto px-3 pb-20">
         {tab === 'collections' ? (
+          activeCollection ? (
+            <div className="space-y-3 pt-1">
+              <div className="flex items-center gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => setOpenCollectionId(null)}
+                  className="flex h-9 w-9 items-center justify-center rounded-full bg-[var(--bg-control)] text-[var(--text-primary)]"
+                >
+                  <ArrowLeft className="h-4 w-4" />
+                </button>
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-sm font-bold text-[var(--text-primary)]">
+                    {activeCollection.emoji || '🎬'} {activeCollection.name}
+                  </p>
+                  <p className="text-[11px] text-[var(--text-secondary)]">
+                    {activeCollection.items.length} item{activeCollection.items.length === 1 ? '' : 's'}
+                  </p>
+                </div>
+              </div>
+              {activeCollection.items.length === 0 ? (
+                <p className="py-12 text-center text-xs text-[var(--text-muted)]">
+                  This collection is empty. Open any title and tap Save → Add to Collection.
+                </p>
+              ) : (
+                <div className="grid grid-cols-3 gap-2.5">
+                  {activeCollection.items.map((entry) => (
+                    <div key={`${entry.apiName}::${entry.url}`} className="relative flex flex-col">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          openMediaDetails(entry.apiName, entry.url, {
+                            apiName: entry.apiName,
+                            name: entry.name,
+                            url: entry.url,
+                            posterUrl: entry.posterUrl,
+                            tvType: entry.tvType || 'Movie',
+                          })
+                        }
+                        className="flex flex-col text-left active:scale-[0.97] transition-transform"
+                      >
+                        <div className="aspect-[2/3] w-full overflow-hidden rounded-xl bg-[var(--bg-card)]">
+                          <ProxiedImage
+                            src={entry.posterUrl}
+                            alt={entry.name}
+                            className="h-full w-full object-cover"
+                          />
+                        </div>
+                        <p className="mt-1.5 line-clamp-2 text-[11.5px] leading-[1.3] font-medium text-[var(--text-primary)]">
+                          {entry.name}
+                        </p>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          void removeItemFromCollection(
+                            activeCollection.id,
+                            entry.apiName,
+                            entry.url,
+                          )
+                        }
+                        aria-label={`Remove ${entry.name}`}
+                        className="absolute top-1.5 right-1.5 flex h-6 w-6 items-center justify-center rounded-full bg-black/75 text-white"
+                      >
+                        <X className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          ) : (
           <div className="space-y-3 pt-1">
             <button
               type="button"
@@ -170,14 +261,18 @@ export function MobileLibraryPage() {
                   key={col.id}
                   className="flex items-center justify-between rounded-2xl bg-[var(--bg-card)] px-4 py-3.5 ring-1 ring-[var(--border-hairline)]"
                 >
-                  <div className="min-w-0">
+                  <button
+                    type="button"
+                    onClick={() => setOpenCollectionId(col.id)}
+                    className="min-w-0 flex-1 text-left"
+                  >
                     <p className="truncate text-sm font-semibold text-[var(--text-primary)]">
                       {col.emoji || '🎬'} {col.name}
                     </p>
                     <p className="text-[11px] text-[var(--text-secondary)]">
-                      {col.items.length} item{col.items.length === 1 ? '' : 's'}
+                      {col.items.length} item{col.items.length === 1 ? '' : 's'} • Tap to open
                     </p>
-                  </div>
+                  </button>
                   <button
                     type="button"
                     onClick={() => void handleDeleteCol(col.id)}
@@ -189,6 +284,7 @@ export function MobileLibraryPage() {
               ))
             )}
           </div>
+          )
         ) : items.length === 0 ? (
           <div className="py-24 text-center text-xs text-[var(--text-muted)]">
             Nothing saved in {STATUS_PILLS.find((p) => p.id === tab)?.label}.
@@ -242,18 +338,31 @@ export function MobileLibraryPage() {
       <div className="no-scrollbar flex shrink-0 items-center gap-2 overflow-x-auto bg-[var(--bg-stage)] px-3 py-2">
         {STATUS_PILLS.map((pill) => {
           const active = tab === pill.id;
+          const cnt = statusCounts[pill.id] ?? 0;
           return (
             <button
               key={pill.id}
               type="button"
-              onClick={() => setTab(pill.id)}
-              className={`shrink-0 rounded-full px-4 py-1.5 text-xs font-semibold transition-colors ${
+              onClick={() => {
+                setTab(pill.id);
+                setOpenCollectionId(null);
+              }}
+              className={`inline-flex shrink-0 items-center gap-1.5 rounded-full px-4 py-1.5 text-xs font-semibold transition-colors ${
                 active
                   ? 'bg-[var(--pill-active-bg)] text-[var(--pill-active-text)]'
                   : 'bg-[var(--bg-control)] text-[var(--text-secondary)]'
               }`}
             >
-              {pill.label}
+              <span>{pill.label}</span>
+              {cnt > 0 && (
+                <span
+                  className={`rounded-full px-1.5 py-0.5 text-[10px] font-bold leading-none ${
+                    active ? 'bg-black/20' : 'bg-[var(--bg-card)] text-[var(--text-primary)]'
+                  }`}
+                >
+                  {cnt}
+                </span>
+              )}
             </button>
           );
         })}

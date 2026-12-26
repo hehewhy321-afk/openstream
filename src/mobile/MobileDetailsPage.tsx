@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
+  ArrowUpDown,
   Bookmark,
   Cast,
   Download,
+  FolderPlus,
   Globe,
   Heart,
   Loader2,
@@ -45,6 +47,9 @@ export function MobileDetailsPage({ apiName, url }: MobileDetailsPageProps) {
   const {
     goBack,
     library,
+    watchHistory,
+    collections,
+    addItemToCollection,
     refreshLibrary,
     openResumeModal,
     openMediaDetails,
@@ -59,6 +64,8 @@ export function MobileDetailsPage({ apiName, url }: MobileDetailsPageProps) {
   const [loading, setLoading] = useState(true);
   const [plotExpanded, setPlotExpanded] = useState(false);
   const [selectedSeason, setSelectedSeason] = useState<number>(1);
+  const [episodeFilter, setEpisodeFilter] = useState('');
+  const [episodeSortDesc, setEpisodeSortDesc] = useState(false);
   const [statusSheetOpen, setStatusSheetOpen] = useState(false);
   const [actorModal, setActorModal] = useState<ActorBioResult | null>(null);
   const [castMedia, setCastMedia] = useState<CastMediaPayload | null>(null);
@@ -328,10 +335,30 @@ export function MobileDetailsPage({ apiName, url }: MobileDetailsPageProps) {
 
   const seasonEpisodes = useMemo(() => {
     if (!details) return [];
-    return details.episodes
+    const q = episodeFilter.trim().toLowerCase();
+    const list = details.episodes
       .map((ep, idx) => ({ ep, idx }))
-      .filter(({ ep }) => (ep.season ?? 1) === selectedSeason);
-  }, [details, selectedSeason]);
+      .filter(({ ep }) => (ep.season ?? 1) === selectedSeason)
+      .filter(({ ep }) => {
+        if (!q) return true;
+        return (
+          (ep.name || '').toLowerCase().includes(q) ||
+          String(ep.episode ?? '').includes(q)
+        );
+      });
+    return episodeSortDesc ? [...list].reverse() : list;
+  }, [details, episodeFilter, episodeSortDesc, selectedSeason]);
+
+  const progressByEpData = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const wp of watchHistory) {
+      if (wp.apiName === apiName && wp.mediaUrl === url && wp.durationSecs > 0) {
+        const pct = Math.min(100, Math.max(0, Math.round((wp.positionSecs / wp.durationSecs) * 100)));
+        map.set(wp.episodeData, pct);
+      }
+    }
+    return map;
+  }, [apiName, url, watchHistory]);
 
   const castList = useMemo(() => {
     if (meta?.actors && meta.actors.length > 0) return meta.actors.slice(0, 12);
@@ -573,27 +600,73 @@ export function MobileDetailsPage({ apiName, url }: MobileDetailsPageProps) {
           </button>
         </div>
 
+        {details.trailerUrl && (
+          <button
+            type="button"
+            onClick={() => {
+              try {
+                window.open(details.trailerUrl!, '_blank', 'noopener,noreferrer');
+              } catch {
+                notify('Could not open trailer URL', 'error');
+              }
+            }}
+            className="mt-2.5 flex h-10 w-full items-center justify-center gap-2 rounded-xl bg-[var(--bg-control)] text-xs font-semibold text-[var(--text-primary)] active:scale-[0.98]"
+          >
+            <Play className="h-3.5 w-3.5 text-[var(--accent-brand)]" />
+            Watch Trailer
+          </button>
+        )}
+
         {/* Episodes List for TV Series */}
         {!isMovie && details.episodes.length > 0 && (
           <div className="mt-6">
-            <div className="mb-3 flex items-center justify-between">
-              <h2 className="text-base font-bold">Episodes</h2>
-              {seasons.length > 1 && (
-                <select
-                  value={selectedSeason}
-                  onChange={(e) => setSelectedSeason(Number(e.target.value))}
-                  className="rounded-lg bg-[var(--bg-control)] px-2.5 py-1 text-xs font-semibold text-[var(--text-primary)] focus:outline-none"
-                >
-                  {seasons.map((s) => (
-                    <option key={s} value={s}>
-                      Season {s}
-                    </option>
-                  ))}
-                </select>
-              )}
+            <div className="mb-3 flex items-center justify-between gap-2">
+              <h2 className="text-base font-bold">
+                Episodes ({seasonEpisodes.length})
+              </h2>
+              <div className="flex items-center gap-1.5">
+                {details.episodes.length > 2 && (
+                  <button
+                    type="button"
+                    onClick={() => setEpisodeSortDesc((v) => !v)}
+                    aria-label="Reverse episode order"
+                    className="inline-flex items-center gap-1 rounded-lg bg-[var(--bg-control)] px-2.5 py-1 text-[11px] font-semibold text-[var(--text-primary)]"
+                  >
+                    <ArrowUpDown className="h-3 w-3 text-[var(--accent-brand)]" />
+                    {episodeSortDesc ? 'Newest' : 'Oldest'}
+                  </button>
+                )}
+                {seasons.length > 1 && (
+                  <select
+                    value={selectedSeason}
+                    onChange={(e) => setSelectedSeason(Number(e.target.value))}
+                    className="rounded-lg bg-[var(--bg-control)] px-2.5 py-1 text-xs font-semibold text-[var(--text-primary)] focus:outline-none"
+                  >
+                    {seasons.map((s) => (
+                      <option key={s} value={s}>
+                        Season {s}
+                      </option>
+                    ))}
+                  </select>
+                )}
+              </div>
             </div>
+            {details.episodes.length > 5 && (
+              <div className="relative mb-2.5">
+                <Search className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-[var(--text-muted)]" />
+                <input
+                  type="search"
+                  value={episodeFilter}
+                  onChange={(e) => setEpisodeFilter(e.target.value)}
+                  placeholder="Filter episodes by number or title..."
+                  className="h-9 w-full rounded-full bg-[var(--bg-control)] pr-3 pl-8 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:ring-1 focus:ring-[var(--accent-brand)]"
+                />
+              </div>
+            )}
             <div className="space-y-2">
-              {seasonEpisodes.map(({ ep, idx }) => (
+              {seasonEpisodes.map(({ ep, idx }) => {
+                const epPct = progressByEpData.get(ep.data) ?? 0;
+                return (
                 <div
                   key={`${ep.data}-${idx}`}
                   className="flex w-full items-center gap-2.5 rounded-2xl bg-[var(--bg-card)] p-2.5 ring-1 ring-[var(--border-hairline)]"
@@ -612,6 +685,14 @@ export function MobileDetailsPage({ apiName, url }: MobileDetailsPageProps) {
                       <span className="absolute inset-0 flex items-center justify-center bg-black/35">
                         <Play className="h-4 w-4 fill-white text-white" />
                       </span>
+                      {epPct > 0 && (
+                        <div className="absolute inset-x-0 bottom-0 h-1 bg-black/50">
+                          <div
+                            className="h-full bg-[var(--accent-brand)]"
+                            style={{ width: `${epPct}%` }}
+                          />
+                        </div>
+                      )}
                     </div>
                     <div className="min-w-0 flex-1">
                       <p className="truncate text-xs font-bold text-[var(--text-primary)]">
@@ -637,7 +718,8 @@ export function MobileDetailsPage({ apiName, url }: MobileDetailsPageProps) {
                     <Download className="h-4 w-4 text-[var(--accent-brand)]" />
                   </button>
                 </div>
-              ))}
+                );
+              })}
             </div>
           </div>
         )}
@@ -730,6 +812,38 @@ export function MobileDetailsPage({ apiName, url }: MobileDetailsPageProps) {
                 >
                   Remove from Library
                 </button>
+              )}
+              {collections.length > 0 && details && (
+                <div className="mt-3 border-t border-[var(--border-hairline)] pt-3">
+                  <p className="mb-2 px-1 text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
+                    Add to Collection
+                  </p>
+                  <div className="flex flex-wrap gap-1.5">
+                    {collections.map((col) => (
+                      <button
+                        key={col.id}
+                        type="button"
+                        onClick={() => {
+                          void addItemToCollection(col.id, {
+                            apiName: details.apiName,
+                            url: details.url,
+                            name: details.name,
+                            posterUrl: details.posterUrl,
+                            tvType: details.tvType,
+                            year: details.year,
+                          });
+                          setStatusSheetOpen(false);
+                        }}
+                        className="inline-flex items-center gap-1.5 rounded-full bg-[var(--bg-control)] px-3.5 py-2 text-xs font-semibold text-[var(--text-primary)] active:scale-95"
+                      >
+                        <FolderPlus className="h-3.5 w-3.5 text-[var(--accent-brand)]" />
+                        <span>
+                          {col.emoji || '🎬'} {col.name}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
               )}
             </div>
           </div>

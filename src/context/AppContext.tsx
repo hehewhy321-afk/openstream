@@ -32,6 +32,7 @@ import {
   type WatchProgress,
 } from '../types/cloudstream';
 import { extractErrorMessage } from '../utils/format';
+import { normalizeHexAccent } from '../utils/streamHelpers';
 
 export interface SelectedMedia {
   apiName: string;
@@ -579,6 +580,20 @@ export function AppProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     document.documentElement.dataset.theme = effectiveTheme;
   }, [effectiveTheme]);
+
+  // Apply dynamic accent color & glass style (Apple Liquid Glass vs Classic)
+  useEffect(() => {
+    const root = document.documentElement;
+    const accent = normalizeHexAccent(settings.accentColor);
+    const hex = accent.replace('#', '');
+    const r = parseInt(hex.slice(0, 2), 16) || 245;
+    const g = parseInt(hex.slice(2, 4), 16) || 184;
+    const b = parseInt(hex.slice(4, 6), 16) || 46;
+    root.style.setProperty('--accent-brand', accent);
+    root.style.setProperty('--accent-brand-hover', accent);
+    root.style.setProperty('--accent-brand-soft', `rgba(${r}, ${g}, ${b}, 0.16)`);
+    root.dataset.glass = settings.glassStyle === 'classic' ? 'classic' : 'liquid';
+  }, [settings.accentColor, settings.glassStyle]);
 
   const uiLayout = normalizeUiLayout(settings.uiLayout);
 

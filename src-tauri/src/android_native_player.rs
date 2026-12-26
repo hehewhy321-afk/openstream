@@ -149,6 +149,10 @@ pub struct NativePlayerOpenRequest {
     pub audio_night_mode: Option<bool>,
     #[serde(default)]
     pub audio_eq_bands: Option<Vec<f64>>,
+    #[serde(default)]
+    pub software_decoding: Option<bool>,
+    #[serde(default)]
+    pub video_buffer_length_secs: Option<u32>,
 }
 
 struct PollSession {

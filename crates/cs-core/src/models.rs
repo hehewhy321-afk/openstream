@@ -145,6 +145,22 @@ fn default_offline_storage_limit_gb() -> u32 {
     10
 }
 
+fn default_mobile_data_quality() -> u32 {
+    720
+}
+
+fn default_video_buffer_length_secs() -> u32 {
+    45
+}
+
+fn default_accent_color() -> String {
+    "#F5B82E".to_string()
+}
+
+fn default_glass_style() -> String {
+    "liquid".to_string()
+}
+
 fn deserialize_null_default<'de, D, T>(deserializer: D) -> Result<T, D::Error>
 where
     T: Default + Deserialize<'de>,
@@ -658,6 +674,32 @@ pub struct AppSettings {
     pub minimize_to_tray: bool,
     #[serde(default = "default_profile_id")]
     pub active_profile_id: String,
+
+    // Mobile & Official CloudStream Parity Settings
+    #[serde(default = "default_true")]
+    pub auto_pip_on_minimize: bool,
+    #[serde(default = "default_true")]
+    pub swipe_brightness_volume: bool,
+    #[serde(default = "default_true")]
+    pub swipe_to_seek: bool,
+    #[serde(default = "default_true")]
+    pub double_tap_to_seek: bool,
+    #[serde(default = "default_true")]
+    pub hold_for_speedup: bool,
+    #[serde(default)]
+    pub software_decoding: bool,
+    #[serde(default)]
+    pub extra_brightness: bool,
+    #[serde(default = "default_mobile_data_quality")]
+    pub mobile_data_quality: u32,
+    #[serde(default = "default_video_buffer_length_secs")]
+    pub video_buffer_length_secs: u32,
+    #[serde(default = "default_true")]
+    pub show_player_info: bool,
+    #[serde(default = "default_accent_color")]
+    pub accent_color: String,
+    #[serde(default = "default_glass_style")]
+    pub glass_style: String,
 }
 
 impl Default for AppSettings {
@@ -743,6 +785,19 @@ impl Default for AppSettings {
             discord_rpc_enabled: true,
             minimize_to_tray: false,
             active_profile_id: default_profile_id(),
+
+            auto_pip_on_minimize: true,
+            swipe_brightness_volume: true,
+            swipe_to_seek: true,
+            double_tap_to_seek: true,
+            hold_for_speedup: true,
+            software_decoding: false,
+            extra_brightness: false,
+            mobile_data_quality: default_mobile_data_quality(),
+            video_buffer_length_secs: default_video_buffer_length_secs(),
+            show_player_info: true,
+            accent_color: default_accent_color(),
+            glass_style: default_glass_style(),
         }
     }
 }

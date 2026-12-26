@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { open, save } from '@tauri-apps/plugin-dialog';
 import {
   ArrowUpCircle,
+  BookOpen,
   Check,
   ChevronRight,
   Download,
@@ -9,9 +10,11 @@ import {
   Loader2,
   RefreshCw,
   Shield,
+  Terminal,
   Trash2,
   Upload,
   Users,
+  X,
 } from 'lucide-react';
 import * as api from '../api/tauri';
 import { CHECK_UPDATE_EVENT } from '../components/UpdateModal';
@@ -26,6 +29,8 @@ import type {
   StartupTab,
   StorageStats,
   StreamPerformanceMode,
+  SubtitleEdgeStyle,
+  SubtitleFontFamily,
   ThemeName,
 } from '../types/cloudstream';
 import { extractErrorMessage, formatBytes } from '../utils/format';
@@ -286,6 +291,12 @@ export function MobileGeneralSettings() {
           checked={settings.hideDownPlugins}
           onChange={(hideDownPlugins) => patch({ hideDownPlugins })}
         />
+        <SwitchRow
+          title="Confirm Before Exit"
+          subtitle="Require double-back on Home before closing"
+          checked={settings.confirmOnExit}
+          onChange={(confirmOnExit) => patch({ confirmOnExit })}
+        />
       </SectionCard>
 
       <SectionCard title="ISP Bypass & Network">
@@ -368,6 +379,17 @@ export function MobileGeneralSettings() {
           onChange={(downloadFormat) => patch({ downloadFormat })}
         />
         <ChoicePillsRow<number>
+          title="Parallel Downloads"
+          subtitle="Maximum simultaneous offline downloads"
+          value={settings.maxConcurrentDownloads || 2}
+          options={[
+            { id: 1, label: '1' },
+            { id: 2, label: '2' },
+            { id: 3, label: '3' },
+          ]}
+          onChange={(maxConcurrentDownloads) => patch({ maxConcurrentDownloads })}
+        />
+        <ChoicePillsRow<number>
           title="Auto-Download Next Episodes"
           subtitle="Pre-cache upcoming unwatched episodes"
           value={settings.autoDownloadNextEpisodes}
@@ -418,6 +440,41 @@ export function MobilePlayerSettings() {
           ]}
           onChange={(preferredQuality) => patch({ preferredQuality })}
         />
+        <ChoicePillsRow<number>
+          title="Mobile Data Quality"
+          subtitle="Target quality when streaming on cellular"
+          value={settings.mobileDataQuality || 720}
+          options={[
+            { id: 1080, label: '1080p' },
+            { id: 720, label: '720p' },
+            { id: 480, label: '480p' },
+            { id: 360, label: '360p' },
+          ]}
+          onChange={(mobileDataQuality) => patch({ mobileDataQuality })}
+        />
+        <ChoicePillsRow<number>
+          title="Video Buffer Size"
+          subtitle="Higher buffers reduce rebuffering on slow links"
+          value={settings.videoBufferLengthSecs || 45}
+          options={[
+            { id: 20, label: '20s' },
+            { id: 45, label: '45s' },
+            { id: 90, label: '90s' },
+          ]}
+          onChange={(videoBufferLengthSecs) => patch({ videoBufferLengthSecs })}
+        />
+        <SwitchRow
+          title="Software Decoding"
+          subtitle="Fallback decoder if a codec stutters on hardware"
+          checked={Boolean(settings.softwareDecoding)}
+          onChange={(softwareDecoding) => patch({ softwareDecoding })}
+        />
+        <SwitchRow
+          title="Show Player Technical Info"
+          subtitle="Display source, quality, and codec in player HUD"
+          checked={settings.showPlayerInfo ?? true}
+          onChange={(showPlayerInfo) => patch({ showPlayerInfo })}
+        />
         <ChoicePillsRow<StreamPerformanceMode>
           title="Streaming Acceleration"
           subtitle="Parallel HTTP Range prefetcher mode"
@@ -465,6 +522,22 @@ export function MobilePlayerSettings() {
           ]}
           onChange={(seekStepSecs) => patch({ seekStepSecs })}
         />
+        <ChoicePillsRow<number>
+          title="Skip Intro Duration"
+          value={settings.skipIntroSecs || 85}
+          options={[
+            { id: 60, label: '60s' },
+            { id: 85, label: '85s' },
+            { id: 90, label: '90s' },
+          ]}
+          onChange={(skipIntroSecs) => patch({ skipIntroSecs })}
+        />
+        <SwitchRow
+          title="Auto Picture-in-Picture"
+          subtitle="Enter floating PiP automatically when minimizing app"
+          checked={settings.autoPipOnMinimize ?? true}
+          onChange={(autoPipOnMinimize) => patch({ autoPipOnMinimize })}
+        />
         <SwitchRow
           title="Auto-Play Next Episode"
           subtitle="Start the next episode automatically at credits"
@@ -476,6 +549,33 @@ export function MobilePlayerSettings() {
           subtitle="Keep selected audio & subtitle languages"
           checked={settings.rememberTrackPrefs}
           onChange={(rememberTrackPrefs) => patch({ rememberTrackPrefs })}
+        />
+      </SectionCard>
+
+      <SectionCard title="Touch Gestures">
+        <SwitchRow
+          title="Hold for 2x Speed"
+          subtitle="Press and hold the video to fast-forward at 2x"
+          checked={settings.holdForSpeedup ?? true}
+          onChange={(holdForSpeedup) => patch({ holdForSpeedup })}
+        />
+        <SwitchRow
+          title="Swipe to Seek"
+          subtitle="Swipe horizontally across video to scrub timeline"
+          checked={settings.swipeToSeek ?? true}
+          onChange={(swipeToSeek) => patch({ swipeToSeek })}
+        />
+        <SwitchRow
+          title="Swipe Brightness & Volume"
+          subtitle="Left side adjusts brightness, right adjusts volume"
+          checked={settings.swipeBrightnessVolume ?? true}
+          onChange={(swipeBrightnessVolume) => patch({ swipeBrightnessVolume })}
+        />
+        <SwitchRow
+          title="Double-Tap to Seek"
+          subtitle="Double-tap left or right edge to jump back/forward"
+          checked={settings.doubleTapToSeek ?? true}
+          onChange={(doubleTapToSeek) => patch({ doubleTapToSeek })}
         />
       </SectionCard>
 
@@ -512,6 +612,35 @@ export function MobilePlayerSettings() {
           value={settings.subtitleDelayMs}
           onChange={(subtitleDelayMs) => patch({ subtitleDelayMs })}
         />
+        <ChoicePillsRow<SubtitleFontFamily>
+          title="Font Family"
+          value={settings.subtitleFontFamily || 'sans'}
+          options={[
+            { id: 'sans', label: 'Sans' },
+            { id: 'serif', label: 'Serif' },
+            { id: 'mono', label: 'Mono' },
+          ]}
+          onChange={(subtitleFontFamily) => patch({ subtitleFontFamily })}
+        />
+        <ChoicePillsRow<SubtitleEdgeStyle>
+          title="Edge Style"
+          value={settings.subtitleEdgeStyle || 'shadow'}
+          options={[
+            { id: 'shadow', label: 'Shadow' },
+            { id: 'outline', label: 'Outline' },
+            { id: 'none', label: 'None' },
+          ]}
+          onChange={(subtitleEdgeStyle) => patch({ subtitleEdgeStyle })}
+        />
+        <SliderRow
+          title="Bottom Offset"
+          valueLabel={`${settings.subtitleBottomOffset ?? 48}px`}
+          min={12}
+          max={140}
+          step={4}
+          value={settings.subtitleBottomOffset ?? 48}
+          onChange={(subtitleBottomOffset) => patch({ subtitleBottomOffset })}
+        />
         <div className="px-4 py-3.5">
           <p className="mb-2.5 text-[14px] font-semibold text-[var(--text-primary)]">Text Color</p>
           <div className="flex gap-3">
@@ -528,6 +657,35 @@ export function MobilePlayerSettings() {
                 }`}
               />
             ))}
+          </div>
+        </div>
+        <div className="px-4 py-3.5">
+          <p className="mb-2 text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
+            Live Preview
+          </p>
+          <div className="flex h-16 items-center justify-center rounded-xl bg-gradient-to-br from-slate-800 via-slate-900 to-black px-3">
+            <span
+              style={{
+                color: settings.subtitleColor || '#FFFFFF',
+                fontSize: `${Math.min(26, Math.max(13, settings.subtitleFontSize || 20))}px`,
+                backgroundColor: `rgba(0,0,0,${settings.subtitleBgOpacity ?? 0.65})`,
+                fontFamily:
+                  settings.subtitleFontFamily === 'serif'
+                    ? 'Georgia, serif'
+                    : settings.subtitleFontFamily === 'mono'
+                    ? 'ui-monospace, monospace'
+                    : 'inherit',
+                textShadow:
+                  settings.subtitleEdgeStyle === 'outline'
+                    ? '-1px -1px 0 #000, 1px -1px 0 #000, -1px 1px 0 #000, 1px 1px 0 #000'
+                    : settings.subtitleEdgeStyle === 'shadow'
+                    ? '0 2px 4px rgba(0,0,0,0.9)'
+                    : 'none',
+              }}
+              className="rounded px-2 py-0.5 font-medium"
+            >
+              Sample subtitle line
+            </span>
           </div>
         </div>
       </SectionCard>
@@ -571,6 +729,43 @@ export function MobileLayoutSettings() {
           ]}
           onChange={(theme) => patch({ theme })}
         />
+        <ChoicePillsRow<'liquid' | 'classic'>
+          title="Interface Style"
+          subtitle="Apple Liquid Glass frosted translucent design or classic solid"
+          value={settings.glassStyle === 'classic' ? 'classic' : 'liquid'}
+          options={[
+            { id: 'liquid', label: 'Apple Liquid Glass' },
+            { id: 'classic', label: 'Classic Solid' },
+          ]}
+          onChange={(glassStyle) => patch({ glassStyle })}
+        />
+        <div className="px-4 py-3.5">
+          <p className="mb-2.5 text-[14px] font-semibold text-[var(--text-primary)]">Accent Color</p>
+          <div className="flex flex-wrap gap-3">
+            {[
+              ['#F5B82E', 'Gold'],
+              ['#0A84FF', 'Apple Blue'],
+              ['#FF375F', 'Crimson'],
+              ['#30D158', 'Emerald'],
+              ['#BF5AF2', 'Violet'],
+              ['#FF9F0A', 'Orange'],
+            ].map(([hex, label]) => (
+              <button
+                key={hex}
+                type="button"
+                aria-label={label}
+                title={label}
+                onClick={() => patch({ accentColor: hex })}
+                style={{ backgroundColor: hex }}
+                className={`h-8 w-8 rounded-full ring-1 ring-black/20 transition-transform active:scale-90 ${
+                  (settings.accentColor || '#F5B82E').toLowerCase() === hex.toLowerCase()
+                    ? 'ring-2 ring-[var(--text-primary)] ring-offset-2 ring-offset-[var(--bg-card)]'
+                    : ''
+                }`}
+              />
+            ))}
+          </div>
+        </div>
         <ChoicePillsRow<PosterSize>
           title="Poster Size"
           value={settings.posterSize}
@@ -618,6 +813,18 @@ export function MobileUpdatesBackupSettings() {
   const [version, setVersion] = useState('0.2.10');
   const [stats, setStats] = useState<StorageStats | null>(null);
   const [busyKey, setBusyKey] = useState<string | null>(null);
+  const [logsOpen, setLogsOpen] = useState(false);
+  const [logs, setLogs] = useState<string[]>([]);
+
+  const handleOpenLogs = async () => {
+    setLogsOpen(true);
+    try {
+      const list = await api.getRuntimeLogs();
+      setLogs(list);
+    } catch {
+      setLogs(['Failed to read runtime logs.']);
+    }
+  };
 
   const loadStats = useCallback(async () => {
     try {
@@ -765,6 +972,55 @@ export function MobileUpdatesBackupSettings() {
           onClick={() => void handleImportBackup()}
         />
       </SectionCard>
+
+      <SectionCard title="Diagnostics & Onboarding">
+        <ActionRow
+          title="View Runtime Logs"
+          subtitle="Inspect extension runtime & diagnostic log lines"
+          icon={Terminal}
+          onClick={() => void handleOpenLogs()}
+        />
+        <ActionRow
+          title="Redo Setup Guide"
+          subtitle="Show the interactive onboarding walkthrough again"
+          icon={BookOpen}
+          onClick={() => patch({ hasCompletedOnboarding: false })}
+        />
+      </SectionCard>
+
+      {logsOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-end bg-black/75 backdrop-blur-xs"
+          onClick={() => setLogsOpen(false)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="liquid-glass-sheet flex max-h-[80vh] w-full flex-col rounded-t-3xl bg-[var(--bg-elevated)] p-5 text-[var(--text-primary)]"
+          >
+            <div className="mb-3 flex items-center justify-between">
+              <h3 className="text-base font-bold">Runtime Logs ({logs.length})</h3>
+              <button
+                type="button"
+                onClick={() => setLogsOpen(false)}
+                className="flex h-8 w-8 items-center justify-center rounded-full bg-[var(--bg-control)]"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="flex-1 overflow-y-auto rounded-2xl bg-black/40 p-3 font-mono text-[10.5px] leading-relaxed text-slate-200">
+              {logs.length === 0 ? (
+                <p className="text-slate-400">No runtime log entries yet.</p>
+              ) : (
+                logs.map((line, i) => (
+                  <p key={i} className="break-all">
+                    {line}
+                  </p>
+                ))
+              )}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

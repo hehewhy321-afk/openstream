@@ -7,6 +7,7 @@ import {
   Info,
   ListFilter,
   Loader2,
+  Pause,
   Play,
   Plus,
   Puzzle,
@@ -763,6 +764,18 @@ export function MobileHomePage({ isActive = true }: { isActive?: boolean }) {
                     }`}
                   />
                 ))}
+                <button
+                  type="button"
+                  aria-label={heroPaused ? 'Resume slideshow' : 'Pause slideshow'}
+                  onClick={() => setHeroPaused((p) => !p)}
+                  className="ml-1.5 flex h-6 w-6 items-center justify-center rounded-full bg-black/45 text-white/90 ring-1 ring-white/20 backdrop-blur-xs active:scale-90"
+                >
+                  {heroPaused ? (
+                    <Play className="h-2.5 w-2.5 fill-current pl-0.5" />
+                  ) : (
+                    <Pause className="h-2.5 w-2.5 fill-current" />
+                  )}
+                </button>
               </div>
             )}
           </div>

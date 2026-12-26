@@ -21,6 +21,7 @@ import {
   Maximize,
   Maximize2,
   Minimize,
+  Moon,
   Pause,
   PictureInPicture2,
   Play,
@@ -29,6 +30,7 @@ import {
   Send,
   SkipForward,
   Sliders,
+  Smartphone,
   Sun,
   ScanEye,
   Unlock,
@@ -520,6 +522,16 @@ export function VideoPlayer({
   const [controlsLocked, setControlsLocked] = useState(false);
   const [lockPromptVisible, setLockPromptVisible] = useState(false);
   const [castOpen, setCastOpen] = useState(false);
+  const [orientationMode, setOrientationMode] = useState<'landscape' | 'portrait'>('landscape');
+  const [holdSpeedActive, setHoldSpeedActive] = useState(false);
+  const holdSpeedTimerRef = useRef<number | null>(null);
+  const holdPrevSpeedRef = useRef<number>(1);
+  const [swipeSeekPreview, setSwipeSeekPreview] = useState<{
+    target: number;
+    delta: number;
+  } | null>(null);
+  const [sleepTimerEndsAt, setSleepTimerEndsAt] = useState<number | null>(null);
+  const [sleepMinsLeft, setSleepMinsLeft] = useState<number | null>(null);
   const lockHideTimerRef = useRef<number | null>(null);
   const [inAndroidPip, setInAndroidPip] = useState(false);
 
@@ -552,10 +564,13 @@ export function VideoPlayer({
     startX: number;
     startY: number;
     startVal: number;
+    startTime: number;
     side: 'left' | 'right';
-    active: boolean;
+    mode: 'none' | 'vertical' | 'seek' | 'hold';
     lastSentAt: number;
     rectHeight: number;
+    rectWidth: number;
+    seekTarget: number;
   } | null>(null);
   const gestureSuppressClickRef = useRef(false);
   const gestureHudTimerRef = useRef<number | null>(null);
@@ -572,7 +587,7 @@ export function VideoPlayer({
   useEffect(() => {
     if (!mobileUi) return;
     void api.setWindowFullscreen(true).catch(() => {});
-    void api.setAutoPip(true).catch(() => {});
+    void api.setAutoPip(settings.autoPipOnMinimize ?? true).catch(() => {});
     const win = window as unknown as { __csPipChanged?: (v: boolean) => void };
     win.__csPipChanged = (v: boolean) => setInAndroidPip(Boolean(v));
     return () => {
@@ -580,7 +595,33 @@ export function VideoPlayer({
       void api.setAutoPip(false).catch(() => {});
       void api.setWindowFullscreen(false).catch(() => {});
     };
-  }, [mobileUi]);
+  }, [mobileUi, settings.autoPipOnMinimize]);
+
+  // Sleep timer countdown & automatic pause.
+  useEffect(() => {
+    if (!sleepTimerEndsAt) {
+      setSleepMinsLeft(null);
+      return;
+    }
+    const tick = () => {
+      const remMs = sleepTimerEndsAt - Date.now();
+      if (remMs <= 0) {
+        setSleepTimerEndsAt(null);
+        setSleepMinsLeft(null);
+        if (nativeActiveRef.current) {
+          void api.nativePlayerCommand('pause').catch(() => {});
+        } else if (videoRef.current) {
+          videoRef.current.pause();
+        }
+        notify('Sleep timer paused playback', 'info');
+      } else {
+        setSleepMinsLeft(Math.max(1, Math.ceil(remMs / 60_000)));
+      }
+    };
+    tick();
+    const id = window.setInterval(tick, 10_000);
+    return () => window.clearInterval(id);
+  }, [notify, sleepTimerEndsAt]);
   const resolvedSourceSubUrlsRef = useRef<Set<string>>(new Set());
   const nativeOpQueueRef = useRef<Promise<void>>(Promise.resolve());
   const nativeEofHandledRef = useRef(false);
@@ -1234,6 +1275,8 @@ export function VideoPlayer({
             audioDelayMs,
             audioNightMode,
             audioEqBands,
+            softwareDecoding: Boolean(settings.softwareDecoding),
+            videoBufferLengthSecs: settings.videoBufferLengthSecs || 45,
           });
         } catch (err) {
           if (cancelled) return;
@@ -3178,61 +3221,140 @@ export function VideoPlayer({
       if (touch.clientY < rect.top + 44 || touch.clientY > rect.bottom - 44) return;
       const side: 'left' | 'right' =
         touch.clientX - rect.left < rect.width / 2 ? 'left' : 'right';
+      const startTime = currentTimeRef.current;
       gestureRef.current = {
         startX: touch.clientX,
         startY: touch.clientY,
         startVal: side === 'left' ? mobileBrightPctRef.current : mobileVolPctRef.current,
+        startTime,
         side,
-        active: false,
+        mode: 'none',
         lastSentAt: 0,
         rectHeight: Math.max(200, rect.height),
+        rectWidth: Math.max(280, rect.width),
+        seekTarget: startTime,
       };
+      if (holdSpeedTimerRef.current !== null) {
+        window.clearTimeout(holdSpeedTimerRef.current);
+      }
+      if (settings.holdForSpeedup ?? true) {
+        holdSpeedTimerRef.current = window.setTimeout(() => {
+          holdSpeedTimerRef.current = null;
+          const g = gestureRef.current;
+          if (!g || g.mode !== 'none') return;
+          g.mode = 'hold';
+          gestureSuppressClickRef.current = true;
+          holdPrevSpeedRef.current = playbackRateRef.current;
+          setHoldSpeedActive(true);
+          if (nativeActiveRef.current) {
+            void api.nativePlayerCommand('set_speed', 2.0).catch(() => {});
+          } else if (videoRef.current) {
+            videoRef.current.playbackRate = 2.0;
+          }
+        }, 380);
+      }
     },
-    [activeDrawer, controlsLocked, mobileUi],
+    [activeDrawer, controlsLocked, mobileUi, settings.holdForSpeedup],
   );
 
-  const handleMobileTouchMove = useCallback((e: React.TouchEvent<HTMLDivElement>) => {
-    const g = gestureRef.current;
-    if (!g || e.touches.length !== 1) return;
-    const touch = e.touches[0];
-    const dx = touch.clientX - g.startX;
-    const dy = g.startY - touch.clientY; // positive when dragging UP
-    if (!g.active) {
-      if (Math.abs(dy) > 16 && Math.abs(dy) > Math.abs(dx) * 1.2) {
-        g.active = true;
-        gestureSuppressClickRef.current = true;
-      } else {
+  const handleMobileTouchMove = useCallback(
+    (e: React.TouchEvent<HTMLDivElement>) => {
+      const g = gestureRef.current;
+      if (!g || e.touches.length !== 1) return;
+      const touch = e.touches[0];
+      const dx = touch.clientX - g.startX;
+      const dy = g.startY - touch.clientY; // positive when dragging UP
+
+      if (g.mode === 'hold') return;
+
+      if (g.mode === 'none') {
+        const allowVert = settings.swipeBrightnessVolume ?? true;
+        const allowSeek = settings.swipeToSeek ?? true;
+        if (allowVert && Math.abs(dy) > 16 && Math.abs(dy) > Math.abs(dx) * 1.2) {
+          if (holdSpeedTimerRef.current !== null) {
+            window.clearTimeout(holdSpeedTimerRef.current);
+            holdSpeedTimerRef.current = null;
+          }
+          g.mode = 'vertical';
+          gestureSuppressClickRef.current = true;
+        } else if (allowSeek && Math.abs(dx) > 18 && Math.abs(dx) > Math.abs(dy) * 1.2) {
+          if (holdSpeedTimerRef.current !== null) {
+            window.clearTimeout(holdSpeedTimerRef.current);
+            holdSpeedTimerRef.current = null;
+          }
+          g.mode = 'seek';
+          gestureSuppressClickRef.current = true;
+        } else {
+          return;
+        }
+      }
+
+      if (g.mode === 'seek') {
+        const maxDur = durationRef.current > 0 ? durationRef.current : 0;
+        const deltaSecs = (dx / g.rectWidth) * 120; // full-width swipe = 120s
+        const target = Math.max(
+          0,
+          maxDur > 0 ? Math.min(maxDur, g.startTime + deltaSecs) : g.startTime + deltaSecs,
+        );
+        g.seekTarget = target;
+        setSwipeSeekPreview({ target, delta: Math.round(target - g.startTime) });
         return;
       }
-    }
-    const deltaPct = (dy / (g.rectHeight * 0.55)) * 100;
-    const nextPct = Math.min(100, Math.max(0, g.startVal + deltaPct));
-    const kind: 'volume' | 'brightness' = g.side === 'left' ? 'brightness' : 'volume';
-    if (g.side === 'left') mobileBrightPctRef.current = nextPct;
-    else mobileVolPctRef.current = nextPct;
 
-    setGestureHud({ kind, pct: Math.round(nextPct) });
-    if (gestureHudTimerRef.current) {
-      window.clearTimeout(gestureHudTimerRef.current);
-      gestureHudTimerRef.current = null;
-    }
+      const deltaPct = (dy / (g.rectHeight * 0.55)) * 100;
+      const nextPct = Math.min(100, Math.max(0, g.startVal + deltaPct));
+      const kind: 'volume' | 'brightness' = g.side === 'left' ? 'brightness' : 'volume';
+      if (g.side === 'left') mobileBrightPctRef.current = nextPct;
+      else mobileVolPctRef.current = nextPct;
 
-    const now = performance.now();
-    if (now - g.lastSentAt >= 40) {
-      g.lastSentAt = now;
-      void api
-        .nativePlayerCommand(
-          g.side === 'left' ? 'set_brightness' : 'set_system_volume',
-          Math.round(nextPct),
-        )
-        .catch(() => {});
-    }
-  }, []);
+      setGestureHud({ kind, pct: Math.round(nextPct) });
+      if (gestureHudTimerRef.current) {
+        window.clearTimeout(gestureHudTimerRef.current);
+        gestureHudTimerRef.current = null;
+      }
+
+      const now = performance.now();
+      if (now - g.lastSentAt >= 40) {
+        g.lastSentAt = now;
+        void api
+          .nativePlayerCommand(
+            g.side === 'left' ? 'set_brightness' : 'set_system_volume',
+            Math.round(nextPct),
+          )
+          .catch(() => {});
+      }
+    },
+    [settings.swipeBrightnessVolume, settings.swipeToSeek],
+  );
 
   const handleMobileTouchEnd = useCallback(() => {
+    if (holdSpeedTimerRef.current !== null) {
+      window.clearTimeout(holdSpeedTimerRef.current);
+      holdSpeedTimerRef.current = null;
+    }
     const g = gestureRef.current;
     if (!g) return;
-    if (g.active) {
+    if (g.mode === 'hold') {
+      const restore = holdPrevSpeedRef.current || 1;
+      setHoldSpeedActive(false);
+      if (nativeActiveRef.current) {
+        void api.nativePlayerCommand('set_speed', restore).catch(() => {});
+      } else if (videoRef.current) {
+        videoRef.current.playbackRate = restore;
+      }
+      window.setTimeout(() => {
+        gestureSuppressClickRef.current = false;
+      }, 150);
+    } else if (g.mode === 'seek') {
+      setSwipeSeekPreview(null);
+      const delta = g.seekTarget - currentTimeRef.current;
+      if (Math.abs(delta) >= 1) {
+        seekBy(delta);
+      }
+      window.setTimeout(() => {
+        gestureSuppressClickRef.current = false;
+      }, 150);
+    } else if (g.mode === 'vertical') {
       const finalPct =
         g.side === 'left' ? mobileBrightPctRef.current : mobileVolPctRef.current;
       void api
@@ -3250,7 +3372,7 @@ export function VideoPlayer({
       }, 150);
     }
     gestureRef.current = null;
-  }, []);
+  }, [seekBy]);
 
   const handleMobileSurfaceTap = useCallback(
     (e: React.MouseEvent<HTMLDivElement>) => {
@@ -3273,9 +3395,15 @@ export function VideoPlayer({
         relX < 0.33 ? 'left' : relX > 0.67 ? 'right' : 'center';
       const now = performance.now();
       const prev = lastTouchTapRef.current;
-      if (prev && now - prev.time < 300 && prev.side === side && side !== 'center') {
+      if (
+        (settings.doubleTapToSeek ?? true) &&
+        prev &&
+        now - prev.time < 300 &&
+        prev.side === side &&
+        side !== 'center'
+      ) {
         lastTouchTapRef.current = null;
-        const delta = side === 'left' ? -10 : 10;
+        const delta = side === 'left' ? -seekStep : seekStep;
         seekBy(delta);
         setTouchSeekBadge(side === 'left' ? 'back' : 'forward');
         if (touchSeekTimerRef.current) window.clearTimeout(touchSeekTimerRef.current);
@@ -3365,11 +3493,29 @@ export function VideoPlayer({
       >
         {touchSeekBadge && (
           <div
-            className={`pointer-events-none absolute top-1/2 z-30 -translate-y-1/2 rounded-full bg-black/75 px-4 py-2 text-xs font-bold text-white shadow-xl backdrop-blur-md ${
+            className={`liquid-glass-pill pointer-events-none absolute top-1/2 z-30 -translate-y-1/2 rounded-full bg-black/75 px-4 py-2 text-xs font-bold text-white shadow-xl backdrop-blur-md ${
               touchSeekBadge === 'back' ? 'left-8' : 'right-8'
             }`}
           >
-            {touchSeekBadge === 'back' ? '« -10s' : '+10s »'}
+            {touchSeekBadge === 'back' ? `« -${seekStep}s` : `+${seekStep}s »`}
+          </div>
+        )}
+
+        {holdSpeedActive && (
+          <div className="liquid-glass-pill pointer-events-none absolute top-6 left-1/2 z-40 flex -translate-x-1/2 items-center gap-1.5 rounded-full bg-black/75 px-4 py-1.5 text-xs font-bold text-white shadow-xl backdrop-blur-md">
+            <FastForward className="h-3.5 w-3.5 text-[var(--accent-brand,#F5B82E)]" />
+            <span>2x Speed</span>
+          </div>
+        )}
+
+        {swipeSeekPreview && (
+          <div className="liquid-glass-pill pointer-events-none absolute top-1/2 left-1/2 z-40 -translate-x-1/2 -translate-y-1/2 rounded-2xl bg-black/80 px-5 py-2.5 text-center shadow-2xl backdrop-blur-md">
+            <p className="font-mono text-base font-bold text-white">
+              {formatDuration(swipeSeekPreview.target)}
+            </p>
+            <p className="font-mono text-[11px] font-semibold text-[var(--accent-brand,#F5B82E)]">
+              {swipeSeekPreview.delta >= 0 ? `+${swipeSeekPreview.delta}s` : `${swipeSeekPreview.delta}s`}
+            </p>
           </div>
         )}
 
@@ -3866,13 +4012,43 @@ export function VideoPlayer({
                     {session.episodeName ? ` — ${session.episodeName}` : ''}
                   </h2>
                 </div>
-                <div className="flex shrink-0 items-center gap-1.5">
+                <div className="flex shrink-0 items-center gap-1">
+                  {sleepMinsLeft !== null && (
+                    <span className="inline-flex items-center gap-1 rounded-full bg-[var(--accent-brand-soft)] px-2 py-0.5 text-[10px] font-bold text-[var(--accent-brand,#F5B82E)]">
+                      <Moon className="h-3 w-3" />
+                      {sleepMinsLeft}m
+                    </span>
+                  )}
                   <button
                     type="button"
                     onClick={() => setActiveDrawer((d) => (d === 'speed' ? null : 'speed'))}
-                    className="rounded-full bg-white/10 px-2.5 py-1 text-[11px] font-bold text-white active:bg-white/20"
+                    className="liquid-glass-pill rounded-full bg-white/10 px-2.5 py-1 text-[11px] font-bold text-white active:bg-white/20"
                   >
                     {playbackRate}x
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setActiveDrawer((d) => (d === 'audiofx' ? null : 'audiofx'))}
+                    aria-label="Audio FX & Equalizer"
+                    className="flex h-9 w-9 items-center justify-center rounded-full text-white/85 active:bg-white/15"
+                  >
+                    <Sliders className="h-4 w-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const next = orientationMode === 'landscape' ? 'portrait' : 'landscape';
+                      setOrientationMode(next);
+                      void api.setScreenOrientation(next).catch(() => {});
+                    }}
+                    aria-label="Rotate screen"
+                    className="flex h-9 w-9 items-center justify-center rounded-full text-white/85 active:bg-white/15"
+                  >
+                    <Smartphone
+                      className={`h-4 w-4 transition-transform ${
+                        orientationMode === 'landscape' ? 'rotate-90' : ''
+                      }`}
+                    />
                   </button>
                   <button
                     type="button"
@@ -4485,6 +4661,39 @@ export function VideoPlayer({
                       {playbackRate === spd && <Check className="h-3.5 w-3.5" />}
                     </button>
                   ))}
+                  <div className="mt-3 border-t border-white/10 pt-3">
+                    <p className="mb-2 flex items-center gap-1.5 px-1 text-[11px] font-bold uppercase tracking-wider text-white/65">
+                      <Moon className="h-3.5 w-3.5 text-[var(--accent-brand,#F5B82E)]" />
+                      Sleep Timer
+                    </p>
+                    <div className="flex flex-wrap gap-1.5">
+                      {[0, 15, 30, 45, 60].map((mins) => {
+                        const isOff = mins === 0 && !sleepTimerEndsAt;
+                        return (
+                          <button
+                            key={mins}
+                            type="button"
+                            onClick={() => {
+                              if (mins === 0) {
+                                setSleepTimerEndsAt(null);
+                                notify('Sleep timer turned off', 'info');
+                              } else {
+                                setSleepTimerEndsAt(Date.now() + mins * 60_000);
+                                notify(`Sleep timer set for ${mins} min`, 'success');
+                              }
+                            }}
+                            className={`rounded-full px-3 py-1.5 text-[11px] font-semibold ${
+                              isOff
+                                ? 'bg-[var(--accent-brand,#F5B82E)] font-bold text-[#14171C]'
+                                : 'bg-white/10 text-white active:bg-white/20'
+                            }`}
+                          >
+                            {mins === 0 ? 'Off' : `${mins}m`}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
                 </div>
               )}
 

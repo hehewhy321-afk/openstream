@@ -361,6 +361,19 @@ export interface AppSettings {
   discordRpcEnabled: boolean;
   minimizeToTray: boolean;
   activeProfileId: string;
+
+  autoPipOnMinimize: boolean;
+  swipeBrightnessVolume: boolean;
+  swipeToSeek: boolean;
+  doubleTapToSeek: boolean;
+  holdForSpeedup: boolean;
+  softwareDecoding: boolean;
+  extraBrightness: boolean;
+  mobileDataQuality: number;
+  videoBufferLengthSecs: number;
+  showPlayerInfo: boolean;
+  accentColor: string;
+  glassStyle: 'liquid' | 'classic';
 }
 
 export const DEFAULT_APP_SETTINGS: AppSettings = {
@@ -442,6 +455,19 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   discordRpcEnabled: true,
   minimizeToTray: false,
   activeProfileId: 'default',
+
+  autoPipOnMinimize: true,
+  swipeBrightnessVolume: true,
+  swipeToSeek: true,
+  doubleTapToSeek: true,
+  holdForSpeedup: true,
+  softwareDecoding: false,
+  extraBrightness: false,
+  mobileDataQuality: 720,
+  videoBufferLengthSecs: 45,
+  showPlayerInfo: true,
+  accentColor: '#F5B82E',
+  glassStyle: 'liquid',
 };
 
 export interface SuggestedRepo {
@@ -734,6 +760,8 @@ export interface NativePlayerOpenRequest {
   audioDelayMs?: number | null;
   audioNightMode?: boolean | null;
   audioEqBands?: number[] | null;
+  softwareDecoding?: boolean | null;
+  videoBufferLengthSecs?: number | null;
 }
 
 export interface UserProfile {
