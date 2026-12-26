@@ -301,6 +301,12 @@ export function MobileGeneralSettings() {
   const [uaDraft, setUaDraft] = useState(settings.customUserAgent || '');
   const [batteryIgnoring, setBatteryIgnoring] = useState<boolean | null>(null);
   const [disclaimerOpen, setDisclaimerOpen] = useState(false);
+  const [dirSheetOpen, setDirSheetOpen] = useState(false);
+  const [storageDirs, setStorageDirs] = useState<api.StorageDirectories | null>(null);
+  const [pickingDir, setPickingDir] = useState(false);
+  const [pendingDir, setPendingDir] = useState<string | null>(null);
+  const [needsAllFilesPrompt, setNeedsAllFilesPrompt] = useState(false);
+  const [manualDirDraft, setManualDirDraft] = useState(settings.downloadDir || '');
 
   useEffect(() => {
     setProxyDraft(settings.httpProxyUrl || '');
@@ -314,13 +320,82 @@ export function MobileGeneralSettings() {
       .catch(() => {});
   }, []);
 
-  const handlePickDownloadDir = async () => {
+  const refreshStorageDirs = useCallback(() => {
+    void api
+      .getStorageDirectories()
+      .then((dirs) => setStorageDirs(dirs))
+      .catch(() => {});
+  }, []);
+
+  const handleOpenDownloadDirSheet = () => {
+    setManualDirDraft(settings.downloadDir || '');
+    setPendingDir(null);
+    setNeedsAllFilesPrompt(false);
+    setDirSheetOpen(true);
+    refreshStorageDirs();
+  };
+
+  const handleBrowseSystemFolders = async () => {
+    if (pickingDir) return;
+    setPickingDir(true);
     try {
-      const selected = await open({ directory: true, multiple: false });
-      if (selected && !Array.isArray(selected)) {
-        patch({ downloadDir: selected });
-        notify('Download folder updated', 'success');
+      const res = await api.pickDownloadDirectory();
+      if (res.cancelled) return;
+      if (res.error && !res.path) {
+        notify(res.error, 'error');
+        return;
       }
+      if (res.path) {
+        if (res.writable) {
+          patch({ downloadDir: res.path });
+          setDirSheetOpen(false);
+          notify('Download folder updated', 'success');
+        } else if (res.needsAllFilesAccess) {
+          setPendingDir(res.path);
+          setManualDirDraft(res.path);
+          setNeedsAllFilesPrompt(true);
+        } else {
+          setPendingDir(res.path);
+          setManualDirDraft(res.path);
+          setNeedsAllFilesPrompt(false);
+          notify('Selected folder may not be writable', 'info');
+        }
+      }
+    } catch {
+      // Fallback to desktop dialog when running outside Android bridge
+      try {
+        const selected = await open({ directory: true, multiple: false });
+        if (selected && !Array.isArray(selected)) {
+          patch({ downloadDir: selected });
+          setDirSheetOpen(false);
+          notify('Download folder updated', 'success');
+        }
+      } catch (err) {
+        notify(extractErrorMessage(err), 'error');
+      }
+    } finally {
+      setPickingDir(false);
+    }
+  };
+
+  const handleSelectPresetDir = (dir: string, isPublic: boolean) => {
+    if (isPublic && storageDirs && !storageDirs.allFilesAccessGranted) {
+      setPendingDir(dir);
+      setManualDirDraft(dir);
+      setNeedsAllFilesPrompt(true);
+      return;
+    }
+    patch({ downloadDir: dir });
+    setDirSheetOpen(false);
+    notify('Download folder updated', 'success');
+  };
+
+  const handleGrantAllFiles = async () => {
+    try {
+      await api.requestAllFilesAccess();
+      window.setTimeout(() => {
+        refreshStorageDirs();
+      }, 1500);
     } catch (err) {
       notify(extractErrorMessage(err), 'error');
     }
@@ -405,7 +480,7 @@ export function MobileGeneralSettings() {
           title="Download Path"
           subtitle={settings.downloadDir || 'App internal downloads folder'}
           icon={FolderOpen}
-          onClick={() => void handlePickDownloadDir()}
+          onClick={handleOpenDownloadDirSheet}
         />
         <ChoicePillsRow<DownloadFormat>
           title="Download Format"
@@ -568,6 +643,148 @@ export function MobileGeneralSettings() {
           onClick={() => window.open('https://github.com/hehewhy321-afk/openstream/wiki', '_blank', 'noopener,noreferrer')}
         />
       </SectionCard>
+
+      {dirSheetOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-end justify-center bg-black/70 backdrop-blur-xs"
+          onClick={() => setDirSheetOpen(false)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            style={{ paddingBottom: 'calc(var(--cs-inset-bottom, 18px) + 20px)' }}
+            className="liquid-glass-sheet w-full max-w-md space-y-4 rounded-t-3xl p-5 text-[var(--text-primary)]"
+          >
+            <div className="mx-auto h-1 w-10 rounded-full bg-white/20" />
+            <div>
+              <h3 className="text-base font-bold">Download Folder</h3>
+              <p className="mt-0.5 text-xs text-[var(--text-secondary)]">
+                Choose where offline movies and episodes are saved
+              </p>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => void handleBrowseSystemFolders()}
+              disabled={pickingDir}
+              className="flex w-full items-center justify-center gap-2 rounded-full bg-[var(--accent-brand)] py-3 text-sm font-bold text-[#14171C] transition-transform active:scale-[0.98] disabled:opacity-60"
+            >
+              <FolderOpen className="h-4 w-4" />
+              {pickingDir ? 'Opening Folder Picker...' : 'Browse Device Folders'}
+            </button>
+
+            {needsAllFilesPrompt && pendingDir && (
+              <div className="space-y-2 rounded-2xl border border-amber-400/30 bg-amber-500/10 p-3">
+                <p className="text-xs font-semibold text-amber-300">
+                  All Files Access Required
+                </p>
+                <p className="text-[11px] leading-relaxed text-[var(--text-secondary)]">
+                  Android requires All Files Access to save directly into{' '}
+                  <span className="font-mono text-[var(--text-primary)]">{pendingDir}</span>.
+                </p>
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    onClick={() => void handleGrantAllFiles()}
+                    className="flex-1 rounded-full bg-amber-400 py-2 text-xs font-bold text-black"
+                  >
+                    Grant Access
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      patch({ downloadDir: pendingDir });
+                      setDirSheetOpen(false);
+                      notify('Download folder saved', 'success');
+                    }}
+                    className="rounded-full bg-white/10 px-4 py-2 text-xs font-semibold text-[var(--text-primary)]"
+                  >
+                    Use Anyway
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {storageDirs && (
+              <div className="space-y-2">
+                <p className="px-1 text-[10.5px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
+                  Quick Presets
+                </p>
+                <div className="liquid-glass-card divide-y divide-[var(--border-hairline)] overflow-hidden rounded-2xl">
+                  <button
+                    type="button"
+                    onClick={() => handleSelectPresetDir(storageDirs.externalDownloads, false)}
+                    className="flex w-full flex-col px-3.5 py-2.5 text-left active:bg-[var(--bg-control)]"
+                  >
+                    <span className="text-xs font-semibold">App External Downloads (Recommended)</span>
+                    <span className="truncate font-mono text-[10.5px] text-[var(--text-muted)]">
+                      {storageDirs.externalDownloads}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleSelectPresetDir(storageDirs.publicDownloads, true)}
+                    className="flex w-full flex-col px-3.5 py-2.5 text-left active:bg-[var(--bg-control)]"
+                  >
+                    <span className="text-xs font-semibold">
+                      Public Downloads / OpenStream
+                      {storageDirs.allFilesAccessGranted ? '' : ' (Permission needed)'}
+                    </span>
+                    <span className="truncate font-mono text-[10.5px] text-[var(--text-muted)]">
+                      {storageDirs.publicDownloads}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleSelectPresetDir(storageDirs.internalDownloads, false)}
+                    className="flex w-full flex-col px-3.5 py-2.5 text-left active:bg-[var(--bg-control)]"
+                  >
+                    <span className="text-xs font-semibold">App Internal Downloads (Private)</span>
+                    <span className="truncate font-mono text-[10.5px] text-[var(--text-muted)]">
+                      {storageDirs.internalDownloads}
+                    </span>
+                  </button>
+                </div>
+              </div>
+            )}
+
+            <div className="space-y-1.5">
+              <label className="px-1 text-[10.5px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
+                Custom Path
+              </label>
+              <div className="flex gap-2">
+                <input
+                  type="text"
+                  value={manualDirDraft}
+                  onChange={(e) => setManualDirDraft(e.target.value)}
+                  placeholder="/storage/emulated/0/Download/OpenStream"
+                  className="h-10 min-w-0 flex-1 rounded-xl bg-[var(--bg-control)] px-3 font-mono text-[11.5px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:ring-1 focus:ring-[var(--accent-brand)]"
+                />
+                <button
+                  type="button"
+                  onClick={() => {
+                    const trimmed = manualDirDraft.trim();
+                    if (!trimmed) return;
+                    patch({ downloadDir: trimmed });
+                    setDirSheetOpen(false);
+                    notify('Download folder updated', 'success');
+                  }}
+                  className="rounded-xl bg-white/10 px-4 text-xs font-bold text-[var(--text-primary)] active:bg-white/20"
+                >
+                  Save
+                </button>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setDirSheetOpen(false)}
+              className="w-full rounded-full py-2 text-xs font-semibold text-[var(--text-secondary)] active:bg-white/10"
+            >
+              Cancel
+            </button>
+          </div>
+        </div>
+      )}
 
       {disclaimerOpen && (
         <div

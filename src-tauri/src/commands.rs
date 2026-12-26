@@ -859,6 +859,51 @@ pub async fn request_battery_optimization_exemption() -> Result<bool, String> {
 }
 
 #[tauri::command]
+pub async fn get_storage_directories(state: State<'_, AppState>) -> Result<serde_json::Value, String> {
+    let fallback_dir = state.paths.downloads_dir.to_string_lossy().into_owned();
+    tokio::task::spawn_blocking(move || match crate::android_bridge::get("/storage/dirs") {
+        Ok((status, text)) if (200..300).contains(&status) => {
+            serde_json::from_str(&text).map_err(|e| format!("Storage dirs JSON error: {e}"))
+        }
+        _ => Ok(serde_json::json!({
+            "internalDownloads": fallback_dir,
+            "externalDownloads": fallback_dir,
+            "publicDownloads": fallback_dir,
+            "allFilesAccessGranted": true
+        })),
+    })
+    .await
+    .map_err(err_str)?
+}
+
+#[tauri::command]
+pub async fn pick_download_directory() -> Result<serde_json::Value, String> {
+    tokio::task::spawn_blocking(|| {
+        let (status, text) = crate::android_bridge::post_json_with_timeout(
+            "/storage/pick-dir",
+            "{}",
+            std::time::Duration::from_secs(125),
+        )?;
+        if !(200..300).contains(&status) {
+            return Err(format!("Folder picker HTTP {status}: {text}"));
+        }
+        serde_json::from_str(&text).map_err(|e| format!("Folder picker JSON error: {e}"))
+    })
+    .await
+    .map_err(err_str)?
+}
+
+#[tauri::command]
+pub async fn request_all_files_access() -> Result<bool, String> {
+    tokio::task::spawn_blocking(|| {
+        let (status, _) = crate::android_bridge::post_empty("/storage/request-all-files")?;
+        Ok((200..300).contains(&status))
+    })
+    .await
+    .map_err(err_str)?
+}
+
+#[tauri::command]
 pub async fn clear_app_caches(state: State<'_, AppState>) -> Result<u64, String> {
     state.proxy.clear_media_sessions();
     let paths = state.paths.clone();

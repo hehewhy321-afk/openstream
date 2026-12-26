@@ -454,6 +454,44 @@ export async function requestBatteryOptimizationExemption(): Promise<boolean> {
   return call<boolean>('request_battery_optimization_exemption');
 }
 
+export interface StorageDirectories {
+  internalDownloads: string;
+  externalDownloads: string;
+  publicDownloads: string;
+  allFilesAccessGranted: boolean;
+}
+
+export interface PickDownloadDirectoryResult {
+  cancelled: boolean;
+  path?: string | null;
+  uri?: string | null;
+  writable?: boolean;
+  needsAllFilesAccess?: boolean;
+  error?: string | null;
+}
+
+export async function getStorageDirectories(): Promise<StorageDirectories> {
+  if (!isTauriEnv()) {
+    return {
+      internalDownloads: '/data/user/0/dev.openstream.mobile/files/downloads',
+      externalDownloads: '/storage/emulated/0/Android/data/dev.openstream.mobile/files/Download',
+      publicDownloads: '/storage/emulated/0/Download/OpenStream',
+      allFilesAccessGranted: true,
+    };
+  }
+  return call<StorageDirectories>('get_storage_directories');
+}
+
+export async function pickDownloadDirectory(): Promise<PickDownloadDirectoryResult> {
+  if (!isTauriEnv()) return { cancelled: true };
+  return call<PickDownloadDirectoryResult>('pick_download_directory');
+}
+
+export async function requestAllFilesAccess(): Promise<boolean> {
+  if (!isTauriEnv()) return true;
+  return call<boolean>('request_all_files_access');
+}
+
 export async function clearAppCaches(): Promise<number> {
   if (!isTauriEnv()) return 0;
   return call<number>('clear_app_caches');

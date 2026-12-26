@@ -224,6 +224,18 @@ class AndroidBridgeServer(private val context: Context) {
                 val ok = AndroidSecurityHelper.requestIgnoreBatteryOptimization(context)
                 writeJson(sock, if (ok) 200 else 500, """{"ok":$ok}""")
             }
+            method == "GET" && path == "/storage/dirs" -> {
+                writeJson(sock, 200, AndroidStorageHelper.getStorageDirectoriesJson(context))
+            }
+            method == "POST" && path == "/storage/pick-dir" -> {
+                val act = (AndroidNativePlayer.getActivity() ?: CommonActivity.activity) as? MainActivity
+                val res = AndroidStorageHelper.pickDownloadDirectory(act)
+                writeJson(sock, 200, res.toString())
+            }
+            method == "POST" && path == "/storage/request-all-files" -> {
+                val ok = AndroidStorageHelper.requestAllFilesAccess(context)
+                writeJson(sock, if (ok) 200 else 500, """{"ok":$ok}""")
+            }
             method == "GET" && path == "/deeplink/take" -> {
                 val link = pendingDeepLink.getAndSet(null).orEmpty()
                 writeBytes(sock, 200, "text/plain; charset=utf-8", link.toByteArray(StandardCharsets.UTF_8))

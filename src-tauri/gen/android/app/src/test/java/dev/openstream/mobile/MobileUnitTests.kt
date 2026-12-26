@@ -53,4 +53,40 @@ class MobileUnitTests {
         assertEquals(754.0, pos, 0.01)
         assertEquals(5400.0, dur, 0.01)
     }
+
+    @Test
+    fun testSafPathResolver() {
+        assertEquals(
+            "/storage/emulated/0/Download/OpenStream",
+            SafPathResolver.treeUriToPath(
+                "content://com.android.externalstorage.documents/tree/primary%3ADownload%2FOpenStream"
+            )
+        )
+        assertEquals(
+            "/storage/emulated/0",
+            SafPathResolver.treeUriToPath(
+                "content://com.android.externalstorage.documents/tree/primary%3A"
+            )
+        )
+        assertEquals(
+            "/storage/emulated/0/Movies/My Shows",
+            SafPathResolver.treeUriToPath(
+                "content://com.android.externalstorage.documents/tree/primary%3AMovies%2FMy%20Shows"
+            )
+        )
+        assertEquals(
+            "/storage/emulated/0/Documents/OpenStream",
+            SafPathResolver.treeUriToPath(
+                "content://com.android.externalstorage.documents/tree/home%3AOpenStream"
+            )
+        )
+        assertEquals(
+            "/storage/1A2B-3C4D/Videos",
+            SafPathResolver.treeUriToPath(
+                "content://com.android.externalstorage.documents/tree/1A2B-3C4D%3AVideos"
+            )
+        )
+        assertNull(SafPathResolver.treeUriToPath("https://example.com/folder"))
+        assertNull(SafPathResolver.treeUriToPath(""))
+    }
 }
