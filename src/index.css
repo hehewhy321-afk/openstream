@@ -344,6 +344,7 @@ html.cs-native-video-active #root > div > :not(.cs-native-player-overlay) {
   --glass-dock-shadow: 0 16px 40px rgba(15, 23, 42, 0.16), 0 2px 10px rgba(15, 23, 42, 0.08);
 }
 
+@layer components {
 /* Primary frosted glass surface (bars, docks, floating controls) */
 .liquid-glass,
 .liquid-glass-dock,
@@ -478,4 +479,5 @@ html[data-glass="classic"] .liquid-glass-sheet::before {
 }
 .snap-carousel > * {
   scroll-snap-align: start;
+}
 }
