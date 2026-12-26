@@ -8,7 +8,6 @@ import android.os.Build
 import android.os.Environment
 import android.os.Handler
 import android.os.Looper
-import android.provider.Settings
 import org.json.JSONObject
 import java.io.File
 import java.net.URLDecoder
@@ -65,21 +64,11 @@ object SafPathResolver {
 }
 
 /**
- * Native Android storage & download folder picker helper:
- * - Lists writable preset directories (internal, external app dir, public Downloads/OpenStream)
- * - Launches system ACTION_OPEN_DOCUMENT_TREE picker via Tauri's WryActivity launcher
- * - Checks and requests MANAGE_EXTERNAL_STORAGE (All Files Access) on Android 11+
+ * Scoped-Storage-friendly Android storage & download folder picker helper.
+ * Avoids MANAGE_EXTERNAL_STORAGE so OpenStream follows Play Protect best practices.
  */
 object AndroidStorageHelper {
     private val mainHandler = Handler(Looper.getMainLooper())
-
-    fun isAllFilesAccessGranted(): Boolean {
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            Environment.isExternalStorageManager()
-        } else {
-            true
-        }
-    }
 
     fun canWriteDirectory(path: String): Boolean {
         if (path.isBlank()) return false
@@ -101,15 +90,14 @@ object AndroidStorageHelper {
         val internalDownloads = File(context.filesDir, "downloads").absolutePath
         val externalDownloads = (context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS)
             ?: File(context.filesDir, "downloads")).absolutePath
-        @Suppress("DEPRECATION")
-        val publicRoot = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
-        val publicDownloads = File(publicRoot, "OpenStream").absolutePath
+        val externalMovies = (context.getExternalFilesDir(Environment.DIRECTORY_MOVIES)
+            ?: externalDownloads.let { File(it) }).absolutePath
 
         return JSONObject()
             .put("internalDownloads", internalDownloads)
             .put("externalDownloads", externalDownloads)
-            .put("publicDownloads", publicDownloads)
-            .put("allFilesAccessGranted", isAllFilesAccessGranted())
+            .put("externalMovies", externalMovies)
+            .put("scopedStorageOnly", Build.VERSION.SDK_INT >= Build.VERSION_CODES.R)
             .toString()
     }
 
@@ -158,25 +146,23 @@ object AndroidStorageHelper {
                                     .put("uri", uriStr)
                                     .put("path", JSONObject.NULL)
                                     .put("writable", false)
-                                    .put("needsAllFilesAccess", false)
-                                    .put("error", "Could not resolve a filesystem path for that folder. Pick a folder on internal storage or use a preset.")
+                                    .put("error", "Could not resolve a filesystem path for that folder. Choose App External Downloads or App External Movies.")
                             )
                             return@launchActivityForResult
                         }
 
                         val writable = canWriteDirectory(resolvedPath)
-                        val needsAllFiles = !writable &&
-                            Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
-                            !Environment.isExternalStorageManager()
-
                         resultRef.set(
                             JSONObject()
                                 .put("cancelled", false)
                                 .put("path", resolvedPath)
                                 .put("uri", uriStr)
                                 .put("writable", writable)
-                                .put("needsAllFilesAccess", needsAllFiles)
-                                .put("error", JSONObject.NULL)
+                                .put(
+                                    "error",
+                                    if (writable) JSONObject.NULL
+                                    else "Android Scoped Storage blocks direct writes to that shared folder. Pick App External Downloads or App External Movies instead."
+                                )
                         )
                     } catch (e: Throwable) {
                         resultRef.set(
@@ -203,24 +189,7 @@ object AndroidStorageHelper {
     }
 
     fun requestAllFilesAccess(context: Context): Boolean {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return true
-        return try {
-            val intent = Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION).apply {
-                data = Uri.parse("package:${context.packageName}")
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            }
-            context.startActivity(intent)
-            true
-        } catch (_: Throwable) {
-            try {
-                val fallback = Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION).apply {
-                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                }
-                context.startActivity(fallback)
-                true
-            } catch (_: Throwable) {
-                false
-            }
-        }
+        // MANAGE_EXTERNAL_STORAGE removed to align with Play Protect best practices.
+        return false
     }
 }

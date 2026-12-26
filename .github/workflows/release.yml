@@ -81,12 +81,20 @@ jobs:
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
-          if [ -n "$ANDROID_KEYSTORE_BASE64" ] && [ -n "$ANDROID_KEYSTORE_PASSWORD" ] && [ -n "$ANDROID_KEY_ALIAS" ] && [ -n "$ANDROID_KEY_PASSWORD" ]; then
-            echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > openstream-release.keystore
+          CLEAN_B64=$(printf '%s' "$ANDROID_KEYSTORE_BASE64" | tr -d '[:space:]"')
+          if [ -n "$CLEAN_B64" ] && [ -n "$ANDROID_KEYSTORE_PASSWORD" ] && [ -n "$ANDROID_KEY_ALIAS" ] && [ -n "$ANDROID_KEY_PASSWORD" ]; then
+            if ! printf '%s' "$CLEAN_B64" | base64 -d > openstream-release.keystore; then
+              echo "::error::ANDROID_KEYSTORE_BASE64 is not valid Base64."
+              exit 1
+            fi
+            if ! keytool -list -keystore openstream-release.keystore -storepass "$ANDROID_KEYSTORE_PASSWORD" >/dev/null 2>&1; then
+              echo "::error::Decoded openstream-release.keystore could not be opened by keytool."
+              exit 1
+            fi
             printf 'storeFile=../../../openstream-release.keystore\nstorePassword=%s\nkeyAlias=%s\nkeyPassword=%s\n' \
               "$ANDROID_KEYSTORE_PASSWORD" "$ANDROID_KEY_ALIAS" "$ANDROID_KEY_PASSWORD" \
               > src-tauri/gen/android/keystore.properties
-            echo "Release keystore configured."
+            echo "Release keystore configured and verified."
           else
             echo "No release keystore secrets found; falling back to debug signing config."
           fi

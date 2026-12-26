@@ -868,8 +868,8 @@ pub async fn get_storage_directories(state: State<'_, AppState>) -> Result<serde
         _ => Ok(serde_json::json!({
             "internalDownloads": fallback_dir,
             "externalDownloads": fallback_dir,
-            "publicDownloads": fallback_dir,
-            "allFilesAccessGranted": true
+            "externalMovies": fallback_dir,
+            "scopedStorageOnly": false
         })),
     })
     .await

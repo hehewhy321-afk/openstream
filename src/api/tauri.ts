@@ -457,8 +457,8 @@ export async function requestBatteryOptimizationExemption(): Promise<boolean> {
 export interface StorageDirectories {
   internalDownloads: string;
   externalDownloads: string;
-  publicDownloads: string;
-  allFilesAccessGranted: boolean;
+  externalMovies: string;
+  scopedStorageOnly?: boolean;
 }
 
 export interface PickDownloadDirectoryResult {
@@ -466,7 +466,6 @@ export interface PickDownloadDirectoryResult {
   path?: string | null;
   uri?: string | null;
   writable?: boolean;
-  needsAllFilesAccess?: boolean;
   error?: string | null;
 }
 
@@ -475,8 +474,8 @@ export async function getStorageDirectories(): Promise<StorageDirectories> {
     return {
       internalDownloads: '/data/user/0/dev.openstream.mobile/files/downloads',
       externalDownloads: '/storage/emulated/0/Android/data/dev.openstream.mobile/files/Download',
-      publicDownloads: '/storage/emulated/0/Download/OpenStream',
-      allFilesAccessGranted: true,
+      externalMovies: '/storage/emulated/0/Android/data/dev.openstream.mobile/files/Movies',
+      scopedStorageOnly: true,
     };
   }
   return call<StorageDirectories>('get_storage_directories');
