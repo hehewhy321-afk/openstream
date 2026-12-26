@@ -9,7 +9,6 @@ import { UpdateModal } from '../components/UpdateModal';
 import { VideoPlayer } from '../components/VideoPlayer';
 import { useApp } from '../context/AppContext';
 import type { NavTab } from '../types/cloudstream';
-import { getTabDirection } from '../utils/streamHelpers';
 import { MobileBottomNav } from './MobileBottomNav';
 import { MobileDetailsPage } from './MobileDetailsPage';
 import { MobileDownloadsPage } from './MobileDownloadsPage';
@@ -58,17 +57,6 @@ export function MobileAppShell({
     () => new Set<NavTab>(['home']),
   );
   const lastHomeBackRef = useRef<number>(0);
-
-  // Directional tab transition tracking
-  const prevTabRef = useRef<NavTab>(activeTab);
-  const [tabDirection, setTabDirection] = useState<1 | -1 | 0>(0);
-
-  useEffect(() => {
-    if (prevTabRef.current !== activeTab) {
-      setTabDirection(getTabDirection(prevTabRef.current, activeTab));
-      prevTabRef.current = activeTab;
-    }
-  }, [activeTab]);
 
   // App Lock state (Biometric and/or 4-digit PIN)
   const lockRequired =
@@ -253,13 +241,7 @@ export function MobileAppShell({
 
   const tabClass = (tab: NavTab) => {
     if (activeTab === tab) {
-      const enterAnim =
-        tabDirection > 0
-          ? 'cs-tab-enter-right'
-          : tabDirection < 0
-            ? 'cs-tab-enter-left'
-            : '';
-      return `relative h-full w-full ${enterAnim}`;
+      return 'relative h-full w-full cs-tab-liquid-in';
     }
     return 'pointer-events-none invisible absolute inset-0 -z-10 h-full w-full overflow-hidden';
   };
