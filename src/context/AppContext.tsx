@@ -281,7 +281,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [runtimeStatus, setRuntimeStatus] = useState<RuntimeStatus | null>(null);
   const [runtimeBootState, setRuntimeBootState] = useState<RuntimeBootState>({
     phase: 'starting',
-    message: 'Starting CloudStream runtime...',
+    message: 'Starting OpenStream runtime...',
     percent: 10,
   });
   const [settings, setSettings] = useState<AppSettings>(DEFAULT_APP_SETTINGS);
@@ -787,7 +787,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         bootVersionRef.current += 1;
         setRuntimeBootState({
           phase: payload.phase,
-          message: payload.message || 'Starting CloudStream runtime...',
+          message: payload.message || 'Starting OpenStream runtime...',
           percent:
             typeof payload.percent === 'number'
               ? Math.max(0, Math.min(100, payload.percent))

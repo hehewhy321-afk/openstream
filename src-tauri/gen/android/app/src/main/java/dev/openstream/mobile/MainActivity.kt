@@ -1,4 +1,4 @@
-package dev.cloudstream.mobile
+﻿package dev.openstream.mobile
 
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -147,7 +147,7 @@ class MainActivity : TauriActivity() {
     private fun captureDeepLink(intent: Intent?) {
         val data = intent?.dataString?.trim() ?: return
         val lower = data.lowercase()
-        if (lower.startsWith("cloudstreamrepo://") || lower.startsWith("cs3repo://")) {
+        if (lower.startsWith("openstreamrepo://") || lower.startsWith("cloudstreamrepo://") || lower.startsWith("cs3repo://")) {
             CloudStreamApplication.bridgeServer?.setPendingDeepLink(data)
         }
     }

@@ -39,10 +39,10 @@ val syncSharedCs3Kotlin = tasks.register<Sync>("syncSharedCs3Kotlin") {
 
 android {
     compileSdk = 37
-    namespace = "dev.cloudstream.mobile"
+    namespace = "dev.openstream.mobile"
     defaultConfig {
         manifestPlaceholders["usesCleartextTraffic"] = "true"
-        applicationId = "dev.cloudstream.mobile"
+        applicationId = "dev.openstream.mobile"
         minSdk = 26
         targetSdk = 37
         versionCode = tauriProperties.getProperty("tauri.android.versionCode", "1").toInt()
@@ -86,6 +86,8 @@ android {
             isShrinkResources = false
             if (hasReleaseSigning) {
                 signingConfig = signingConfigs.getByName("release")
+            } else {
+                signingConfig = signingConfigs.getByName("debug")
             }
             proguardFiles(
                 *fileTree(".") {

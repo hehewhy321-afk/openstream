@@ -1,4 +1,4 @@
-package dev.cloudstream.mobile
+﻿package dev.openstream.mobile
 
 import android.app.Activity
 import android.app.PendingIntent
@@ -77,7 +77,7 @@ object PipRatioHelper {
  */
 @UnstableApi
 object AndroidNativePlayer {
-    const val ACTION_PIP_CONTROL = "dev.cloudstream.mobile.PIP_CONTROL"
+    const val ACTION_PIP_CONTROL = "dev.openstream.mobile.PIP_CONTROL"
     const val EXTRA_CONTROL_TYPE = "control_type"
     const val PIP_REWIND = 1
     const val PIP_PLAY_PAUSE = 2

@@ -1,4 +1,4 @@
-package dev.cloudstream.mobile
+﻿package dev.openstream.mobile
 
 import android.app.Application
 import android.system.Os

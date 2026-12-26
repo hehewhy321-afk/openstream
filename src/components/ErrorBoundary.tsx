@@ -60,7 +60,7 @@ export class ErrorBoundary extends Component<
     return (
       <div className="flex min-h-screen w-screen items-center justify-center bg-[#181C22] p-6 text-[#F3F4F6]">
         <div className="w-full max-w-lg rounded-3xl border border-white/[0.08] bg-[#14171C] p-8 text-center shadow-2xl">
-          {/* Amber CloudStream Twin-Reel Emblem */}
+          {/* OpenStream Emblem */}
           <div className="mx-auto mb-5 flex h-14 w-14 items-center justify-center rounded-2xl bg-[#F5B82E]/15 text-[#F5B82E]">
             <svg viewBox="0 0 28 24" className="h-8 w-8" fill="currentColor">
               <rect x="2" y="2" width="11" height="20" rx="3.2" />

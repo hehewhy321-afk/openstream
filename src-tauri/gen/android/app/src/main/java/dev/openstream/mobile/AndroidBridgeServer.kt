@@ -1,4 +1,4 @@
-package dev.cloudstream.mobile
+﻿package dev.openstream.mobile
 
 import android.content.Context
 import android.content.Intent
@@ -212,7 +212,7 @@ class AndroidBridgeServer(private val context: Context) {
                 val act = (AndroidNativePlayer.getActivity() ?: CommonActivity.activity) as? FragmentActivity
                 val res = AndroidSecurityHelper.authenticate(
                     act,
-                    obj.optString("title", "Unlock CloudStream"),
+                    obj.optString("title", "Unlock OpenStream"),
                     obj.optString("subtitle", "Verify your identity to continue")
                 )
                 writeJson(sock, 200, res.toString())

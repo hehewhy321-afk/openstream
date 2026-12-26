@@ -1,4 +1,4 @@
-package dev.cloudstream.mobile
+﻿package dev.openstream.mobile
 
 import android.content.Context
 import android.content.Intent
@@ -86,7 +86,7 @@ object AndroidSecurityHelper {
                     }
                 )
                 val info = BiometricPrompt.PromptInfo.Builder()
-                    .setTitle(title.ifBlank { "Unlock CloudStream" })
+                    .setTitle(title.ifBlank { "Unlock OpenStream" })
                     .setSubtitle(subtitle.ifBlank { "Verify your identity to continue" })
                     .setAllowedAuthenticators(ALLOWED_AUTHENTICATORS)
                     .build()

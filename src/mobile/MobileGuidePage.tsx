@@ -41,7 +41,7 @@ const MOBILE_TOPICS = GUIDE_SECTIONS.map((s) => {
   if (s.id === 'start') {
     return {
       ...s,
-      summary: 'Everything needed to browse and stream comes bundled inside CloudStream.',
+      summary: 'Everything needed to browse and stream comes bundled inside OpenStream.',
       items: s.items.map((item) =>
         item.label === 'Home & recommendations'
           ? {

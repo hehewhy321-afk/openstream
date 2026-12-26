@@ -304,7 +304,7 @@ export function MobileSettingsPage() {
       </div>
 
       <p className="mt-auto pt-8 text-center text-[11px] font-medium text-[var(--text-muted)]">
-        {appVersion || '0.2.10'} • CloudStream Android
+        {appVersion || '1.0.0'} • OpenStream Android
       </p>
     </div>
   );

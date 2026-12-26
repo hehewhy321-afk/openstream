@@ -62,7 +62,7 @@ const ERROR_PATTERNS: Array<{ pattern: RegExp; message: string }> = [
   {
     pattern:
       /tauri runtime unavailable in browser preview/i,
-    message: 'This action is only available in the CloudStream Desktop app.',
+    message: 'This action is only available in the OpenStream app.',
   },
   {
     pattern:

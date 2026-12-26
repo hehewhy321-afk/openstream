@@ -7,7 +7,7 @@ use tauri::{AppHandle, Emitter};
 use tokio::io::AsyncWriteExt;
 
 const GITHUB_LATEST_RELEASE_URL: &str =
-    "https://api.github.com/repos/hehewhy321-afk/cloudstream-mobile/releases/latest";
+    "https://api.github.com/repos/hehewhy321-afk/openstream/releases/latest";
 const MIN_INSTALLER_BYTES: u64 = 1024 * 1024; // 1 MiB
 const PROGRESS_EMIT_INTERVAL: Duration = Duration::from_millis(120);
 const PROGRESS_EMIT_MIN_BYTES: u64 = 128 * 1024;
@@ -310,7 +310,7 @@ async fn download_and_install_inner(
     }
 
     let safe_name = sanitize_asset_name(asset_name)?;
-    let updates_dir = std::env::temp_dir().join("CloudStreamDesktop-Updates");
+    let updates_dir = std::env::temp_dir().join("OpenStream-Updates");
     tokio::fs::create_dir_all(&updates_dir)
         .await
         .map_err(|e| format!("Failed to create updates directory: {e}"))?;
@@ -479,22 +479,22 @@ mod tests {
     fn test_select_best_asset_android_apk_priority() {
         let assets = vec![
             GitHubAsset {
-                name: "CloudStreamMobile-0.2.10-universal.apk".into(),
+                name: "OpenStream-1.0.0-universal.apk".into(),
                 browser_download_url: "https://example.com/universal.apk".into(),
                 size: 100,
             },
             GitHubAsset {
-                name: "CloudStreamMobile-0.2.10-arm64-v8a.apk".into(),
+                name: "OpenStream-1.0.0-arm64-v8a.apk".into(),
                 browser_download_url: "https://example.com/arm64.apk".into(),
                 size: 200,
             },
         ];
 
         let arm64 = select_best_asset_for_os(&assets, "android").unwrap();
-        assert_eq!(arm64.name, "CloudStreamMobile-0.2.10-arm64-v8a.apk");
+        assert_eq!(arm64.name, "OpenStream-1.0.0-arm64-v8a.apk");
 
         let fallback = select_best_asset_for_os(&assets[0..1], "android").unwrap();
-        assert_eq!(fallback.name, "CloudStreamMobile-0.2.10-universal.apk");
+        assert_eq!(fallback.name, "OpenStream-1.0.0-universal.apk");
     }
 
     #[test]
@@ -525,7 +525,7 @@ mod tests {
             latest_version: "0.2.5".into(),
             release_name: "v0.2.5".into(),
             release_notes: "Bug fixes".into(),
-            release_url: "https://github.com/hehewhy321-afk/cloudstream-desktop/releases/tag/v0.2.5"
+            release_url: "https://github.com/hehewhy321-afk/openstream/releases/tag/v1.0.0"
                 .into(),
             published_at: Some("2026-12-18T00:00:00Z".into()),
             download_url: Some("https://example.com/setup.exe".into()),

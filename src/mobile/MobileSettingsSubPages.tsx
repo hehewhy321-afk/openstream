@@ -557,15 +557,15 @@ export function MobileGeneralSettings() {
         />
         <ActionRow
           title="GitHub Repository"
-          subtitle="hehewhy321-afk / cloudstream-mobile"
+          subtitle="hehewhy321-afk / openstream"
           icon={ExternalLink}
-          onClick={() => window.open('https://github.com/recloudstream/cloudstream', '_blank', 'noopener,noreferrer')}
+          onClick={() => window.open('https://github.com/hehewhy321-afk/openstream', '_blank', 'noopener,noreferrer')}
         />
         <ActionRow
-          title="CloudStream Wiki"
-          subtitle="Official docs & repository guides"
+          title="OpenStream Wiki"
+          subtitle="Setup guides, ISP bypass & repositories"
           icon={BookOpen}
-          onClick={() => window.open('https://recloudstream.github.io/csdocs/', '_blank', 'noopener,noreferrer')}
+          onClick={() => window.open('https://github.com/hehewhy321-afk/openstream/wiki', '_blank', 'noopener,noreferrer')}
         />
       </SectionCard>
 
@@ -580,7 +580,7 @@ export function MobileGeneralSettings() {
           >
             <h3 className="mb-2 text-base font-bold">Legal Disclaimer</h3>
             <p className="text-xs leading-relaxed text-[var(--text-secondary)]">
-              CloudStream Mobile does not host, store, or distribute any media content. It is a client player that loads third-party user-added extensions. Users are responsible for complying with local laws and verifying the sources they install.
+              OpenStream does not host, store, or distribute any media content. It is a client player that loads third-party user-added extensions. Users are responsible for complying with local laws and verifying the sources they install.
             </p>
             <button
               type="button"
@@ -1255,7 +1255,7 @@ export function MobileUpdatesBackupSettings() {
     setBusyKey('export');
     try {
       const path = await save({
-        defaultPath: 'cloudstream-backup.json',
+        defaultPath: 'openstream-backup.json',
         filters: [{ name: 'JSON Backup', extensions: ['json'] }],
       });
       if (!path) return;
@@ -1330,7 +1330,7 @@ export function MobileUpdatesBackupSettings() {
         />
         <ActionRow
           title="Import Backup"
-          subtitle="Restore from a CloudStream backup file"
+          subtitle="Restore from an OpenStream backup file"
           icon={Upload}
           busy={busyKey === 'import'}
           onClick={() => void handleImportBackup()}
@@ -1465,7 +1465,7 @@ export function MobileAccountsSettings() {
     try {
       const auth = await api.authenticateBiometric(
         'Enable Biometric Lock',
-        'Verify your identity to lock CloudStream',
+        'Verify your identity to lock OpenStream',
       );
       if (auth.authenticated) {
         patch({ biometricLockEnabled: true });

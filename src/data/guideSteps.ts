@@ -10,7 +10,7 @@ export const GUIDE_SECTIONS: GuideSection[] = [
     id: 'start',
     title: 'Getting Started',
     summary:
-      'Everything needed to browse and stream comes bundled inside CloudStream Desktop.',
+      'Everything needed to browse and stream comes bundled inside OpenStream.',
     items: [
       {
         label: 'No extra installs',
@@ -43,7 +43,7 @@ export const GUIDE_SECTIONS: GuideSection[] = [
       {
         label: 'Open cloudstreamrepo:// links',
         detail:
-          'Register link handling in Settings > System so browser repository links open straight inside CloudStream Desktop.',
+          'Register link handling in Settings > System so browser repository links open straight inside OpenStream.',
       },
       {
         label: 'Custom mirrors & settings',

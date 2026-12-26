@@ -1,12 +1,12 @@
 [package]
-name = "cloudstream-mobile"
+name = "openstream"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "Android client for CloudStream .cs3 extensions"
+description = "OpenStream — Android client for CloudStream .cs3 extensions"
 
 [lib]
-name = "cloudstream_mobile_lib"
+name = "openstream_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [features]

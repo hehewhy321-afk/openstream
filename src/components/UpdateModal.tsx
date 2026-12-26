@@ -270,7 +270,7 @@ export function UpdateModal() {
             <div>
               <h2 className="text-sm font-semibold text-white">Update Available</h2>
               <p className="text-[11px] text-[var(--text-secondary)]">
-                A new version of CloudStream Desktop is ready
+                A new version of OpenStream is ready
               </p>
             </div>
           </div>
@@ -313,7 +313,7 @@ export function UpdateModal() {
             <div className="flex items-baseline justify-between gap-2">
               <h3 className="text-sm font-medium text-white">
                 {updateInfo.releaseName ||
-                  `CloudStream Desktop ${formatVersionLabel(updateInfo.latestVersion)}`}
+                  `OpenStream ${formatVersionLabel(updateInfo.latestVersion)}`}
               </h3>
               {updateInfo.releaseUrl && (
                 <a

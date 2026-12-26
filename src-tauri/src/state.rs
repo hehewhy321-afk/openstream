@@ -21,7 +21,7 @@ use uuid::Uuid;
 use crate::metadata::MetadataCache;
 use crate::native_player::NativePlayerController;
 
-const DEFAULT_HTTP_USER_AGENT: &str = "CloudStreamMobile/0.2.10";
+const DEFAULT_HTTP_USER_AGENT: &str = "OpenStream/1.0.0";
 
 /// Startup progress state exposed to the frontend via `get_runtime_boot_state`
 /// and `"runtime-status"` events.

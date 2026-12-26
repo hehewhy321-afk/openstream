@@ -107,7 +107,7 @@ export function MobileAppShell({
       }
       setBioUnavailable(false);
       const res = await api.authenticateBiometric(
-        'Unlock CloudStream',
+        'Unlock OpenStream',
         'Verify your identity to access your library',
       );
       if (res.authenticated) {
@@ -483,7 +483,7 @@ export function MobileAppShell({
             <Lock className="h-8 w-8" />
           </div>
           <h1 className="mt-5 text-xl font-bold tracking-tight text-[var(--text-primary)]">
-            CloudStream is Locked
+            OpenStream is Locked
           </h1>
           <p className="mt-1.5 max-w-[280px] text-center text-xs text-[var(--text-secondary)]">
             {settings.appLockPin

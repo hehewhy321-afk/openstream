@@ -626,7 +626,7 @@ export function MobileHomePage({ isActive = true }: { isActive?: boolean }) {
         <div className="mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-[var(--accent-brand-soft)] text-[var(--accent-brand)]">
           <Puzzle className="h-7 w-7" />
         </div>
-        <h1 className="text-xl font-bold">Welcome to CloudStream</h1>
+        <h1 className="text-xl font-bold">Welcome to OpenStream</h1>
         <p className="mt-2 text-xs leading-relaxed text-[var(--text-secondary)]">
           Install an extension from the pre-loaded repository to start streaming movies and shows.
         </p>

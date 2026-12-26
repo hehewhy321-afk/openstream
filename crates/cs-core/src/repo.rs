@@ -28,7 +28,7 @@ pub fn normalize_repo_url(input: &str) -> String {
         return String::new();
     }
     let lower = trimmed.to_ascii_lowercase();
-    for prefix in ["cloudstreamrepo://", "cs3repo://"] {
+    for prefix in ["openstreamrepo://", "cloudstreamrepo://", "cs3repo://"] {
         if lower.starts_with(prefix) {
             let rest = trimmed[prefix.len()..].trim();
             let rest_lower = rest.to_ascii_lowercase();
