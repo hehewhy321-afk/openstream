@@ -107,7 +107,7 @@ export function MobileSettingsPage() {
   const { activeProfile, setProfileModalOpen } = useApp();
   const [query, setQuery] = useState('');
   const [subView, setSubView] = useState<SettingsSubView>(null);
-  const [appVersion, setAppVersion] = useState('0.2.10');
+  const [appVersion, setAppVersion] = useState('1.1.0');
   const [scrolled, setScrolled] = useState(false);
   const scrolledRef = useRef(false);
 
@@ -304,7 +304,7 @@ export function MobileSettingsPage() {
       </div>
 
       <p className="mt-auto pt-8 text-center text-[11px] font-medium text-[var(--text-muted)]">
-        {appVersion || '1.0.0'} • OpenStream Android
+        {appVersion || '1.1.0'} • OpenStream Android
       </p>
     </div>
   );

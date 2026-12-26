@@ -1,5 +1,27 @@
 # Changelog
 
+## 1.1.0 — Quick Setup Redesign, Butter-Smooth Navigation, Scrubber Fix & Full Layout Settings
+
+### Added
+- **High-Craft Quick Setup & Plugin Installer Redesign**:
+  - Full-bleed safe-area mobile layout with OpenStream emblem, animated 3-segment capsule progress bar, and crisp typography.
+  - **Step 1 (Appearance):** 5 visual theme preview cards (`OLED Black`, `Dark`, `Slate`, `System`, `Light`) + quick Accent Color swatches.
+  - **Step 2 (Network & Privacy):** Icon-badged DoH cards with `Recommended` Cloudflare 1.1.1.1 badge.
+  - **Step 3 (Add Extensions):** New **Recommended Starter Spotlight Card**, clean repo selector pills, integrated search bar + category chips, high-contrast plugin cards with colored initials fallback, and live installed badge.
+- **Expanded Accent Color Palette & Custom Color Picker**:
+  - Added 12 curated swatches including **Pure White**, **Slate Silver**, **Cool Grey**, **Gold**, **Apple Blue**, **Cyan**, **Mint**, **Emerald**, **Crimson**, **Rose**, **Violet**, and **Orange**.
+  - Added a **Custom Color Selector** with native color wheel picker (`<input type="color">`) and live `#HEX` input + **Apply**, backed by automatic WCAG foreground text contrast (`--accent-brand-fg`).
+- **Hero Auto-Rotate Control**: Added `Off / 4s / 8s / 15s` pills under **Settings → Layout & Look**.
+
+### Fixed
+- **Video Player Progress Bar Dragging**: Replaced the hidden range input with a direct touch/pointer scrubber (`touch-none`, enlarged thumb, live floating timestamp preview) and stopped touch event propagation on the bottom bar so swipe gestures never hijack timeline sliding.
+- **Duplicate Top-Right FX Button Removed**: Removed the redundant top-right Audio FX button in the mobile player header (kept the single bottom-bar `FX` button).
+- **Butter-Smooth 120fps Navigation Dock & Tab Transitions**: Replaced the remounting lava animation and whole-page scaling with a persistent GPU-composited sliding dock indicator, lighter glass blur (`16px`), CSS `contain: layout style paint`, and a featherweight opacity-only tab crossfade.
+- **All Layout & Look Settings Now Working Live**:
+  - Wired **Poster Size** (`Compact` / `Standard` / `Large`), **Show Ratings** (`★` badges + Details rating guard), **Show Release Year** (with fallback title year parsing), **Poster Title Below Card** (fixed missing `relative` positioning on Library cards), **Show Quality Badges** (including Collections), **Hero Auto-Rotate**, and upgraded live **Search Suggestions** (recent searches + watch history + library + cached home feed titles).
+- **Play Protect & Manifest Hardening (aligned with OpenChord)**:
+  - Removed high-risk `MANAGE_EXTERNAL_STORAGE` permission, capped `WRITE_EXTERNAL_STORAGE` at API 28, added `android:appCategory="video"` and `network_security_config.xml`, and switched quick download presets to zero-permission **App External Downloads** & **App External Movies** (plus CI Base64 + `keytool -list` signing verification).
+
 ## 1.0.0 — OpenStream Launch (Stretchy Lava Dock, Native Folder Picker & Full Rebrand)
 
 ### Added

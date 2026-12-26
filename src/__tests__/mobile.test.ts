@@ -1,7 +1,11 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
   applySourcePriority,
+  computeScrubTime,
   createLockPromptController,
+  extractItemYear,
+  getContrastTextColor,
+  getMobilePosterLayout,
   getTabDirection,
   isLocalMediaPath,
   LOCK_PROMPT_MS,
@@ -195,5 +199,45 @@ describe('getTabDirection', () => {
     expect(getTabDirection('downloads', 'home')).toBe(-1);
     expect(getTabDirection('library', 'library')).toBe(0);
     expect(getTabDirection('extensions', 'home')).toBe(1);
+  });
+});
+
+describe('computeScrubTime', () => {
+  it('maps pointer/touch X accurately and clamps to [0, duration]', () => {
+    expect(computeScrubTime(150, 100, 200, 120)).toBeCloseTo(30);
+    expect(computeScrubTime(50, 100, 200, 120)).toBe(0);
+    expect(computeScrubTime(500, 100, 200, 120)).toBe(120);
+    expect(computeScrubTime(150, 100, 0, 120)).toBe(0);
+    expect(computeScrubTime(150, 100, 200, 0)).toBe(0);
+  });
+});
+
+describe('getContrastTextColor', () => {
+  it('returns dark text for light accents and white text for dark accents', () => {
+    expect(getContrastTextColor('#FFFFFF')).toBe('#111827');
+    expect(getContrastTextColor('#F5B82E')).toBe('#111827');
+    expect(getContrastTextColor('#CBD5E1')).toBe('#111827');
+    expect(getContrastTextColor('#0A84FF')).toBe('#FFFFFF');
+    expect(getContrastTextColor('#FF375F')).toBe('#FFFFFF');
+    expect(getContrastTextColor('#181C22')).toBe('#FFFFFF');
+  });
+});
+
+describe('getMobilePosterLayout', () => {
+  it('maps compact, normal, and large poster sizes', () => {
+    expect(getMobilePosterLayout('compact').gridColsClass).toContain('grid-cols-4');
+    expect(getMobilePosterLayout('normal').gridColsClass).toContain('grid-cols-3');
+    expect(getMobilePosterLayout('large').gridColsClass).toContain('grid-cols-2');
+    expect(getMobilePosterLayout(undefined).gridColsClass).toContain('grid-cols-3');
+  });
+});
+
+describe('extractItemYear', () => {
+  it('uses explicit valid year or extracts year from title', () => {
+    expect(extractItemYear(2024, 'Dune')).toBe(2024);
+    expect(extractItemYear(null, 'Inception (2010) 4K')).toBe(2010);
+    expect(extractItemYear(undefined, 'Show [2025] S01')).toBe(2025);
+    expect(extractItemYear(null, 'No Year Here')).toBeNull();
+    expect(extractItemYear(1800, 'Invalid')).toBeNull();
   });
 });
