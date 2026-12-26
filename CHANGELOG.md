@@ -1,5 +1,42 @@
 # Changelog
 
+## 0.2.11 — Auto-PiP, Downloads Fix, Universal Cast, Official Parity & Apple Liquid Glass UI
+
+### Fixed
+- **Auto Picture-in-Picture (PiP) on Direct Minimize**: Automatically enters floating PiP when leaving the app during playback via Android 12+ `setAutoEnterEnabled(true)` and `onUserLeaveHint()` fallback for older Android versions, with clamped video aspect ratio and native `RemoteAction` controls (`Rewind 10s`, `Play/Pause`, `Forward 10s`).
+- **Downloads Flow & Offline Playback**:
+  - Fixed the Details **Download** button opening video playback instead of a download source picker (`mode: 'download'` with `Download Best Quality` quick button and explicit `Download` actions on every movie and episode row).
+  - Rebuilt the mobile Downloads screen with full Desktop parity+: `All / Active / Completed / Failed` filter pills, live progress bars, `Cancel`, `Retry`, `Delete`, `Clear Failed`, `Play Offline`, and `Cast` buttons directly in the main list.
+  - Updated `DownloadManager` to dynamically reuse updated DoH/proxy/SSL HTTP clients, fall back to HLS segment download when a server serves `mpegurl` content-type without `.m3u8`, and support retrying failed/cancelled downloads.
+  - Bypassed the loopback proxy for local file paths in `VideoPlayer` and enabled `DefaultDataSource` / `Uri.fromFile` playback in Media3 ExoPlayer.
+- **Player Lock 2-Second Auto-Hide**: The locked screen's **Unlock** button and lock hint now automatically hide after 2 seconds and cleanly toggle back into view on screen tap.
+- **Cast Proxy Routing**: Deduplicated the `/subtitle/{sub_id}` Axum route (stripping optional `.vtt` suffixes cleanly) and fixed `gestureRef.current?.mode` TypeScript check in `VideoPlayer`.
+- **Floating Glass Pills Layering**: Placed `.liquid-glass*` rules inside `@layer components` so Tailwind v4 `fixed` positioning utilities apply properly to floating FABs, Sort pills, and Bookmark pills.
+
+### Added
+- **Universal Cast Engine (`AndroidCastManager`, `CastOptionsProvider`, `CastSheetModal`)**:
+  - Native **Google Cast / Chromecast** discovery and playback via `play-services-cast-framework` + `MediaRouter` with LAN WebVTT subtitles.
+  - **DLNA / UPnP Smart TV** discovery via SSDP `M-SEARCH` and SOAP `AVTransport` playback/seek/pause/stop controls.
+  - **LAN Offline File Casting** (`/local/{file_id}/video` with HTTP `Range` / `206 Partial Content` and CORS) and **LAN Subtitle Casting** (`/subtitle/{sub_id}.vtt`).
+  - External cast app launcher (Web Video Caster, BubbleUPnP, LocalCast, VLC, System Chooser) plus one-tap **Copy LAN Stream URL** for Smart TV browsers.
+  - Wired Cast buttons into Details, Downloads (offline files), and the mobile VideoPlayer top bar.
+- **Official CloudStream Feature Parity & Advanced Upgrades**:
+  - **Player Gestures & Controls**: Hold-for-2x Speed (long-press), horizontal Swipe-to-Seek with live time preview, configurable Double-Tap Seek, Sleep Timer (`15m–60m`) with live countdown badge, Orientation toggle button, mobile Audio FX / 5-band EQ drawer access, Software Decoding toggle, and configurable ExoPlayer buffer length.
+  - **Details Page**: Watch Trailer button, episode search filter & sort order toggle (oldest/newest), per-episode watched progress bars, and `Add to Collection` directly from the Save sheet.
+  - **Library & Search**: Item count badges on Library status pills, interactive Custom Collection viewer (open, play, remove items), and `Clear All` recent search history button.
+  - **Home Carousel Accessibility**: Added Pause/Play toggle control alongside hero pagination dots.
+  - **Settings Expansion**: Added 12 backward-compatible settings (`autoPipOnMinimize`, `swipeBrightnessVolume`, `swipeToSeek`, `doubleTapToSeek`, `holdForSpeedup`, `softwareDecoding`, `extraBrightness`, `mobileDataQuality`, `videoBufferLengthSecs`, `showPlayerInfo`, `accentColor`, `glassStyle`), dynamic **Accent Color Picker** (Gold, Apple Blue, Crimson, Emerald, Violet, Orange), **Live Subtitle Preview**, **View Runtime Logs**, and **Redo Setup Guide**.
+- **Apple Liquid Glass UI Redesign**:
+  - Theme-aware frosted translucent Liquid Glass design system (`dark`, `amoled`, `slate`, `light`) with directional specular rim highlights, subtle inner glow, progressive `in oklab` gradients, spring easing (`linear(...)` with cubic-bezier fallback), and reduced-motion support.
+  - Detached floating capsule navigation dock (`MobileBottomNav`) with active glass highlight and icon + micro-label layout.
+  - Lightweight `.liquid-glass-card` (no heavy per-card blur) to maintain smooth 60–120fps scrolling on Android WebView, plus a `Classic Solid` toggle under **Settings → Layout & Look**.
+
+### Testing & CI/CD
+- Added **Vitest** unit test suite (`src/__tests__/mobile.test.ts`) covering local path detection, download vs play auto-play gating, 2-second lock prompt auto-hide timing, accent hex validation, and stream quality selection.
+- Extended **Rust tests** (`cs-core` & `cs-proxy`) covering new mobile settings backward compatibility, `DownloadManager::retry_download`, LAN local-file HTTP `206` Range casting, and LAN `.vtt` subtitle conversion.
+- Added **Android JUnit tests** (`MobileUnitTests.kt`) covering `PipRatioHelper.clamp` and `DlnaDiscoveryParser` XML/SSDP parsing & time formatting.
+- Updated `.github/workflows/build.yml` to run `npm test` and `./gradlew testDebugUnitTest` in CI.
+
 ## Unreleased (0.2.10) — Standalone CloudStream Mobile Split
 - Split Android app into standalone `cloudstream-mobile` repository (`dev.cloudstream.mobile`).
 - Removed all desktop-only UI pages/components (`src/pages/*`, `CommandPalette`, `Sidebar`, `TopBar`, `MediaCard`, `HoverPreviewPopover`, `PlayerXRayOverlay`, `SyncSettingsSection`), desktop Rust modules (`native_player.rs`, `player.rs`, `presence.rs`, `runtime_extract.rs`), desktop Tauri dependencies (`tauri-plugin-shell`, `tauri-plugin-single-instance`, `libloading`, `raw-window-handle`, `tray-icon`), desktop Gradle files, website, and desktop release workflows.
