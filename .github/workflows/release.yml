@@ -59,7 +59,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy
-          targets: aarch64-linux-android
+          targets: aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android
 
       - uses: Swatinem/rust-cache@v2
 
@@ -91,16 +91,17 @@ jobs:
             echo "No release keystore secrets found; falling back to debug signing config."
           fi
 
-      - name: Build arm64 release APK
+      - name: Build multi-ABI release APKs (arm64-v8a, armeabi-v7a, x86_64, universal)
         run: |
           chmod +x src-tauri/gen/android/gradlew
-          npx tauri android build --apk --target aarch64
+          npx tauri android build --apk --split-per-abi --target aarch64 armv7 x86_64
+          npx tauri android build --apk --target aarch64 armv7 x86_64
 
       - name: Run Android unit tests
         run: |
           cd src-tauri/gen/android && ./gradlew :app:testUniversalDebugUnitTest
 
-      - name: Prepare versioned APK, checksum & changelog notes
+      - name: Prepare versioned APKs, checksums & changelog notes
         id: meta
         env:
           INPUT_TAG: ${{ github.event.inputs.tag }}
@@ -116,10 +117,21 @@ jobs:
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
 
           mkdir -p dist-release
-          SRC_APK=$(ls src-tauri/gen/android/app/build/outputs/apk/universal/release/*.apk | head -n 1)
-          OUT_APK="dist-release/OpenStream-${TAG}-arm64.apk"
-          cp "$SRC_APK" "$OUT_APK"
-          (cd dist-release && sha256sum "OpenStream-${TAG}-arm64.apk" > "OpenStream-${TAG}-arm64.apk.sha256")
+          copy_apk() {
+            local dir="$1"
+            local out="$2"
+            local src
+            src=$(ls "src-tauri/gen/android/app/build/outputs/apk/${dir}/release/"*.apk | head -n 1)
+            cp "$src" "dist-release/${out}"
+          }
+
+          copy_apk "arm64" "OpenStream-${TAG}-arm64-v8a.apk"
+          copy_apk "arm" "OpenStream-${TAG}-armeabi-v7a.apk"
+          copy_apk "x86_64" "OpenStream-${TAG}-x86_64.apk"
+          copy_apk "universal" "OpenStream-${TAG}-universal.apk"
+
+          (cd dist-release && sha256sum "OpenStream-${TAG}-"*.apk > "OpenStream-${TAG}-SHA256SUMS.txt")
+          ls -lh dist-release
 
           awk -v ver="$VERSION" '
             $0 ~ "^## " ver "([[:space:]—-]|$)" { found=1; print; next }
@@ -141,4 +153,4 @@ jobs:
           generate_release_notes: true
           files: |
             dist-release/OpenStream-*.apk
-            dist-release/OpenStream-*.apk.sha256
+            dist-release/OpenStream-*-SHA256SUMS.txt

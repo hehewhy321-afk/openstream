@@ -95,8 +95,12 @@ If you already love the `.cs3` extension ecosystem, **OpenStream gives you every
 
 ## Quick Start & First-Time Setup
 
-1. **Download the latest APK** from [**OpenStream Releases**](https://github.com/hehewhy321-afk/openstream/releases/latest) (`OpenStream-v<version>-arm64.apk`).
-2. **Install on Android 8.0+ (API 26+, ARM64)** — Allow *Install unknown apps* if prompted. *(OpenStream uses `dev.openstream.mobile`, so it installs cleanly alongside other apps.)*
+1. **Download the right APK** from [**OpenStream Releases**](https://github.com/hehewhy321-afk/openstream/releases/latest):
+   - **`arm64-v8a`** *(Recommended)* — Modern Android phones & tablets
+   - **`armeabi-v7a`** — 32-bit Android TV boxes, Fire TV sticks & older/budget phones
+   - **`x86_64`** — Emulators & Chromebooks
+   - **`universal`** — All-in-one APK for any supported Android device
+2. **Install on Android 8.0+ (API 26+)** — Allow *Install unknown apps* if prompted. *(OpenStream uses `dev.openstream.mobile`, so it installs cleanly alongside other apps.)*
 3. **Complete the 3-step setup**:
    - Pick a theme (`OLED Black`, `Dark`, `Slate`, `System`, or `Light`).
    - Optionally enable **DNS-over-HTTPS** (`Cloudflare 1.1.1.1` / `AdGuard`) for ISP bypass.

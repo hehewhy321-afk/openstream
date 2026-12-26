@@ -169,19 +169,40 @@ fn normalize_version_tag(raw: &str) -> String {
     raw.trim().trim_start_matches(['v', 'V']).trim().to_string()
 }
 
+fn select_best_android_asset_for_arch<'a>(
+    assets: &'a [GitHubAsset],
+    arch: &str,
+) -> Option<&'a GitHubAsset> {
+    let arch_lower = arch.to_ascii_lowercase();
+    let matches_arch = |name: &str| match arch_lower.as_str() {
+        "aarch64" | "arm64" => name.contains("arm64") || name.contains("aarch64"),
+        "arm" | "armv7" => name.contains("armeabi-v7a") || name.contains("armv7"),
+        "x86_64" | "amd64" => name.contains("x86_64"),
+        _ => false,
+    };
+
+    assets
+        .iter()
+        .find(|a| {
+            let lower = a.name.to_ascii_lowercase();
+            lower.ends_with(".apk") && matches_arch(&lower)
+        })
+        .or_else(|| {
+            assets.iter().find(|a| {
+                let lower = a.name.to_ascii_lowercase();
+                lower.ends_with(".apk") && lower.contains("universal")
+            })
+        })
+        .or_else(|| {
+            assets
+                .iter()
+                .find(|a| a.name.to_ascii_lowercase().ends_with(".apk"))
+        })
+}
+
 fn select_best_asset_for_os<'a>(assets: &'a [GitHubAsset], os: &str) -> Option<&'a GitHubAsset> {
     if os.eq_ignore_ascii_case("android") {
-        assets
-            .iter()
-            .find(|a| {
-                let lower = a.name.to_ascii_lowercase();
-                lower.ends_with(".apk") && (lower.contains("arm64") || lower.contains("aarch64"))
-            })
-            .or_else(|| {
-                assets
-                    .iter()
-                    .find(|a| a.name.to_ascii_lowercase().ends_with(".apk"))
-            })
+        select_best_android_asset_for_arch(assets, std::env::consts::ARCH)
     } else {
         assets
             .iter()
@@ -477,24 +498,50 @@ mod tests {
 
     #[test]
     fn test_select_best_asset_android_apk_priority() {
+        let mk = |name: &str| GitHubAsset {
+            name: name.into(),
+            browser_download_url: format!("https://example.com/{name}"),
+            size: 100,
+        };
         let assets = vec![
-            GitHubAsset {
-                name: "OpenStream-1.0.0-universal.apk".into(),
-                browser_download_url: "https://example.com/universal.apk".into(),
-                size: 100,
-            },
-            GitHubAsset {
-                name: "OpenStream-1.0.0-arm64-v8a.apk".into(),
-                browser_download_url: "https://example.com/arm64.apk".into(),
-                size: 200,
-            },
+            mk("OpenStream-1.0.0-universal.apk"),
+            mk("OpenStream-1.0.0-x86_64.apk"),
+            mk("OpenStream-1.0.0-armeabi-v7a.apk"),
+            mk("OpenStream-1.0.0-arm64-v8a.apk"),
         ];
 
-        let arm64 = select_best_asset_for_os(&assets, "android").unwrap();
-        assert_eq!(arm64.name, "OpenStream-1.0.0-arm64-v8a.apk");
-
-        let fallback = select_best_asset_for_os(&assets[0..1], "android").unwrap();
-        assert_eq!(fallback.name, "OpenStream-1.0.0-universal.apk");
+        assert_eq!(
+            select_best_android_asset_for_arch(&assets, "aarch64")
+                .unwrap()
+                .name,
+            "OpenStream-1.0.0-arm64-v8a.apk"
+        );
+        assert_eq!(
+            select_best_android_asset_for_arch(&assets, "arm")
+                .unwrap()
+                .name,
+            "OpenStream-1.0.0-armeabi-v7a.apk"
+        );
+        assert_eq!(
+            select_best_android_asset_for_arch(&assets, "x86_64")
+                .unwrap()
+                .name,
+            "OpenStream-1.0.0-x86_64.apk"
+        );
+        // Falls back to universal when no ABI-specific APK exists
+        assert_eq!(
+            select_best_android_asset_for_arch(&assets[0..2], "arm")
+                .unwrap()
+                .name,
+            "OpenStream-1.0.0-universal.apk"
+        );
+        // Unknown arch falls back to universal
+        assert_eq!(
+            select_best_android_asset_for_arch(&assets, "riscv64")
+                .unwrap()
+                .name,
+            "OpenStream-1.0.0-universal.apk"
+        );
     }
 
     #[test]
