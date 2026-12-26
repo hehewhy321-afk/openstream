@@ -9,7 +9,8 @@ use cs_core::models::{
 };
 use cs_core::paths::{clear_dex_cache, compute_storage_stats, AppPaths};
 use cs_core::repo::{
-    normalize_repo_url, parse_suggested_repos_html, RepoManager, DEFAULT_RAGHAV_REPO_URL,
+    apply_github_proxy, normalize_repo_url, parse_suggested_repos_html, RepoManager,
+    DEFAULT_RAGHAV_REPO_URL,
 };
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
@@ -801,6 +802,41 @@ fn test_app_settings_backward_compatible_deserialization_and_new_models() {
     assert_eq!(parsed.accent_color, "#F5B82E");
     assert_eq!(parsed.glass_style, "liquid");
 
+    // Official CloudStream settings parity defaults
+    assert_eq!(parsed.app_locale, "system");
+    assert_eq!(parsed.download_concurrent_connections, 4);
+    assert!(!parsed.use_github_proxy);
+    assert!(parsed.update_watch_progress);
+    assert_eq!(parsed.player_title_max_chars, 0);
+    assert!(!parsed.hide_player_control_names);
+    assert!(parsed.ass_subtitles_rich_style);
+    assert_eq!(parsed.source_priority, "quality");
+    assert!(parsed.show_resize_button);
+    assert!(parsed.show_speed_button);
+    assert!(parsed.show_rotate_button);
+    assert!(!parsed.auto_rotate_video);
+    assert!(parsed.enable_skip_op);
+    assert!(!parsed.double_tap_to_pause);
+    assert_eq!(parsed.video_buffer_disk_mb, 0);
+    assert_eq!(parsed.video_buffer_ram_mb, 64);
+    assert!(parsed.poster_title_below);
+    assert!(!parsed.show_poster_year);
+    assert!(!parsed.advanced_search_grouped);
+    assert!(parsed.search_suggestions_enabled);
+    assert!(parsed.show_trailers);
+    assert!(parsed.show_cast_in_details);
+    assert!(!parsed.show_real_time_clock);
+    assert!(parsed.show_random_button);
+    assert!(parsed.hidden_search_qualities.is_empty());
+    assert!(!parsed.include_prerelease_updates);
+    assert_eq!(parsed.auto_backup_frequency, "off");
+    assert!(!parsed.auto_download_plugins);
+    assert!(!parsed.biometric_lock_enabled);
+    assert_eq!(parsed.app_lock_pin, None);
+    assert!(parsed.skip_startup_profile_select);
+    assert_eq!(parsed.opensubtitles_api_key, None);
+    assert_eq!(parsed.subdl_api_key, None);
+
     // Empty JSON also deserializes to AppSettings::default()
     let empty_parsed: AppSettings = serde_json::from_str("{}").unwrap();
     assert_eq!(empty_parsed, AppSettings::default());
@@ -1177,4 +1213,20 @@ async fn test_download_manager_retry_failed_download() {
     let done = completed.expect("Expected retried download to complete");
     assert_eq!(done.percent, 100.0);
     assert_eq!(std::fs::read(&done.output_path).unwrap(), *payload);
+}
+
+#[test]
+fn test_apply_github_proxy_rewrite() {
+    let raw = "https://raw.githubusercontent.com/KSHITIJ8473/raghav/builds/repo.json";
+    assert_eq!(apply_github_proxy(raw, false), raw);
+    assert_eq!(
+        apply_github_proxy(raw, true),
+        "https://cdn.jsdelivr.net/gh/KSHITIJ8473/raghav@builds/repo.json"
+    );
+
+    let other = "https://example.com/repo.json";
+    assert_eq!(apply_github_proxy(other, true), other);
+
+    let malformed = "https://raw.githubusercontent.com/only-owner/only-repo";
+    assert_eq!(apply_github_proxy(malformed, true), malformed);
 }

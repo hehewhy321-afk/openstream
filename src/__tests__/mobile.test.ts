@@ -1,10 +1,14 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
+  applySourcePriority,
   createLockPromptController,
+  getTabDirection,
   isLocalMediaPath,
   LOCK_PROMPT_MS,
   normalizeHexAccent,
   shouldAutoPlayStream,
+  shouldHideSearchItemByQuality,
+  truncateTitle,
 } from '../utils/streamHelpers';
 import { pickBestStreamIndexForSpeed } from '../utils/stream';
 import type { StreamLink } from '../types/cloudstream';
@@ -117,5 +121,79 @@ describe('pickBestStreamIndexForSpeed', () => {
     ];
     expect(pickBestStreamIndexForSpeed(links, 1080, 'auto')).toBe(1);
     expect(pickBestStreamIndexForSpeed(links, 720, 'saver')).toBe(2);
+  });
+
+  it('honors sourcePriority hls_first and mp4_first', () => {
+    const links: StreamLink[] = [
+      { ...mkLink(1080, 'Video'), url: 'https://cdn.test/1080.mp4' },
+      { ...mkLink(720, 'M3u8'), url: 'https://cdn.test/720.m3u8' },
+    ];
+    expect(pickBestStreamIndexForSpeed(links, 1080, 'auto', 'hls_first')).toBe(1);
+    expect(pickBestStreamIndexForSpeed(links, 1080, 'auto', 'mp4_first')).toBe(0);
+  });
+});
+
+describe('applySourcePriority', () => {
+  const sample = [
+    { quality: 1080, linkType: 'Video', url: 'https://cdn.test/movie.mp4' },
+    { quality: 720, linkType: 'M3u8', url: 'https://cdn.test/master.m3u8' },
+    { quality: 2160, linkType: 'Video', url: 'https://cdn.test/4k.mp4' },
+  ];
+
+  it('sorts by highest quality by default', () => {
+    expect(applySourcePriority(sample, 'quality').map((x) => x.quality)).toEqual([
+      2160, 1080, 720,
+    ]);
+  });
+
+  it('prioritizes HLS streams when hls_first is selected', () => {
+    expect(applySourcePriority(sample, 'hls_first')[0].linkType).toBe('M3u8');
+  });
+
+  it('prioritizes MP4 streams when mp4_first is selected', () => {
+    expect(applySourcePriority(sample, 'mp4_first').map((x) => x.quality)).toEqual([
+      2160, 1080, 720,
+    ]);
+  });
+
+  it('favors 1080p HLS in speed mode', () => {
+    const with1080Hls = [
+      { quality: 2160, linkType: 'Video', url: 'https://cdn.test/4k.mp4' },
+      { quality: 1080, linkType: 'M3u8', url: 'https://cdn.test/1080.m3u8' },
+      { quality: 720, linkType: 'Video', url: 'https://cdn.test/720.mp4' },
+    ];
+    expect(applySourcePriority(with1080Hls, 'speed')[0].quality).toBe(1080);
+  });
+});
+
+describe('truncateTitle', () => {
+  it('returns full title when limit is 0 or title fits', () => {
+    expect(truncateTitle('Interstellar', 0)).toBe('Interstellar');
+    expect(truncateTitle('Dune', 10)).toBe('Dune');
+  });
+
+  it('truncates long titles with ellipsis', () => {
+    expect(truncateTitle('The Fellowship of the Ring', 10)).toBe('The Fello…');
+  });
+});
+
+describe('shouldHideSearchItemByQuality', () => {
+  it('matches case-insensitively against hidden qualities', () => {
+    expect(shouldHideSearchItemByQuality('CAM', ['cam', 'ts'])).toBe(true);
+    expect(shouldHideSearchItemByQuality('HDTS Rip', ['ts'])).toBe(true);
+    expect(shouldHideSearchItemByQuality('1080p WEB-DL', ['cam', 'ts'])).toBe(false);
+    expect(shouldHideSearchItemByQuality('CAM', [])).toBe(false);
+    expect(shouldHideSearchItemByQuality(null, ['cam'])).toBe(false);
+  });
+});
+
+describe('getTabDirection', () => {
+  it('returns directional slide sign based on MOBILE_TAB_ORDER', () => {
+    expect(getTabDirection('home', 'search')).toBe(1);
+    expect(getTabDirection('home', 'settings')).toBe(1);
+    expect(getTabDirection('settings', 'library')).toBe(-1);
+    expect(getTabDirection('downloads', 'home')).toBe(-1);
+    expect(getTabDirection('library', 'library')).toBe(0);
+    expect(getTabDirection('extensions', 'home')).toBe(1);
   });
 });
