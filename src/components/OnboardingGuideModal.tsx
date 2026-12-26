@@ -5,10 +5,14 @@ import {
   ChevronLeft,
   ChevronRight,
   Download,
+  Globe,
   Loader2,
-  Puzzle,
+  Palette,
   RefreshCw,
   Search,
+  ShieldCheck,
+  Sparkles,
+  Wifi,
   X,
 } from 'lucide-react';
 import * as api from '../api/tauri';
@@ -22,23 +26,92 @@ const ONBOARDING_DONE_KEY = 'cs_onboarding_done';
 
 const TOTAL_STEPS = 3;
 
-const THEME_OPTIONS: Array<{ id: ThemeName; label: string }> = [
-  { id: 'system', label: 'System' },
-  { id: 'light', label: 'Light' },
-  { id: 'dark', label: 'Dark' },
+const THEME_OPTIONS: Array<{
+  id: ThemeName;
+  label: string;
+  desc: string;
+  bg: string;
+  card: string;
+  bar: string;
+}> = [
+  {
+    id: 'amoled',
+    label: 'OLED Black',
+    desc: 'Pure black battery saver',
+    bg: '#000000',
+    card: '#12141A',
+    bar: '#1F2430',
+  },
+  {
+    id: 'dark',
+    label: 'Dark',
+    desc: 'Rich cinema charcoal',
+    bg: '#181C22',
+    card: '#222730',
+    bar: '#2F3643',
+  },
+  {
+    id: 'slate',
+    label: 'Slate',
+    desc: 'Cool midnight blue',
+    bg: '#1D232F',
+    card: '#272F3E',
+    bar: '#384357',
+  },
+  {
+    id: 'system',
+    label: 'System',
+    desc: 'Matches phone mode',
+    bg: 'linear-gradient(135deg, #181C22 50%, #F1F5F9 50%)',
+    card: 'rgba(125,135,150,0.35)',
+    bar: 'rgba(125,135,150,0.55)',
+  },
+  {
+    id: 'light',
+    label: 'Light',
+    desc: 'Crisp bright frosted UI',
+    bg: '#F1F5F9',
+    card: '#FFFFFF',
+    bar: '#CBD5E1',
+  },
 ];
 
-const DNS_OPTIONS: Array<{ id: DnsProvider; label: string; hint: string }> = [
-  { id: 'system', label: 'System DNS', hint: 'Default OS network resolver' },
+const QUICK_ACCENTS: Array<[string, string]> = [
+  ['#0A84FF', 'Blue'],
+  ['#F5B82E', 'Gold'],
+  ['#FFFFFF', 'White'],
+  ['#9CA3AF', 'Grey'],
+  ['#FF375F', 'Crimson'],
+  ['#30D158', 'Emerald'],
+  ['#BF5AF2', 'Violet'],
+  ['#FF9F0A', 'Orange'],
+];
+
+const DNS_OPTIONS: Array<{
+  id: DnsProvider;
+  label: string;
+  hint: string;
+  badge?: string;
+  icon: typeof Globe;
+}> = [
   {
     id: 'cloudflare',
     label: 'Cloudflare 1.1.1.1',
-    hint: 'Encrypted DoH — helps bypass ISP domain blocks',
+    hint: 'Fast encrypted DoH — bypasses most ISP domain blocks',
+    badge: 'Recommended',
+    icon: ShieldCheck,
   },
   {
     id: 'adguard',
     label: 'AdGuard DNS',
-    hint: 'Encrypted DoH with ad and tracker filtering',
+    hint: 'Encrypted DoH with built-in ad & tracker blocking',
+    icon: Sparkles,
+  },
+  {
+    id: 'system',
+    label: 'System Default DNS',
+    hint: 'Use your Wi-Fi or mobile carrier resolver',
+    icon: Wifi,
   },
 ];
 
@@ -79,8 +152,27 @@ const CATEGORY_DEFS: Array<{ id: PluginCategoryId; label: string }> = [
   { id: 'anime', label: 'Anime' },
   { id: 'asian_drama', label: 'Asian Drama' },
   { id: 'cartoons', label: 'Cartoons' },
-  { id: 'live_others', label: 'Live / Others' },
+  { id: 'live_others', label: 'Live' },
 ];
+
+const INITIALS_PALETTE = [
+  '#0A84FF',
+  '#30D158',
+  '#BF5AF2',
+  '#FF9F0A',
+  '#FF375F',
+  '#00C7BE',
+  '#5E5CE6',
+  '#64D2FF',
+];
+
+function avatarColorFor(name: string): string {
+  let hash = 0;
+  for (let i = 0; i < name.length; i += 1) {
+    hash = (hash * 31 + name.charCodeAt(i)) | 0;
+  }
+  return INITIALS_PALETTE[Math.abs(hash) % INITIALS_PALETTE.length];
+}
 
 function classifyPluginCategories(plugin: SitePlugin): Set<PluginCategoryId> {
   const cats = new Set<PluginCategoryId>();
@@ -124,14 +216,34 @@ function classifyPluginCategories(plugin: SitePlugin): Set<PluginCategoryId> {
       cats.add('live_others');
     }
   }
-  if (cats.size === 0) {
-    cats.add('live_others');
-  }
+  if (cats.size === 0) cats.add('live_others');
   return cats;
 }
 
 function normalizedUrlKey(raw: string): string {
   return api.normalizeRepoUrl(raw).trim().toLowerCase();
+}
+
+function PluginAvatar({ plugin, size = 'md' }: { plugin: SitePlugin; size?: 'md' | 'lg' }) {
+  const dims = size === 'lg' ? 'h-12 w-12 rounded-2xl text-base' : 'h-11 w-11 rounded-xl text-sm';
+  const initials = (plugin.name || 'P').trim().slice(0, 2).toUpperCase();
+  const bg = avatarColorFor(plugin.name || plugin.internalName);
+
+  return (
+    <ProxiedImage
+      src={plugin.iconUrl}
+      alt={plugin.name}
+      className={`${dims} shrink-0 object-cover ring-1 ring-white/10`}
+      fallback={
+        <div
+          style={{ backgroundColor: bg }}
+          className={`${dims} flex shrink-0 items-center justify-center font-bold text-white shadow-inner`}
+        >
+          {initials}
+        </div>
+      }
+    />
+  );
 }
 
 export function OnboardingGuideModal() {
@@ -234,7 +346,7 @@ export function OnboardingGuideModal() {
     };
   }, [settingsLoaded, settings, updateSettings]);
 
-  // Manual replay via Guide & Help -> "Run Setup"
+  // Manual replay via Settings -> Updates & Backup -> "Redo Setup Guide"
   useEffect(() => {
     const onReplay = () => {
       setIsReplay(true);
@@ -267,7 +379,6 @@ export function OnboardingGuideModal() {
       try {
         const raw = await api.fetchRepoPlugins(normalized);
         if (loadSeqRef.current !== seq) return;
-        // Hide explicitly disabled/broken (status === 0) plugins and prioritize working (status === 1)
         const visible = raw
           .filter((p) => p.status !== 0)
           .sort((a, b) => {
@@ -291,7 +402,7 @@ export function OnboardingGuideModal() {
     [],
   );
 
-  // Pre-fetch configured repos, installed plugins, and initial repo plugins as soon as modal opens
+  // Pre-fetch configured repos, installed plugins, and initial repo plugins on open
   useEffect(() => {
     if (!open) return;
     let cancelled = false;
@@ -387,7 +498,7 @@ export function OnboardingGuideModal() {
             ),
           );
         } catch {
-          // Non-fatal: still proceed to install the plugin directly
+          // Non-fatal
         }
       }
 
@@ -427,7 +538,6 @@ export function OnboardingGuideModal() {
     [settings, updateSettings, refreshRuntimeAndProviders, setActiveTab],
   );
 
-  // Block Escape bypass while first-run requires at least 1 installed plugin (unless offline error fallback)
   const canDismissWithoutInstall = !requiresInstall || Boolean(repoError);
 
   useEffect(() => {
@@ -461,6 +571,19 @@ export function OnboardingGuideModal() {
     return counts;
   }, [plugins]);
 
+  const featuredPlugin = useMemo(() => {
+    if (plugins.length === 0) return null;
+    return (
+      plugins.find((p) => p.name.toLowerCase().includes('hdhub')) ??
+      plugins.find((p) => {
+        const cats = classifyPluginCategories(p);
+        return cats.has('movies') && cats.has('tv') && p.status === 1;
+      }) ??
+      plugins.find((p) => p.status === 1) ??
+      plugins[0]
+    );
+  }, [plugins]);
+
   const filteredPlugins = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return plugins.filter((p) => {
@@ -489,7 +612,7 @@ export function OnboardingGuideModal() {
     setBusyDns(true);
     try {
       await updateSettings({ ...settings, dnsProvider: dns });
-      notify('DNS setting updated', 'success');
+      notify('DNS updated', 'success');
     } catch (err) {
       notify(extractErrorMessage(err), 'error');
     } finally {
@@ -497,59 +620,99 @@ export function OnboardingGuideModal() {
     }
   };
 
+  const stepMeta = [
+    { title: 'Make it Yours', subtitle: 'Pick a theme and accent color' },
+    { title: 'Network & Privacy', subtitle: 'Optional encrypted DNS to bypass ISP blocks' },
+    { title: 'Add Extensions', subtitle: 'Install at least one plugin to start streaming' },
+  ][step];
+
   return (
     <div
       role="dialog"
       aria-modal="true"
-      aria-label="Quick setup"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-4 backdrop-blur-[2px]"
+      aria-label="OpenStream Setup"
+      className="fixed inset-0 z-50 flex flex-col bg-[var(--bg-stage)] text-[var(--text-primary)] sm:items-center sm:justify-center sm:bg-black/75 sm:p-5 sm:backdrop-blur-md"
     >
       <div
-        className={`flex max-h-[85vh] w-full flex-col rounded-2xl border border-white/10 bg-[var(--bg-sidebar)] shadow-2xl transition-[max-width] duration-200 ${
-          step === 2 ? 'max-w-2xl' : 'max-w-md'
-        }`}
+        style={{
+          paddingTop: 'calc(var(--cs-inset-top, 38px) + 10px)',
+        }}
+        className="flex h-full w-full flex-col sm:h-auto sm:max-h-[88vh] sm:max-w-lg sm:overflow-hidden sm:rounded-3xl sm:border sm:border-[var(--glass-border)] sm:bg-[var(--bg-stage)] sm:pt-5 sm:shadow-2xl"
       >
-        {/* Header */}
-        <div className="flex shrink-0 items-center justify-between border-b border-white/[0.06] px-5 py-3.5">
-          <div className="flex items-baseline gap-2.5">
-            <h2 className="text-sm font-semibold text-white">Quick Setup</h2>
-            <span className="text-xs text-[var(--text-muted)]">
-              {step + 1} / {TOTAL_STEPS}
-            </span>
-            {step === 2 && installedCount > 0 && (
-              <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[11px] font-medium text-emerald-400">
-                <Check className="h-3 w-3" />
-                {installedCount} installed
-              </span>
-            )}
-          </div>
-          {canDismissWithoutInstall && (
-            <button
-              type="button"
-              onClick={() => void finishSetup(false)}
-              aria-label="Close setup"
-              className="rounded-lg p-1 text-[var(--text-secondary)] hover:bg-white/[0.06] hover:text-white"
-            >
-              <X className="h-4 w-4" />
-            </button>
-          )}
-        </div>
-
-        {/* Body */}
-        <div
-          className={`min-h-0 flex-1 px-5 py-4 ${
-            step === 2 ? 'flex flex-col gap-3 overflow-hidden' : 'space-y-4 overflow-y-auto'
-          }`}
-        >
-          {step === 0 && (
-            <>
+        {/* Top Brand + 3-Segment Progress Header */}
+        <header className="shrink-0 px-5 pb-3">
+          <div className="flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5">
+              <img
+                src="/favicon.png"
+                alt="OpenStream"
+                className="h-8 w-8 rounded-xl shadow-md ring-1 ring-white/10"
+              />
               <div>
-                <h3 className="text-sm font-medium text-white">Choose appearance</h3>
-                <p className="mt-1 text-xs text-[var(--text-secondary)]">
-                  System follows your OS theme automatically. You can change this anytime.
+                <p className="text-[13px] font-bold leading-tight tracking-tight text-[var(--text-primary)]">
+                  OpenStream Setup
+                </p>
+                <p className="text-[10.5px] font-medium text-[var(--text-muted)]">
+                  Step {step + 1} of {TOTAL_STEPS}
                 </p>
               </div>
-              <div className="grid grid-cols-3 gap-2 rounded-xl border border-white/[0.06] bg-[var(--bg-stage)] p-1">
+            </div>
+            <div className="flex items-center gap-2">
+              {step === 2 && installedCount > 0 && (
+                <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2.5 py-1 text-[11px] font-bold text-emerald-400">
+                  <Check className="h-3 w-3" />
+                  {installedCount} ready
+                </span>
+              )}
+              {canDismissWithoutInstall && (
+                <button
+                  type="button"
+                  onClick={() => void finishSetup(false)}
+                  aria-label="Close setup"
+                  className="flex h-8 w-8 items-center justify-center rounded-full bg-[var(--bg-control)] text-[var(--text-secondary)] active:scale-90"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              )}
+            </div>
+          </div>
+
+          {/* 3-Segment Capsule Progress Bar */}
+          <div className="mt-3.5 grid grid-cols-3 gap-1.5">
+            {[0, 1, 2].map((i) => (
+              <div
+                key={i}
+                className="h-1 overflow-hidden rounded-full bg-[var(--bg-control)]"
+              >
+                <div
+                  className={`h-full rounded-full transition-all duration-300 ${
+                    i <= step ? 'w-full bg-[var(--accent-brand)]' : 'w-0'
+                  }`}
+                />
+              </div>
+            ))}
+          </div>
+
+          <div className="mt-4">
+            <h1 className="text-2xl font-extrabold tracking-tight text-[var(--text-primary)]">
+              {stepMeta.title}
+            </h1>
+            <p className="mt-0.5 text-[13px] text-[var(--text-secondary)]">
+              {stepMeta.subtitle}
+            </p>
+          </div>
+        </header>
+
+        {/* Scrollable Content */}
+        <div
+          className={`min-h-0 flex-1 px-5 pb-4 ${
+            step === 2 ? 'flex flex-col gap-3 overflow-hidden' : 'space-y-5 overflow-y-auto'
+          }`}
+        >
+          {/* STEP 1 — Theme & Accent */}
+          {step === 0 && (
+            <>
+              <div className="grid grid-cols-2 gap-2.5 pt-1">
                 {THEME_OPTIONS.map((opt) => {
                   const active = settings.theme === opt.id;
                   return (
@@ -557,78 +720,159 @@ export function OnboardingGuideModal() {
                       key={opt.id}
                       type="button"
                       onClick={() => setThemeMode(opt.id)}
-                      className={`rounded-lg py-2 text-xs font-medium transition-colors ${
+                      className={`group flex flex-col overflow-hidden rounded-2xl border p-2.5 text-left transition-all active:scale-[0.97] ${
                         active
-                          ? 'bg-[var(--pill-active-bg)] text-[var(--pill-active-text)]'
-                          : 'text-[var(--text-secondary)] hover:text-white'
+                          ? 'border-[var(--accent-brand)] bg-[var(--accent-brand-soft)] ring-1 ring-[var(--accent-brand)]/40'
+                          : 'border-[var(--border-hairline)] bg-[var(--bg-card)]'
                       }`}
                     >
-                      {opt.label}
-                    </button>
-                  );
-                })}
-              </div>
-            </>
-          )}
-
-          {step === 1 && (
-            <>
-              <div>
-                <h3 className="text-sm font-medium text-white">ISP bypass &amp; DNS</h3>
-                <p className="mt-1 text-xs text-[var(--text-secondary)]">
-                  If streaming sites are blocked by your ISP, choose encrypted DNS over HTTPS.
-                </p>
-              </div>
-              <div className="divide-y divide-white/[0.06] overflow-hidden rounded-xl border border-white/[0.06] bg-[var(--bg-stage)]">
-                {DNS_OPTIONS.map((opt) => {
-                  const active = settings.dnsProvider === opt.id;
-                  return (
-                    <button
-                      key={opt.id}
-                      type="button"
-                      disabled={busyDns}
-                      onClick={() => handleSelectDns(opt.id)}
-                      className="flex w-full items-center justify-between gap-3 px-3.5 py-2.5 text-left transition-colors hover:bg-white/[0.03] disabled:opacity-60"
-                    >
-                      <div className="min-w-0">
-                        <p className="text-xs font-medium text-white">{opt.label}</p>
-                        <p className="text-[11px] text-[var(--text-secondary)]">{opt.hint}</p>
+                      {/* Mini Theme Preview Thumbnail */}
+                      <div
+                        style={{ background: opt.bg }}
+                        className="relative mb-2.5 flex h-16 w-full flex-col justify-between overflow-hidden rounded-xl border border-black/15 p-2"
+                      >
+                        <div className="flex items-center justify-between">
+                          <span
+                            style={{ backgroundColor: opt.bar }}
+                            className="h-1.5 w-10 rounded-full"
+                          />
+                          {active && (
+                            <span className="flex h-4 w-4 items-center justify-center rounded-full bg-[var(--accent-brand)] text-[var(--accent-brand-fg,#14171C)]">
+                              <Check className="h-2.5 w-2.5" strokeWidth={3} />
+                            </span>
+                          )}
+                        </div>
+                        <div className="grid grid-cols-3 gap-1">
+                          {[0, 1, 2].map((n) => (
+                            <span
+                              key={n}
+                              style={{ backgroundColor: opt.card }}
+                              className="h-6 rounded-md border border-white/10"
+                            />
+                          ))}
+                        </div>
                       </div>
-                      {active && (
-                        <Check className="h-4 w-4 shrink-0 text-[var(--text-primary)]" />
-                      )}
+                      <p className="text-[13px] font-bold text-[var(--text-primary)]">
+                        {opt.label}
+                      </p>
+                      <p className="text-[10.5px] text-[var(--text-secondary)]">
+                        {opt.desc}
+                      </p>
                     </button>
                   );
                 })}
               </div>
+
+              <div className="liquid-glass-card rounded-2xl p-4">
+                <div className="mb-3 flex items-center gap-2">
+                  <Palette className="h-4 w-4 text-[var(--accent-brand)]" />
+                  <span className="text-[13px] font-bold">Accent Color</span>
+                </div>
+                <div className="flex flex-wrap gap-2.5">
+                  {QUICK_ACCENTS.map(([hex, label]) => {
+                    const selected =
+                      (settings.accentColor || '#F5B82E').toLowerCase() ===
+                      hex.toLowerCase();
+                    return (
+                      <button
+                        key={hex}
+                        type="button"
+                        aria-label={label}
+                        onClick={() =>
+                          void updateSettings({ ...settings, accentColor: hex })
+                        }
+                        style={{ backgroundColor: hex }}
+                        className={`h-8 w-8 rounded-full ring-1 ring-black/25 transition-transform active:scale-90 ${
+                          selected
+                            ? 'scale-110 ring-2 ring-[var(--text-primary)] ring-offset-2 ring-offset-[var(--bg-card)]'
+                            : ''
+                        }`}
+                      />
+                    );
+                  })}
+                </div>
+              </div>
             </>
           )}
 
+          {/* STEP 2 — DNS / ISP Bypass */}
+          {step === 1 && (
+            <div className="space-y-3 pt-1">
+              {DNS_OPTIONS.map((opt) => {
+                const Icon = opt.icon;
+                const active = settings.dnsProvider === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    disabled={busyDns}
+                    onClick={() => void handleSelectDns(opt.id)}
+                    className={`flex w-full items-center gap-3.5 rounded-2xl border p-4 text-left transition-all active:scale-[0.98] disabled:opacity-60 ${
+                      active
+                        ? 'border-[var(--accent-brand)] bg-[var(--accent-brand-soft)] ring-1 ring-[var(--accent-brand)]/35'
+                        : 'border-[var(--border-hairline)] bg-[var(--bg-card)]'
+                    }`}
+                  >
+                    <div
+                      className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl ${
+                        active
+                          ? 'bg-[var(--accent-brand)] text-[var(--accent-brand-fg,#14171C)]'
+                          : 'bg-[var(--bg-control)] text-[var(--text-secondary)]'
+                      }`}
+                    >
+                      <Icon className="h-5 w-5" />
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <p className="text-[14px] font-bold text-[var(--text-primary)]">
+                          {opt.label}
+                        </p>
+                        {opt.badge && (
+                          <span className="rounded-full bg-[var(--accent-brand)]/20 px-2 py-0.5 text-[9.5px] font-bold text-[var(--accent-brand)]">
+                            {opt.badge}
+                          </span>
+                        )}
+                      </div>
+                      <p className="mt-0.5 text-[11.5px] leading-snug text-[var(--text-secondary)]">
+                        {opt.hint}
+                      </p>
+                    </div>
+                    <div
+                      className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full border ${
+                        active
+                          ? 'border-[var(--accent-brand)] bg-[var(--accent-brand)] text-[var(--accent-brand-fg,#14171C)]'
+                          : 'border-[var(--border-hairline)]'
+                      }`}
+                    >
+                      {active && <Check className="h-3.5 w-3.5" strokeWidth={3} />}
+                    </div>
+                  </button>
+                );
+              })}
+              <p className="px-1 pt-1 text-[11px] leading-relaxed text-[var(--text-muted)]">
+                Tip: If a repository fails to load on the next step, switching to Cloudflare 1.1.1.1 or enabling GitHub Proxy (jsDelivr) in Settings usually fixes it immediately.
+              </p>
+            </div>
+          )}
+
+          {/* STEP 3 — Install Your First Plugin (Hero Redesign) */}
           {step === 2 && (
             <>
-              <div className="shrink-0">
-                <h3 className="text-sm font-medium text-white">
-                  Install your first plugin
-                </h3>
-                <p className="mt-0.5 text-xs text-[var(--text-secondary)]">
-                  Pick a repository and category below, then install at least one plugin to start streaming right away.
-                </p>
-              </div>
-
-              {/* Repository Selector Strip */}
-              <div className="flex shrink-0 items-center gap-1.5 overflow-x-auto pb-0.5">
+              {/* Repository Selector Pills */}
+              <div className="no-scrollbar flex shrink-0 items-center gap-2 overflow-x-auto pb-0.5">
                 {repoChoices.map((repo) => {
                   const active =
-                    normalizedUrlKey(repo.url) === normalizedUrlKey(selectedRepoUrl);
+                    normalizedUrlKey(repo.url) ===
+                    normalizedUrlKey(selectedRepoUrl);
                   return (
                     <button
                       key={repo.url}
                       type="button"
                       onClick={() => handleSelectRepo(repo.url)}
-                      className={`shrink-0 rounded-full border px-3 py-1 text-xs font-medium transition-colors ${
+                      className={`shrink-0 rounded-full px-3.5 py-1.5 text-xs font-bold transition-colors active:scale-95 ${
                         active
-                          ? 'border-[var(--accent-brand)] bg-[var(--accent-brand-soft)] text-[var(--accent-brand)]'
-                          : 'border-white/10 bg-[var(--bg-stage)] text-[var(--text-secondary)] hover:border-white/20 hover:text-white'
+                          ? 'bg-[var(--accent-brand)] text-[var(--accent-brand-fg,#14171C)] shadow-sm'
+                          : 'border border-[var(--border-hairline)] bg-[var(--bg-card)] text-[var(--text-secondary)]'
                       }`}
                     >
                       {repo.name}
@@ -639,8 +883,8 @@ export function OnboardingGuideModal() {
                   type="button"
                   onClick={() => void fetchPluginsForRepo(selectedRepoUrl, true)}
                   disabled={loadingPlugins}
-                  title="Refresh plugin list"
-                  className="ml-auto inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-white/10 bg-[var(--bg-stage)] text-[var(--text-secondary)] transition-colors hover:text-white disabled:opacity-50"
+                  aria-label="Refresh plugin list"
+                  className="ml-auto flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-[var(--border-hairline)] bg-[var(--bg-card)] text-[var(--text-secondary)] active:scale-90 disabled:opacity-50"
                 >
                   <RefreshCw
                     className={`h-3.5 w-3.5 ${loadingPlugins ? 'animate-spin' : ''}`}
@@ -648,20 +892,30 @@ export function OnboardingGuideModal() {
                 </button>
               </div>
 
-              {/* Search + Category Pills */}
+              {/* Search Input + Category Filter Chips */}
               <div className="shrink-0 space-y-2">
                 <div className="relative">
-                  <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[var(--text-muted)]" />
+                  <Search className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-[var(--text-muted)]" />
                   <input
                     type="text"
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
-                    placeholder="Search plugins by name, language, or category..."
-                    className="w-full rounded-lg border border-white/10 bg-[var(--bg-stage)] py-1.5 pl-8 pr-3 text-xs text-white placeholder:text-[var(--text-muted)] focus:border-[var(--accent-brand)] focus:outline-none"
+                    placeholder="Search plugins, languages..."
+                    className="h-10 w-full rounded-full border border-[var(--border-hairline)] bg-[var(--bg-card)] pr-9 pl-10 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent-brand)] focus:outline-none"
                   />
+                  {searchQuery && (
+                    <button
+                      type="button"
+                      onClick={() => setSearchQuery('')}
+                      aria-label="Clear search"
+                      className="absolute top-1/2 right-2.5 -translate-y-1/2 rounded-full p-1 text-[var(--text-muted)]"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  )}
                 </div>
 
-                <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+                <div className="no-scrollbar flex items-center gap-1.5 overflow-x-auto">
                   {CATEGORY_DEFS.filter(
                     (c) => c.id === 'all' || categoryCounts[c.id] > 0,
                   ).map((cat) => {
@@ -671,14 +925,14 @@ export function OnboardingGuideModal() {
                         key={cat.id}
                         type="button"
                         onClick={() => setSelectedCategory(cat.id)}
-                        className={`shrink-0 rounded-full px-2.5 py-1 text-[11px] font-medium transition-colors ${
+                        className={`shrink-0 rounded-full px-3 py-1 text-[11px] font-semibold transition-colors ${
                           active
                             ? 'bg-[var(--pill-active-bg)] text-[var(--pill-active-text)]'
-                            : 'bg-[var(--bg-control)] text-[var(--text-secondary)] hover:bg-[var(--bg-control-hover)] hover:text-white'
+                            : 'bg-[var(--bg-control)] text-[var(--text-secondary)]'
                         }`}
                       >
                         {cat.label}
-                        <span className="ml-1 opacity-70">
+                        <span className="ml-1 opacity-65">
                           {categoryCounts[cat.id]}
                         </span>
                       </button>
@@ -687,42 +941,42 @@ export function OnboardingGuideModal() {
                 </div>
               </div>
 
-              {/* Scrollable Plugin List */}
-              <div className="min-h-[220px] flex-1 overflow-y-auto rounded-xl border border-white/[0.06] bg-[var(--bg-stage)] p-2">
+              {/* Scrollable Plugin Browser */}
+              <div className="min-h-0 flex-1 space-y-2.5 overflow-y-auto pb-2 pr-0.5">
                 {loadingPlugins ? (
-                  <div className="space-y-2 p-1">
+                  <div className="space-y-2.5 pt-1">
                     {Array.from({ length: 5 }).map((_, i) => (
                       <div
                         key={`sk-${i}`}
-                        className="flex items-center justify-between gap-3 rounded-lg border border-white/[0.05] bg-[var(--bg-sidebar)] p-2.5"
+                        className="flex items-center gap-3 rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-card)] p-3"
                       >
-                        <div className="flex min-w-0 flex-1 items-center gap-3">
-                          <div className="skeleton-shimmer h-9 w-9 shrink-0 rounded-lg" />
-                          <div className="flex-1 space-y-1.5">
-                            <div className="skeleton-shimmer h-3.5 w-1/3 rounded" />
-                            <div className="skeleton-shimmer h-2.5 w-2/3 rounded" />
-                          </div>
+                        <div className="skeleton-shimmer h-11 w-11 shrink-0 rounded-xl" />
+                        <div className="flex-1 space-y-2">
+                          <div className="skeleton-shimmer h-3.5 w-1/3 rounded" />
+                          <div className="skeleton-shimmer h-2.5 w-2/3 rounded" />
                         </div>
-                        <div className="skeleton-shimmer h-7 w-16 shrink-0 rounded-lg" />
+                        <div className="skeleton-shimmer h-8 w-20 shrink-0 rounded-full" />
                       </div>
                     ))}
                   </div>
                 ) : repoError ? (
-                  <div className="flex h-full flex-col items-center justify-center gap-3 p-6 text-center">
-                    <AlertCircle className="h-7 w-7 text-amber-400" />
+                  <div className="liquid-glass-card flex flex-col items-center justify-center gap-3 rounded-3xl p-6 text-center">
+                    <div className="flex h-12 w-12 items-center justify-center rounded-full bg-amber-500/15 text-amber-400">
+                      <AlertCircle className="h-6 w-6" />
+                    </div>
                     <div>
-                      <p className="text-xs font-medium text-white">
-                        Could not load plugins from this repository
+                      <p className="text-sm font-bold text-[var(--text-primary)]">
+                        Could not load repository
                       </p>
-                      <p className="mt-1 max-w-sm text-[11px] text-[var(--text-secondary)]">
+                      <p className="mt-1 text-xs leading-relaxed text-[var(--text-secondary)]">
                         {repoError}
                       </p>
                     </div>
-                    <div className="flex flex-wrap items-center justify-center gap-2">
+                    <div className="flex flex-wrap justify-center gap-2">
                       <button
                         type="button"
                         onClick={() => void fetchPluginsForRepo(selectedRepoUrl, true)}
-                        className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--pill-active-bg)] px-3 py-1.5 text-xs font-semibold text-[var(--pill-active-text)]"
+                        className="inline-flex items-center gap-1.5 rounded-full bg-[var(--accent-brand)] px-4 py-2 text-xs font-bold text-[var(--accent-brand-fg,#14171C)]"
                       >
                         <RefreshCw className="h-3.5 w-3.5" />
                         Retry
@@ -731,155 +985,186 @@ export function OnboardingGuideModal() {
                         <button
                           type="button"
                           onClick={() => void finishSetup(true)}
-                          className="rounded-lg border border-white/15 px-3 py-1.5 text-xs font-medium text-[var(--text-secondary)] hover:text-white"
+                          className="rounded-full bg-[var(--bg-control)] px-4 py-2 text-xs font-semibold text-[var(--text-secondary)]"
                         >
                           Continue Offline
                         </button>
                       )}
                     </div>
                   </div>
-                ) : filteredPlugins.length === 0 ? (
-                  <div className="flex h-full items-center justify-center p-6 text-center text-xs text-[var(--text-secondary)]">
-                    No plugins match your current filter. Try another category or repository.
-                  </div>
                 ) : (
-                  <div className="space-y-1.5">
-                    {filteredPlugins.map((plugin) => {
-                      const pKey = plugin.internalName.toLowerCase();
-                      const isInstalled = installedNames.has(pKey);
-                      const isInstalling = installingKey === pKey;
-                      const badges = (plugin.tvTypes ?? []).slice(0, 2);
-                      return (
-                        <div
-                          key={`${plugin.repoUrl}-${plugin.internalName}`}
-                          className="flex items-center justify-between gap-3 rounded-lg border border-white/[0.05] bg-[var(--bg-sidebar)] px-3 py-2 transition-colors hover:border-white/15"
-                        >
-                          <div className="flex min-w-0 flex-1 items-center gap-3">
-                            <ProxiedImage
-                              src={plugin.iconUrl}
-                              alt={plugin.name}
-                              className="h-9 w-9 shrink-0 rounded-lg object-cover"
-                              fallback={<Puzzle className="h-4 w-4 opacity-60" />}
-                            />
-                            <div className="min-w-0 flex-1">
-                              <div className="flex flex-wrap items-center gap-1.5">
-                                <p className="truncate text-xs font-semibold text-white">
-                                  {plugin.name}
+                  <>
+                    {/* Featured Starter Spotlight Card */}
+                    {featuredPlugin &&
+                      selectedCategory === 'all' &&
+                      !searchQuery.trim() && (() => {
+                        const fKey = featuredPlugin.internalName.toLowerCase();
+                        const fInstalled = installedNames.has(fKey);
+                        const fInstalling = installingKey === fKey;
+                        return (
+                          <div className="relative overflow-hidden rounded-3xl border border-[var(--accent-brand)]/35 bg-[var(--accent-brand-soft)] p-3.5">
+                            <div className="mb-2 flex items-center gap-1.5 text-[10px] font-extrabold uppercase tracking-wider text-[var(--accent-brand)]">
+                              <Sparkles className="h-3 w-3" />
+                              Recommended Starter
+                            </div>
+                            <div className="flex items-center gap-3">
+                              <PluginAvatar plugin={featuredPlugin} size="lg" />
+                              <div className="min-w-0 flex-1">
+                                <p className="truncate text-[15px] font-extrabold text-[var(--text-primary)]">
+                                  {featuredPlugin.name}
                                 </p>
-                                {plugin.language && (
-                                  <span className="rounded bg-white/[0.08] px-1.5 py-0.5 text-[10px] font-medium uppercase text-[var(--text-secondary)]">
-                                    {plugin.language}
-                                  </span>
-                                )}
-                                {badges.map((t) => (
-                                  <span
-                                    key={t}
-                                    className="rounded bg-[var(--accent-brand-soft)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--accent-brand)]"
-                                  >
-                                    {t}
-                                  </span>
-                                ))}
+                                <p className="mt-0.5 line-clamp-1 text-[11px] text-[var(--text-secondary)]">
+                                  {featuredPlugin.description ||
+                                    'Fast starter plugin for movies & series'}
+                                </p>
                               </div>
-                              {plugin.description && (
-                                <p className="mt-0.5 truncate text-[11px] text-[var(--text-secondary)]">
-                                  {plugin.description}
-                                </p>
+                              {fInstalled ? (
+                                <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-emerald-500/20 px-3 py-1.5 text-[11.5px] font-bold text-emerald-400">
+                                  <Check className="h-3.5 w-3.5" />
+                                  Added
+                                </span>
+                              ) : (
+                                <button
+                                  type="button"
+                                  disabled={Boolean(installingKey)}
+                                  onClick={() =>
+                                    void handleInstallPlugin(featuredPlugin)
+                                  }
+                                  className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-[var(--accent-brand)] px-4 py-2 text-xs font-extrabold text-[var(--accent-brand-fg,#14171C)] shadow-md active:scale-95 disabled:opacity-60"
+                                >
+                                  {fInstalling ? (
+                                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                  ) : (
+                                    <Download className="h-3.5 w-3.5" />
+                                  )}
+                                  {fInstalling ? 'Adding' : 'Install'}
+                                </button>
                               )}
                             </div>
                           </div>
+                        );
+                      })()}
 
-                          {isInstalled ? (
-                            <span className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-emerald-500/15 px-2.5 py-1.5 text-[11px] font-semibold text-emerald-400">
-                              <Check className="h-3.5 w-3.5" />
-                              Installed
-                            </span>
-                          ) : (
-                            <button
-                              type="button"
-                              disabled={Boolean(installingKey)}
-                              onClick={() => void handleInstallPlugin(plugin)}
-                              className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-[var(--accent-brand)] px-2.5 py-1.5 text-[11px] font-semibold text-[#14171C] transition-colors hover:bg-[var(--accent-brand-hover)] disabled:opacity-50"
+                    {filteredPlugins.length === 0 ? (
+                      <div className="py-12 text-center text-xs text-[var(--text-muted)]">
+                        No plugins match your filter. Try another category or repository.
+                      </div>
+                    ) : (
+                      <div className="space-y-2">
+                        {filteredPlugins.map((plugin) => {
+                          const pKey = plugin.internalName.toLowerCase();
+                          const isInstalled = installedNames.has(pKey);
+                          const isInstalling = installingKey === pKey;
+                          const primaryType = (plugin.tvTypes ?? [])[0];
+                          return (
+                            <div
+                              key={`${plugin.repoUrl}-${plugin.internalName}`}
+                              className="liquid-glass-card flex items-center gap-3 rounded-2xl p-3"
                             >
-                              {isInstalling ? (
-                                <>
-                                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                                  Installing...
-                                </>
+                              <PluginAvatar plugin={plugin} />
+                              <div className="min-w-0 flex-1">
+                                <div className="flex items-center gap-1.5">
+                                  <p className="truncate text-[13.5px] font-bold text-[var(--text-primary)]">
+                                    {plugin.name}
+                                  </p>
+                                  {plugin.language && (
+                                    <span className="shrink-0 rounded-md bg-[var(--bg-control)] px-1.5 py-0.5 text-[9.5px] font-bold uppercase text-[var(--text-secondary)]">
+                                      {plugin.language}
+                                    </span>
+                                  )}
+                                </div>
+                                <div className="mt-0.5 flex items-center gap-1.5">
+                                  {primaryType && (
+                                    <span className="shrink-0 text-[10px] font-semibold text-[var(--accent-brand)]">
+                                      {primaryType}
+                                    </span>
+                                  )}
+                                  {plugin.description && (
+                                    <p className="truncate text-[11px] text-[var(--text-secondary)]">
+                                      {primaryType ? '• ' : ''}
+                                      {plugin.description}
+                                    </p>
+                                  )}
+                                </div>
+                              </div>
+
+                              {isInstalled ? (
+                                <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-emerald-500/15 px-3 py-1.5 text-[11px] font-bold text-emerald-400">
+                                  <Check className="h-3.5 w-3.5" />
+                                  Added
+                                </span>
                               ) : (
-                                <>
-                                  <Download className="h-3.5 w-3.5" />
-                                  Install
-                                </>
+                                <button
+                                  type="button"
+                                  disabled={Boolean(installingKey)}
+                                  onClick={() => void handleInstallPlugin(plugin)}
+                                  className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[var(--bg-control-hover)] px-3.5 py-1.5 text-[11.5px] font-bold text-[var(--text-primary)] transition-transform active:scale-95 disabled:opacity-50"
+                                >
+                                  {isInstalling ? (
+                                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                  ) : (
+                                    <Download className="h-3.5 w-3.5" />
+                                  )}
+                                  {isInstalling ? '...' : 'Get'}
+                                </button>
                               )}
-                            </button>
-                          )}
-                        </div>
-                      );
-                    })}
-                  </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </>
                 )}
               </div>
             </>
           )}
         </div>
 
-        {/* Footer */}
-        <div className="flex shrink-0 items-center justify-between gap-3 border-t border-white/[0.06] px-5 py-3.5">
-          <div className="min-w-0">
-            {step === 2 && requiresInstall ? (
-              <p className="text-[11px] font-medium text-amber-400">
-                Install at least 1 plugin to continue
-              </p>
-            ) : !requiresInstall ? (
-              <button
-                type="button"
-                onClick={() => void finishSetup(false)}
-                className="text-xs text-[var(--text-secondary)] hover:text-white"
-              >
-                Skip
-              </button>
-            ) : (
-              <span className="text-[11px] text-[var(--text-muted)]">
-                Step {step + 1} of {TOTAL_STEPS}
-              </span>
-            )}
-          </div>
+        {/* Sticky Bottom Action Bar */}
+        <footer
+          style={{
+            paddingBottom: 'calc(var(--cs-inset-bottom, 18px) + 12px)',
+          }}
+          className="flex shrink-0 items-center justify-between gap-3 border-t border-[var(--border-hairline)] bg-[var(--bg-sidebar)]/95 px-5 pt-3 sm:pb-4"
+        >
+          {step === 0 ? (
+            <div />
+          ) : (
+            <button
+              type="button"
+              onClick={() => setStep((s) => Math.max(0, s - 1))}
+              className="inline-flex items-center gap-1 rounded-full bg-[var(--bg-control)] px-4 py-2.5 text-xs font-bold text-[var(--text-primary)] active:scale-95"
+            >
+              <ChevronLeft className="h-4 w-4" />
+              Back
+            </button>
+          )}
 
-          <div className="flex items-center gap-2">
-            {step > 0 && (
-              <button
-                type="button"
-                onClick={() => setStep((s) => Math.max(0, s - 1))}
-                className="inline-flex items-center gap-1 rounded-lg bg-[var(--bg-control)] px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-[var(--bg-control-hover)]"
-              >
-                <ChevronLeft className="h-3.5 w-3.5" />
-                Back
-              </button>
-            )}
-
-            {step < TOTAL_STEPS - 1 ? (
-              <button
-                type="button"
-                onClick={() => setStep((s) => Math.min(TOTAL_STEPS - 1, s + 1))}
-                className="inline-flex items-center gap-1 rounded-lg bg-[var(--pill-active-bg)] px-3.5 py-1.5 text-xs font-semibold text-[var(--pill-active-text)] transition-opacity hover:opacity-90"
-              >
-                Next
-                <ChevronRight className="h-3.5 w-3.5" />
-              </button>
-            ) : (
-              <button
-                type="button"
-                disabled={requiresInstall}
-                onClick={() => void finishSetup(true)}
-                className="rounded-lg bg-[var(--pill-active-bg)] px-4 py-1.5 text-xs font-semibold text-[var(--pill-active-text)] transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
-              >
-                {installedCount > 0
-                  ? `Start Watching (${installedCount})`
-                  : 'Start Watching'}
-              </button>
-            )}
-          </div>
-        </div>
+          {step < TOTAL_STEPS - 1 ? (
+            <button
+              type="button"
+              onClick={() => setStep((s) => Math.min(TOTAL_STEPS - 1, s + 1))}
+              className="inline-flex items-center gap-1.5 rounded-full bg-[var(--accent-brand)] px-6 py-2.5 text-xs font-extrabold text-[var(--accent-brand-fg,#14171C)] shadow-md transition-transform active:scale-95"
+            >
+              Continue
+              <ChevronRight className="h-4 w-4" />
+            </button>
+          ) : (
+            <button
+              type="button"
+              disabled={requiresInstall && !repoError}
+              onClick={() => void finishSetup(true)}
+              className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-full bg-[var(--accent-brand)] px-5 py-2.5 text-xs font-extrabold text-[var(--accent-brand-fg,#14171C)] shadow-md transition-all active:scale-95 disabled:opacity-40"
+            >
+              {requiresInstall && !repoError
+                ? 'Install 1 plugin to continue'
+                : 'Start Watching'}
+              {!(requiresInstall && !repoError) && (
+                <ChevronRight className="h-4 w-4" />
+              )}
+            </button>
+          )}
+        </footer>
       </div>
     </div>
   );
