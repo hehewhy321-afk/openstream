@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.2.12 — Official CloudStream Settings Parity, App Lock & Apple Navigation Polish
+
+### Added
+- **Official CloudStream Settings Parity (30+ Backward-Compatible Settings)**:
+  - **General**: App language (`appLocale`), concurrent download connections (`downloadConcurrentConnections`), download path picker, **GitHub jsDelivr Proxy** toggle (`useGithubProxy`) rewriting `raw.githubusercontent.com` URLs for faster/unblocked repo & plugin downloads, and Android **Battery Optimization Exemption** status & one-tap request.
+  - **Player**: `updateWatchProgress`, **Source Priority** (`quality` / `speed` / `hls_first` / `mp4_first`) wired into `StreamExtractorModal` sorting and auto-selection, `playerTitleMaxChars`, `hidePlayerControlNames`, `assSubtitlesRichStyle`, individual HUD visibility toggles (`showResizeButton`, `showSpeedButton`, `showRotateButton`, `showRealTimeClock`), native **Auto-Rotate to Video Orientation** (`autoRotateVideo`), **Skip OP/Intro** guard (`enableSkipOp`), `doubleTapToPause`, and configurable RAM/disk video buffers (`videoBufferRamMb`, `videoBufferDiskMb`) plus one-tap **Clear Video & Image Cache**.
+  - **Layout & Look**: `posterTitleBelow`, `showPosterYear`, **Advanced Grouped Search** (`advancedSearchGrouped` horizontal provider rows), **Search Suggestions** (`searchSuggestionsEnabled` live history dropdown), `showTrailers`, `showCastInDetails`, `showRandomButton`, and **Hidden Search Quality** filter chips (`hiddenSearchQualities`).
+  - **Updates & Backup**: `includePrereleaseUpdates`, scheduled **Auto-Backup** (`autoBackupFrequency` via `maybe_run_auto_backup`), `autoDownloadPlugins`, and one-tap **Update All Plugins**.
+  - **Accounts & Security**: Native Android **`BiometricPrompt` App Lock** (`AndroidSecurityHelper.kt`, `biometricLockEnabled`), **4-digit PIN App Lock** overlay with numeric keypad (`appLockPin`), **Startup Profile Picker** (`Who's Watching?`, controlled by `skipStartupProfileSelect`), **OpenSubtitles** & **SubDL** API key fields, Legal Disclaimer modal, and GitHub/Wiki links.
+- **Apple Navigation & Scroll-State Polish**:
+  - GPU-composited sliding **Apple Liquid Glass lens** capsule (`.liquid-glass-lens`) behind the 5 bottom-nav tabs with spring easing (`--spring-glass`) and subtle active icon scale pop.
+  - Directional compositor-only **tab transitions** (`.cs-tab-enter-right` / `.cs-tab-enter-left`) and **page push-in transitions** (`.cs-page-push-in`) for Details and Settings sub-pages, respecting `prefers-reduced-motion`.
+  - Progressive scroll-aware **top status-bar blur** (`.home-status-blur`) using `backdrop-filter: blur(22px) saturate(185%)`, theme-matched `color-mix(in oklab, ...)` tint, and soft bottom mask fade on Home and Settings (with `Classic Solid` fallback).
+
+### Fixed
+- **Transition Stacking Context**: Changed tab/page transition animations to `animation-fill-mode: backwards` ending at `transform: none` so active tabs do not trap `z-50` modals/sheets behind the `z-40` bottom navigation dock.
+- **Settings Status-Bar Overlap**: Added the scroll-aware `.home-status-blur` overlay to `MobileSettingsPage` so scrolled rows fade cleanly beneath the phone status bar instead of colliding with system icons.
+
+### Testing
+- Expanded **Vitest** (`src/__tests__/mobile.test.ts`, 17/17 passing) to cover `applySourcePriority`, `truncateTitle`, `shouldHideSearchItemByQuality`, `getTabDirection`, and `sourcePriority` auto-selection.
+- Expanded **Rust tests** (`crates/cs-core/tests/core_tests.rs`, 45/45 passing across workspace) to assert defaults for all new official `AppSettings` fields and verify `apply_github_proxy` URL rewriting.
+
 ## 0.2.11 — Auto-PiP, Downloads Fix, Universal Cast, Official Parity & Apple Liquid Glass UI
 
 ### Fixed
