@@ -71,7 +71,7 @@ jobs:
         env:
           NDK_HOME: ${{ env.ANDROID_HOME }}/ndk/27.0.12077973
         run: |
-          cd src-tauri/gen/android && ./gradlew testDebugUnitTest
+          cd src-tauri/gen/android && ./gradlew :app:testUniversalDebugUnitTest
 
       - name: Build arm64 debug APK
         env:
