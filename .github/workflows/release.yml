@@ -30,7 +30,7 @@ jobs:
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: 17
+          java-version: 21
 
       - name: Install Linux Tauri build dependencies
         run: |
@@ -66,12 +66,6 @@ jobs:
           cargo clippy --workspace --all-targets -- -D warnings
           cargo test --workspace
 
-      - name: Run Android unit tests
-        env:
-          NDK_HOME: ${{ env.ANDROID_HOME }}/ndk/27.0.12077973
-        run: |
-          cd src-tauri/gen/android && ./gradlew :app:testUniversalDebugUnitTest
-
       - name: Configure optional release signing keystore
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
@@ -91,8 +85,18 @@ jobs:
 
       - name: Build arm64 release APK
         env:
+          ANDROID_SDK_ROOT: ${{ env.ANDROID_HOME }}
           NDK_HOME: ${{ env.ANDROID_HOME }}/ndk/27.0.12077973
-        run: npx tauri android build --apk --target aarch64
+        run: |
+          chmod +x src-tauri/gen/android/gradlew
+          npx tauri android build --apk --target aarch64
+
+      - name: Run Android unit tests
+        env:
+          ANDROID_SDK_ROOT: ${{ env.ANDROID_HOME }}
+          NDK_HOME: ${{ env.ANDROID_HOME }}/ndk/27.0.12077973
+        run: |
+          cd src-tauri/gen/android && ./gradlew :app:testUniversalDebugUnitTest
 
       - name: Prepare versioned APK, checksum & changelog notes
         id: meta

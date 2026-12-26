@@ -62,7 +62,7 @@ jobs:
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: 17
+          java-version: 21
 
       - name: Accept Android SDK licenses & install NDK r27
         run: |
@@ -78,16 +78,20 @@ jobs:
       - name: Install frontend dependencies
         run: npm ci
 
+      - name: Build arm64 debug APK
+        env:
+          ANDROID_SDK_ROOT: ${{ env.ANDROID_HOME }}
+          NDK_HOME: ${{ env.ANDROID_HOME }}/ndk/27.0.12077973
+        run: |
+          chmod +x src-tauri/gen/android/gradlew
+          npx tauri android build --apk --debug --target aarch64
+
       - name: Run Android unit tests
         env:
+          ANDROID_SDK_ROOT: ${{ env.ANDROID_HOME }}
           NDK_HOME: ${{ env.ANDROID_HOME }}/ndk/27.0.12077973
         run: |
           cd src-tauri/gen/android && ./gradlew :app:testUniversalDebugUnitTest
-
-      - name: Build arm64 debug APK
-        env:
-          NDK_HOME: ${{ env.ANDROID_HOME }}/ndk/27.0.12077973
-        run: npx tauri android build --apk --debug --target aarch64
 
       - uses: actions/upload-artifact@v4
         with:
