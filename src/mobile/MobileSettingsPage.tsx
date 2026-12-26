@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
   BookOpen,
@@ -108,6 +108,8 @@ export function MobileSettingsPage() {
   const [query, setQuery] = useState('');
   const [subView, setSubView] = useState<SettingsSubView>(null);
   const [appVersion, setAppVersion] = useState('0.2.10');
+  const [scrolled, setScrolled] = useState(false);
+  const scrolledRef = useRef(false);
 
   useEffect(() => {
     api
@@ -223,9 +225,23 @@ export function MobileSettingsPage() {
 
   return (
     <div
+      onScroll={(e) => {
+        const next = e.currentTarget.scrollTop > 12;
+        if (next !== scrolledRef.current) {
+          scrolledRef.current = next;
+          setScrolled(next);
+        }
+      }}
       style={{ paddingTop: 'calc(var(--cs-inset-top, 38px) + 12px)', paddingBottom: 'calc(var(--cs-inset-bottom, 18px) + 96px)' }}
       className="flex h-full flex-col overflow-y-auto bg-[var(--bg-stage)] px-4 text-[var(--text-primary)]"
     >
+      {/* Scroll-aware status-bar blur guarding phone safe area */}
+      <div
+        style={{ height: 'calc(var(--cs-inset-top, 38px) + 20px)' }}
+        className={`home-status-blur pointer-events-none fixed inset-x-0 top-0 z-30 transition-opacity duration-250 ${
+          scrolled ? 'opacity-100' : 'opacity-0'
+        }`}
+      />
       {/* Watching Profile Card at top of Settings */}
       <button
         type="button"
