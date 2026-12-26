@@ -452,7 +452,7 @@ export function MobileDownloadsPage() {
         <button
           type="button"
           onClick={() => setNetworkOpen(true)}
-          className="inline-flex items-center gap-2 rounded-full bg-[var(--bg-elevated)] px-4 py-3 text-xs font-semibold text-[var(--text-primary)] shadow-xl ring-1 ring-[var(--border-hairline)] active:scale-95"
+          className="liquid-glass-pill inline-flex items-center gap-2 rounded-full px-4 py-3 text-xs font-semibold text-[var(--text-primary)]"
         >
           <Link2 className="h-4 w-4 text-[var(--accent-brand)]" />
           Network stream
@@ -468,7 +468,7 @@ export function MobileDownloadsPage() {
           <form
             onSubmit={handlePlayNetwork}
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-sm rounded-3xl bg-[var(--bg-elevated)] p-5 text-[var(--text-primary)]"
+            className="liquid-glass-sheet w-full max-w-sm rounded-3xl p-5 text-[var(--text-primary)]"
           >
             <div className="mb-3 flex items-center justify-between">
               <h3 className="text-base font-bold">Play Network Stream</h3>

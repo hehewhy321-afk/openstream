@@ -523,7 +523,7 @@ export function StreamExtractorModal({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
-      <div className="flex max-h-[85vh] w-full max-w-2xl flex-col overflow-hidden rounded-3xl border border-white/10 bg-[var(--bg-sidebar)] shadow-2xl">
+      <div className="liquid-glass-sheet flex max-h-[85vh] w-full max-w-2xl flex-col overflow-hidden rounded-3xl">
         {/* Header */}
         <div className="flex items-center justify-between border-b border-white/[0.07] px-5 py-4">
           <div className="min-w-0">

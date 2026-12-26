@@ -9,16 +9,16 @@ function ToastOverlay() {
   if (toasts.length === 0) return null;
 
   return (
-    <div className="pointer-events-none fixed right-4 bottom-[calc(4.75rem+var(--cs-inset-bottom,18px))] z-50 flex max-w-sm flex-col gap-2">
+    <div className="pointer-events-none fixed right-4 left-4 bottom-[calc(5.8rem+var(--cs-inset-bottom,18px))] z-50 mx-auto flex max-w-sm flex-col gap-2">
       {toasts.map((t) => (
         <div
           key={t.id}
-          className={`pointer-events-auto flex items-center gap-2.5 rounded-2xl border px-4 py-2.5 text-xs font-medium shadow-2xl backdrop-blur-md ${
+          className={`liquid-glass-pill pointer-events-auto flex items-center gap-2.5 rounded-2xl px-4 py-2.5 text-xs font-medium shadow-2xl ${
             t.tone === 'error'
-              ? 'border-red-500/30 bg-[#1B1216]/95 text-red-200'
+              ? '!border-red-500/35 !bg-[#1B1216]/85 text-red-200'
               : t.tone === 'success'
-              ? 'border-emerald-500/30 bg-[#111A16]/95 text-emerald-200'
-              : 'border-[var(--border-hairline)] bg-[var(--bg-elevated)]/95 text-[var(--text-primary)]'
+              ? '!border-emerald-500/35 !bg-[#111A16]/85 text-emerald-200'
+              : 'text-[var(--text-primary)]'
           }`}
         >
           {t.tone === 'error' ? (

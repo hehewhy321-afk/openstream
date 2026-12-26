@@ -506,7 +506,7 @@ export function MobileExtensionsPage({ onBack }: MobileExtensionsPageProps) {
       )}
 
       {/* Main Content */}
-      <div className="flex-1 overflow-y-auto px-3.5 pb-8">
+      <div className="flex-1 overflow-y-auto px-3.5 pb-28">
         {loading ? (
           <div className="flex flex-col items-center justify-center py-20 text-[var(--text-secondary)]">
             <Loader2 className="mb-2 h-7 w-7 animate-spin text-[var(--accent-brand)]" />

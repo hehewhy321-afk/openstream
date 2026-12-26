@@ -630,7 +630,7 @@ export function MobileHomePage({ isActive = true }: { isActive?: boolean }) {
       onTouchMove={handlePullTouchMove}
       onTouchEnd={handlePullTouchEnd}
       onTouchCancel={handlePullTouchEnd}
-      className="relative h-full w-full overflow-y-auto bg-[var(--bg-stage)] pb-20 text-[var(--text-primary)]"
+      className="relative h-full w-full overflow-y-auto bg-[var(--bg-stage)] pb-28 text-[var(--text-primary)]"
     >
       {/* Subtle fixed status-bar scrim so scrolled titles never clash with clock/icons */}
       <div
@@ -908,7 +908,7 @@ export function MobileHomePage({ isActive = true }: { isActive?: boolean }) {
         type="button"
         aria-label="Switch provider or filter"
         onClick={() => setFabSheetOpen(true)}
-        className="fixed right-4 bottom-[calc(72px+var(--cs-inset-bottom,14px))] z-30 flex h-13 w-13 items-center justify-center rounded-2xl bg-[var(--bg-elevated)] text-[var(--text-primary)] shadow-[0_8px_28px_rgba(0,0,0,0.35)] ring-1 ring-[var(--border-hairline)] active:scale-95 transition-transform"
+        className="liquid-glass-pill fixed right-4 bottom-[calc(92px+var(--cs-inset-bottom,18px))] z-30 flex h-13 w-13 items-center justify-center rounded-full text-[var(--text-primary)]"
       >
         <ListFilter className="h-5 w-5" />
         {activeFilterCount > 0 && (
@@ -926,7 +926,7 @@ export function MobileHomePage({ isActive = true }: { isActive?: boolean }) {
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="max-h-[75vh] w-full overflow-y-auto rounded-t-3xl bg-[var(--bg-elevated)] px-4 pt-4 pb-8 text-[var(--text-primary)] shadow-2xl"
+            className="liquid-glass-sheet max-h-[75vh] w-full overflow-y-auto rounded-t-3xl px-4 pt-4 pb-8 text-[var(--text-primary)]"
           >
             <div className="mb-4 flex items-center justify-between">
               <h3 className="text-base font-bold">Source &amp; Discovery</h3>

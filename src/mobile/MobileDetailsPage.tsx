@@ -759,7 +759,7 @@ export function MobileDetailsPage({ apiName, url }: MobileDetailsPageProps) {
       <button
         type="button"
         onClick={() => setStatusSheetOpen(true)}
-        className="fixed right-4 bottom-5 z-30 inline-flex items-center gap-2 rounded-2xl bg-[var(--bg-elevated)] px-4 py-3 text-xs font-semibold text-[var(--text-primary)] shadow-2xl ring-1 ring-[var(--border-hairline)] active:scale-95"
+        className="liquid-glass-pill fixed right-4 bottom-5 z-30 inline-flex items-center gap-2 rounded-full px-4 py-3 text-xs font-semibold text-[var(--text-primary)]"
       >
         <Bookmark
           className={`h-4 w-4 ${savedEntry ? 'fill-[var(--accent-brand)] text-[var(--accent-brand)]' : ''}`}
@@ -777,7 +777,7 @@ export function MobileDetailsPage({ apiName, url }: MobileDetailsPageProps) {
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full rounded-t-3xl bg-[var(--bg-elevated)] px-4 pt-4 pb-8 text-[var(--text-primary)]"
+            className="liquid-glass-sheet w-full rounded-t-3xl px-4 pt-4 pb-8 text-[var(--text-primary)]"
           >
             <div className="mb-3 flex items-center justify-between">
               <h3 className="text-base font-bold">Watch Status</h3>

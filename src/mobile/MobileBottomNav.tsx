@@ -27,34 +27,45 @@ export function MobileBottomNav() {
     activeTab === 'guide';
 
   return (
-    <nav
-      aria-label="Mobile navigation"
+    <div
       style={{
-        paddingTop: '10px',
-        paddingBottom: 'calc(var(--cs-inset-bottom, 18px) + 8px)',
+        bottom: 'calc(var(--cs-inset-bottom, 18px) + 10px)',
       }}
-      className="flex min-h-[68px] shrink-0 items-center justify-around border-t border-[var(--border-hairline)] bg-[var(--bg-sidebar)] px-2"
+      className="pointer-events-none fixed inset-x-0 z-40 flex justify-center px-4"
     >
-      {TABS.map(({ id, icon: Icon, label }) => {
-        const active =
-          !selectedMedia &&
-          (id === 'settings' ? isSettingsSubTab : activeTab === id);
-        return (
-          <button
-            key={id}
-            type="button"
-            aria-label={label}
-            onClick={() => setActiveTab(id)}
-            className={`flex h-10 w-16 items-center justify-center rounded-full transition-colors ${
-              active
-                ? 'bg-[var(--accent-brand-soft)] text-[var(--accent-brand)]'
-                : 'text-[var(--text-secondary)] active:bg-[var(--bg-control)]'
-            }`}
-          >
-            <Icon className="h-[22px] w-[22px]" strokeWidth={active ? 2.3 : 1.8} />
-          </button>
-        );
-      })}
-    </nav>
+      <nav
+        aria-label="Mobile navigation"
+        className="liquid-glass-dock pointer-events-auto flex w-full max-w-[420px] items-center justify-between gap-1 rounded-full p-1.5"
+      >
+        {TABS.map(({ id, icon: Icon, label }) => {
+          const active =
+            !selectedMedia &&
+            (id === 'settings' ? isSettingsSubTab : activeTab === id);
+          return (
+            <button
+              key={id}
+              type="button"
+              aria-label={label}
+              aria-current={active ? 'page' : undefined}
+              onClick={() => setActiveTab(id)}
+              className={`relative flex flex-1 flex-col items-center justify-center gap-0.5 rounded-full py-2 transition-all duration-200 active:scale-90 ${
+                active
+                  ? 'bg-[var(--accent-brand-soft)] text-[var(--accent-brand)] shadow-[inset_0_1px_0_rgba(255,255,255,0.22)]'
+                  : 'text-[var(--text-secondary)]'
+              }`}
+            >
+              <Icon className="h-[20px] w-[20px]" strokeWidth={active ? 2.3 : 1.8} />
+              <span
+                className={`text-[9.5px] leading-none tracking-tight ${
+                  active ? 'font-bold' : 'font-medium opacity-80'
+                }`}
+              >
+                {label}
+              </span>
+            </button>
+          );
+        })}
+      </nav>
+    </div>
   );
 }

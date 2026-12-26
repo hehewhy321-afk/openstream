@@ -198,7 +198,7 @@ export function MobileSettingsPage() {
   const socialRows = filteredRows.filter((r) => r.group === 'social');
 
   const renderRowGroup = (list: SettingsRow[]) => (
-    <div className="divide-y divide-[var(--border-hairline)] overflow-hidden rounded-2xl bg-[var(--bg-card)] ring-1 ring-[var(--border-hairline)]">
+    <div className="liquid-glass-card divide-y divide-[var(--border-hairline)] overflow-hidden rounded-3xl">
       {list.map(({ id, title, subtitle, icon: Icon }) => (
         <button
           key={id}
@@ -223,8 +223,8 @@ export function MobileSettingsPage() {
 
   return (
     <div
-      style={{ paddingTop: 'calc(var(--cs-inset-top, 38px) + 12px)' }}
-      className="flex h-full flex-col overflow-y-auto bg-[var(--bg-stage)] px-4 pb-6 text-[var(--text-primary)]"
+      style={{ paddingTop: 'calc(var(--cs-inset-top, 38px) + 12px)', paddingBottom: 'calc(var(--cs-inset-bottom, 18px) + 96px)' }}
+      className="flex h-full flex-col overflow-y-auto bg-[var(--bg-stage)] px-4 text-[var(--text-primary)]"
     >
       {/* Watching Profile Card at top of Settings */}
       <button

@@ -284,3 +284,198 @@ html.cs-native-video-active #root > div {
 html.cs-native-video-active #root > div > :not(.cs-native-player-overlay) {
   visibility: hidden !important;
 }
+
+/* ============================================================================
+   Apple Liquid Glass Design System (smooth 60-120fps Android WebView)
+   ============================================================================ */
+:root {
+  --in-oklab: ;
+  --spring-glass: cubic-bezier(0.22, 1, 0.36, 1);
+  --glass-bg: rgba(28, 32, 42, 0.62);
+  --glass-bg-strong: rgba(22, 26, 34, 0.78);
+  --glass-bg-elevated: rgba(30, 35, 46, 0.84);
+  --glass-card-bg: rgba(255, 255, 255, 0.045);
+  --glass-border: rgba(255, 255, 255, 0.14);
+  --glass-specular-top: rgba(255, 255, 255, 0.34);
+  --glass-specular-soft: rgba(255, 255, 255, 0.09);
+  --glass-shadow: 0 14px 40px rgba(0, 0, 0, 0.42), 0 2px 10px rgba(0, 0, 0, 0.24);
+  --glass-dock-shadow: 0 18px 46px rgba(0, 0, 0, 0.55), 0 2px 12px rgba(0, 0, 0, 0.32);
+}
+
+@supports (background: linear-gradient(in oklab, white, black)) {
+  :root {
+    --in-oklab: in oklab;
+  }
+}
+
+@supports (transition-timing-function: linear(0, 1)) {
+  :root {
+    --spring-glass: linear(0, 0.42 16%, 1.06 38%, 0.98 60%, 1.01 80%, 1);
+  }
+}
+
+[data-theme="amoled"] {
+  --glass-bg: rgba(14, 15, 20, 0.68);
+  --glass-bg-strong: rgba(8, 9, 13, 0.84);
+  --glass-bg-elevated: rgba(18, 20, 27, 0.88);
+  --glass-card-bg: rgba(255, 255, 255, 0.04);
+  --glass-border: rgba(255, 255, 255, 0.12);
+  --glass-specular-top: rgba(255, 255, 255, 0.28);
+}
+
+[data-theme="slate"] {
+  --glass-bg: rgba(30, 38, 52, 0.64);
+  --glass-bg-strong: rgba(22, 28, 39, 0.80);
+  --glass-bg-elevated: rgba(33, 41, 56, 0.86);
+  --glass-card-bg: rgba(255, 255, 255, 0.055);
+  --glass-border: rgba(255, 255, 255, 0.16);
+  --glass-specular-top: rgba(255, 255, 255, 0.36);
+}
+
+[data-theme="light"] {
+  --glass-bg: rgba(255, 255, 255, 0.68);
+  --glass-bg-strong: rgba(248, 250, 252, 0.84);
+  --glass-bg-elevated: rgba(255, 255, 255, 0.90);
+  --glass-card-bg: rgba(255, 255, 255, 0.85);
+  --glass-border: rgba(15, 23, 42, 0.12);
+  --glass-specular-top: rgba(255, 255, 255, 0.92);
+  --glass-specular-soft: rgba(255, 255, 255, 0.45);
+  --glass-shadow: 0 12px 32px rgba(15, 23, 42, 0.12), 0 2px 8px rgba(15, 23, 42, 0.06);
+  --glass-dock-shadow: 0 16px 40px rgba(15, 23, 42, 0.16), 0 2px 10px rgba(15, 23, 42, 0.08);
+}
+
+/* Primary frosted glass surface (bars, docks, floating controls) */
+.liquid-glass,
+.liquid-glass-dock,
+.liquid-glass-pill,
+.liquid-glass-sheet {
+  position: relative;
+  border: 1px solid var(--glass-border);
+  box-shadow: var(--glass-shadow), inset 0 1px 0 var(--glass-specular-top);
+}
+
+.liquid-glass {
+  background: var(--glass-bg);
+  -webkit-backdrop-filter: blur(22px) saturate(185%);
+  backdrop-filter: blur(22px) saturate(185%);
+}
+
+.liquid-glass-dock {
+  background: linear-gradient(
+    180deg var(--in-oklab),
+    var(--glass-specular-soft) 0%,
+    var(--glass-bg-strong) 100%
+  );
+  -webkit-backdrop-filter: blur(28px) saturate(200%);
+  backdrop-filter: blur(28px) saturate(200%);
+  box-shadow:
+    var(--glass-dock-shadow),
+    inset 0 1px 0 var(--glass-specular-top),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.04);
+  transform: translateZ(0);
+}
+
+.liquid-glass-dock::before,
+.liquid-glass-sheet::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  padding: 1px;
+  background: linear-gradient(
+    135deg,
+    var(--glass-specular-top) 0%,
+    rgba(255, 255, 255, 0.08) 42%,
+    rgba(255, 255, 255, 0) 78%
+  );
+  -webkit-mask:
+    linear-gradient(#fff 0 0) content-box,
+    linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  pointer-events: none;
+}
+
+.liquid-glass-pill {
+  background: var(--glass-bg);
+  -webkit-backdrop-filter: blur(18px) saturate(180%);
+  backdrop-filter: blur(18px) saturate(180%);
+  transition: transform 220ms ease-out, background-color 180ms ease-out;
+  transition-timing-function: var(--spring-glass);
+}
+
+.liquid-glass-pill:active {
+  transform: scale(0.95);
+}
+
+.liquid-glass-sheet {
+  background: var(--glass-bg-elevated);
+  -webkit-backdrop-filter: blur(30px) saturate(195%);
+  backdrop-filter: blur(30px) saturate(195%);
+  border-bottom: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .liquid-glass-sheet {
+    animation: cs-glass-sheet-in 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+}
+
+@keyframes cs-glass-sheet-in {
+  from {
+    opacity: 0.6;
+    translate: 0 28px;
+  }
+  to {
+    opacity: 1;
+    translate: 0 0;
+  }
+}
+
+/* Lightweight specular card (no backdrop-filter so list/grid scroll stays 120fps) */
+.liquid-glass-card {
+  background: var(--glass-card-bg);
+  border: 1px solid var(--border-hairline);
+  box-shadow: inset 0 1px 0 var(--glass-specular-soft);
+}
+
+/* Graceful fallback for older WebViews without backdrop-filter */
+@supports not ((backdrop-filter: blur(4px)) or (-webkit-backdrop-filter: blur(4px))) {
+  .liquid-glass,
+  .liquid-glass-dock,
+  .liquid-glass-pill,
+  .liquid-glass-sheet {
+    background: var(--bg-elevated);
+  }
+}
+
+/* Classic solid mode toggle (Settings -> Layout & Look -> Interface Style) */
+html[data-glass="classic"] .liquid-glass,
+html[data-glass="classic"] .liquid-glass-dock,
+html[data-glass="classic"] .liquid-glass-pill,
+html[data-glass="classic"] .liquid-glass-sheet {
+  background: var(--bg-elevated);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  border-color: var(--border-hairline);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28);
+}
+html[data-glass="classic"] .liquid-glass-dock::before,
+html[data-glass="classic"] .liquid-glass-sheet::before {
+  display: none;
+}
+
+/* Accessible focus rings */
+:where(button, a, input, select, textarea):focus-visible {
+  outline: 2px solid var(--accent-brand);
+  outline-offset: 2px;
+}
+
+/* Subtle horizontal scroll snapping for smooth touch carousels */
+.snap-carousel {
+  scroll-snap-type: x proximity;
+  -webkit-overflow-scrolling: touch;
+}
+.snap-carousel > * {
+  scroll-snap-align: start;
+}

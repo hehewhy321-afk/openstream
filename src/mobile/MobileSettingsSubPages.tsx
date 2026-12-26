@@ -47,7 +47,7 @@ function SectionCard({
       <p className="px-1 text-[11px] font-bold uppercase tracking-wider text-[var(--accent-brand)]">
         {title}
       </p>
-      <div className="divide-y divide-[var(--border-hairline)] overflow-hidden rounded-2xl bg-[var(--bg-card)] ring-1 ring-[var(--border-hairline)]">
+      <div className="liquid-glass-card divide-y divide-[var(--border-hairline)] overflow-hidden rounded-3xl">
         {children}
       </div>
     </section>
@@ -254,7 +254,7 @@ export function MobileGeneralSettings() {
   }, [settings.httpProxyUrl, settings.customUserAgent]);
 
   return (
-    <div className="h-full space-y-5 overflow-y-auto bg-[var(--bg-stage)] px-4 py-4 pb-10 text-[var(--text-primary)]">
+    <div className="h-full space-y-5 overflow-y-auto bg-[var(--bg-stage)] px-4 py-4 pb-28 text-[var(--text-primary)]">
       <SectionCard title="Preferences">
         <ChoicePillsRow
           title="Preferred Language"
@@ -417,7 +417,7 @@ export function MobilePlayerSettings() {
   const { settings, patch } = usePatchSettings();
 
   return (
-    <div className="h-full space-y-5 overflow-y-auto bg-[var(--bg-stage)] px-4 py-4 pb-10 text-[var(--text-primary)]">
+    <div className="h-full space-y-5 overflow-y-auto bg-[var(--bg-stage)] px-4 py-4 pb-28 text-[var(--text-primary)]">
       <SectionCard title="Playback Engine">
         <ChoicePillsRow<PlayerMode>
           title="Default Player"
@@ -715,7 +715,7 @@ export function MobileLayoutSettings() {
   const { settings, patch } = usePatchSettings();
 
   return (
-    <div className="h-full space-y-5 overflow-y-auto bg-[var(--bg-stage)] px-4 py-4 pb-10 text-[var(--text-primary)]">
+    <div className="h-full space-y-5 overflow-y-auto bg-[var(--bg-stage)] px-4 py-4 pb-28 text-[var(--text-primary)]">
       <SectionCard title="Appearance">
         <ChoicePillsRow<ThemeName>
           title="Theme"
@@ -902,7 +902,7 @@ export function MobileUpdatesBackupSettings() {
   };
 
   return (
-    <div className="h-full space-y-5 overflow-y-auto bg-[var(--bg-stage)] px-4 py-4 pb-10 text-[var(--text-primary)]">
+    <div className="h-full space-y-5 overflow-y-auto bg-[var(--bg-stage)] px-4 py-4 pb-28 text-[var(--text-primary)]">
       <SectionCard title="Updates">
         <ActionRow
           title="Check for App Updates"
@@ -1029,7 +1029,7 @@ export function MobileAccountsSettings() {
   const { profiles, activeProfile, switchProfile, setProfileModalOpen } = useApp();
 
   return (
-    <div className="h-full space-y-5 overflow-y-auto bg-[var(--bg-stage)] px-4 py-4 pb-10 text-[var(--text-primary)]">
+    <div className="h-full space-y-5 overflow-y-auto bg-[var(--bg-stage)] px-4 py-4 pb-28 text-[var(--text-primary)]">
       <div className="flex items-center gap-4 rounded-2xl bg-[var(--bg-card)] p-4 ring-1 ring-[var(--border-hairline)]">
         <div
           style={{ backgroundColor: activeProfile?.avatarColor || '#F5B82E' }}

@@ -327,15 +327,18 @@ export function MobileLibraryPage() {
         <button
           type="button"
           onClick={() => setSortOpen(true)}
-          className="fixed right-4 bottom-[calc(126px+var(--cs-inset-bottom,18px))] z-20 inline-flex items-center gap-2 rounded-2xl bg-[var(--bg-elevated)] px-4 py-2.5 text-xs font-semibold text-[var(--text-primary)] shadow-xl ring-1 ring-[var(--border-hairline)] active:scale-95 transition-transform"
+          className="liquid-glass-pill fixed right-4 bottom-[calc(146px+var(--cs-inset-bottom,18px))] z-20 inline-flex items-center gap-2 rounded-full px-4 py-2.5 text-xs font-semibold text-[var(--text-primary)]"
         >
           <ArrowUpDown className="h-3.5 w-3.5 text-[var(--accent-brand)]" />
           Sort
         </button>
       )}
 
-      {/* Horizontal status pills docked right above bottom nav */}
-      <div className="no-scrollbar flex shrink-0 items-center gap-2 overflow-x-auto bg-[var(--bg-stage)] px-3 py-2">
+      {/* Horizontal status pills docked cleanly above floating glass dock */}
+      <div
+        style={{ paddingBottom: 'calc(var(--cs-inset-bottom, 18px) + 86px)' }}
+        className="no-scrollbar flex shrink-0 items-center gap-2 overflow-x-auto bg-[var(--bg-stage)] px-3 pt-2"
+      >
         {STATUS_PILLS.map((pill) => {
           const active = tab === pill.id;
           const cnt = statusCounts[pill.id] ?? 0;
@@ -376,7 +379,7 @@ export function MobileLibraryPage() {
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full rounded-t-3xl bg-[var(--bg-elevated)] px-4 pt-4 pb-8 text-[var(--text-primary)]"
+            className="liquid-glass-sheet w-full rounded-t-3xl px-4 pt-4 pb-8 text-[var(--text-primary)]"
           >
             <div className="mb-3 flex items-center justify-between">
               <h3 className="text-base font-bold">Sort Library</h3>

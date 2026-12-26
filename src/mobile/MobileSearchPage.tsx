@@ -221,7 +221,7 @@ export function MobileSearchPage() {
       </div>
 
       {/* Body: Recent History OR Loading OR 3-col Results Grid */}
-      <div className="flex-1 overflow-y-auto px-3.5 pb-6">
+      <div className="flex-1 overflow-y-auto px-3.5 pb-28">
         {loading ? (
           <div className="flex flex-col items-center justify-center py-20 text-[var(--text-secondary)]">
             <Loader2 className="mb-2 h-7 w-7 animate-spin text-[var(--accent-brand)]" />
@@ -340,7 +340,7 @@ export function MobileSearchPage() {
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full rounded-t-3xl bg-[var(--bg-elevated)] px-4 pt-4 pb-8 text-[var(--text-primary)]"
+            className="liquid-glass-sheet w-full rounded-t-3xl px-4 pt-4 pb-8 text-[var(--text-primary)]"
           >
             <div className="mb-3 flex items-center justify-between">
               <h3 className="text-base font-bold">Search Scope</h3>
