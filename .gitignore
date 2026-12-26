@@ -21,10 +21,18 @@ src-tauri/gen/android/buildSrc/.gradle/
 src-tauri/gen/android/buildSrc/build/
 src-tauri/gen/android/app/src/main/jniLibs/**/*.so
 releases/
+release_notes.md
 *.apk
 *.aab
+*.sha256
 *.keystore
 *.jks
+*.pem
+*.env
+.env*
+
+# Temporary / Debug captures
+cs_*.png
 *.class
 
 # OS / IDE / Logs

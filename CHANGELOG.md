@@ -1,5 +1,25 @@
 # Changelog
 
+## 1.0.0 — OpenStream Launch (Stretchy Lava Dock, Native Folder Picker & Full Rebrand)
+
+### Added
+- **Rebranded to OpenStream (`dev.openstream.mobile`)**:
+  - New standalone app identity (`OpenStream`, package ID `dev.openstream.mobile`, version `1.0.0`), `openstream_lib` native library, `openstreamrepo://` deep-link support alongside `cloudstreamrepo://` & `cs3repo://`, and updated GitHub Releases updater targeting `hehewhy321-afk/openstream`.
+  - Adopted the signature blue/white play-waves launcher logo from `cloudstream-desktop` across all Android `mipmap-*` densities and adaptive icons (`#0B0E14` dark background).
+  - Updated all in-app About, GitHub Repository, Wiki, Legal Disclaimer, backup filename (`openstream-backup.json`), and Biometric Lock strings to OpenStream.
+- **Native Android Download Path Folder Picker (`AndroidStorageHelper.kt`)**:
+  - Clicking **Settings → General → Download Path** now opens an interactive Apple Liquid Glass **Download Folder** sheet.
+  - Supports the native Android system folder browser (`ACTION_OPEN_DOCUMENT_TREE` with SAF path resolution via `SafPathResolver`), Android 11+ **All Files Access** permission prompt (`MANAGE_EXTERNAL_STORAGE`), 3 quick presets (**App External Downloads**, **Public `Download/OpenStream`**, **App Internal Downloads**), and inline custom path input.
+  - Added JUnit tests for `SafPathResolver.treeUriToPath`.
+- **OpenStream Wiki, SEO README & Auto-Release Pipeline**:
+  - Added full documentation suite in `docs/wiki/` (`Home`, `Quick-Start-Guide`, `Features-and-Player-Controls`, `Settings-and-Security`, `ISP-Bypass-and-Troubleshooting`, `Why-OpenStream`).
+  - Rewrote `README.md` with SEO-focused overview and a **Why OpenStream instead of CloudStream?** feature comparison table.
+  - Updated `.github/workflows/release.yml` to run full CI checks, support optional release signing secrets, publish versioned `OpenStream-v*-arm64.apk` + `.sha256` checksums, and automatically attach release notes extracted from `CHANGELOG.md`.
+
+### Improved
+- **Stretchy Lava Morphing Dock & Liquid Tab Crossfade**:
+  - Replaced the shakey horizontal tab slide with a smooth, GPU-composited **stretchy lava / liquid glass morphing capsule** (`.liquid-glass-lava--moving`) inside the floating bottom dock (`MobileBottomNav`) paired with a gentle scale/opacity crossfade (`.cs-tab-liquid-in`) that respects `prefers-reduced-motion` and never traps `z-50` modals behind the dock.
+
 ## 0.2.12 — Official CloudStream Settings Parity, App Lock & Apple Navigation Polish
 
 ### Added
