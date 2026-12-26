@@ -84,11 +84,15 @@ function MobilePosterCard({
   item,
   onSelect,
   showQuality,
+  showYear = false,
+  titleBelow = true,
   fluid = false,
 }: {
   item: SearchItem;
   onSelect: (it: SearchItem) => void;
   showQuality: boolean;
+  showYear?: boolean;
+  titleBelow?: boolean;
   fluid?: boolean;
 }) {
   const badge = showQuality
@@ -117,10 +121,24 @@ function MobilePosterCard({
             {badge.label}
           </span>
         )}
+        {showYear && item.year && (
+          <span className="keep-dark-overlay absolute top-1.5 right-1.5 rounded-md bg-black/75 px-1.5 py-0.5 text-[9.5px] font-semibold text-white/95 backdrop-blur-xs">
+            {item.year}
+          </span>
+        )}
+        {!titleBelow && (
+          <div className="keep-dark-overlay absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/90 via-black/55 to-transparent px-2 pt-5 pb-1.5">
+            <p className="line-clamp-2 text-[11px] leading-tight font-semibold text-white">
+              {item.name}
+            </p>
+          </div>
+        )}
       </div>
-      <p className="mt-1.5 line-clamp-2 text-[11.5px] leading-[1.3] font-medium text-[var(--text-primary)]">
-        {item.name}
-      </p>
+      {titleBelow && (
+        <p className="mt-1.5 line-clamp-2 text-[11.5px] leading-[1.3] font-medium text-[var(--text-primary)]">
+          {item.name}
+        </p>
+      )}
     </button>
   );
 }
@@ -195,6 +213,8 @@ export function MobileHomePage({ isActive = true }: { isActive?: boolean }) {
   const [heroPaused, setHeroPaused] = useState(false);
   const [pullY, setPullY] = useState(0);
   const [refreshing, setRefreshing] = useState(false);
+  const [scrolled, setScrolled] = useState(false);
+  const scrolledRef = useRef(false);
   const activeRequestIdRef = useRef<string | null>(null);
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const heroMetaCacheRef = useRef<Map<string, EnrichedMediaMetadata | null>>(new Map());
@@ -566,6 +586,8 @@ export function MobileHomePage({ isActive = true }: { isActive?: boolean }) {
                 item={item}
                 onSelect={openItem}
                 showQuality={settings.showQualityBadges}
+                showYear={Boolean(settings.showPosterYear)}
+                titleBelow={settings.posterTitleBelow ?? true}
                 fluid
               />
             ))}
@@ -626,20 +648,30 @@ export function MobileHomePage({ isActive = true }: { isActive?: boolean }) {
   return (
     <div
       ref={scrollRef}
+      onScroll={(e) => {
+        const next = e.currentTarget.scrollTop > 18;
+        if (next !== scrolledRef.current) {
+          scrolledRef.current = next;
+          setScrolled(next);
+        }
+      }}
       onTouchStart={handlePullTouchStart}
       onTouchMove={handlePullTouchMove}
       onTouchEnd={handlePullTouchEnd}
       onTouchCancel={handlePullTouchEnd}
       className="relative h-full w-full overflow-y-auto bg-[var(--bg-stage)] pb-28 text-[var(--text-primary)]"
     >
-      {/* Subtle fixed status-bar scrim so scrolled titles never clash with clock/icons */}
+      {/* Subtle always-on top gradient scrim for legible status-bar icons at scrollTop 0 */}
       <div
-        style={{
-          height: 'calc(var(--cs-inset-top, 38px) + 6px)',
-          background:
-            'linear-gradient(to bottom, color-mix(in srgb, var(--bg-stage) 92%, transparent) 0%, transparent 100%)',
-        }}
-        className="pointer-events-none fixed inset-x-0 top-0 z-30"
+        style={{ height: 'calc(var(--cs-inset-top, 38px) + 10px)' }}
+        className="pointer-events-none fixed inset-x-0 top-0 z-20 bg-gradient-to-b from-black/35 to-transparent"
+      />
+      {/* Scroll-aware progressive frosted Apple blur safe-area behind phone status bar */}
+      <div
+        style={{ height: 'calc(var(--cs-inset-top, 38px) + 24px)' }}
+        className={`home-status-blur pointer-events-none fixed inset-x-0 top-0 z-30 transition-opacity duration-250 ${
+          scrolled ? 'opacity-100' : 'opacity-0'
+        }`}
       />
       {/* Pull-down-to-refresh floating indicator */}
       {(pullY > 6 || refreshing) && (
@@ -895,6 +927,8 @@ export function MobileHomePage({ isActive = true }: { isActive?: boolean }) {
                     item={item}
                     onSelect={openItem}
                     showQuality={settings.showQualityBadges}
+                    showYear={Boolean(settings.showPosterYear)}
+                    titleBelow={settings.posterTitleBelow ?? true}
                   />
                 ))}
               </div>
@@ -940,7 +974,7 @@ export function MobileHomePage({ isActive = true }: { isActive?: boolean }) {
             </div>
 
             {/* Quick actions */}
-            <div className="mb-4 grid grid-cols-3 gap-2">
+            <div className={`mb-4 grid gap-2 ${(settings.showRandomButton ?? true) ? 'grid-cols-3' : 'grid-cols-2'}`}>
               <button
                 type="button"
                 onClick={() => {
@@ -952,17 +986,19 @@ export function MobileHomePage({ isActive = true }: { isActive?: boolean }) {
                 <SlidersHorizontal className="h-4 w-4 text-[var(--accent-brand)]" />
                 <span>Filter</span>
               </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setFabSheetOpen(false);
-                  setSurpriseMeOpen(true);
-                }}
-                className="flex flex-col items-center gap-1.5 rounded-2xl bg-[var(--bg-control)] py-3 text-[11px] font-semibold"
-              >
-                <Dices className="h-4 w-4 text-[var(--accent-brand)]" />
-                <span>Surprise</span>
-              </button>
+              {(settings.showRandomButton ?? true) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setFabSheetOpen(false);
+                    setSurpriseMeOpen(true);
+                  }}
+                  className="flex flex-col items-center gap-1.5 rounded-2xl bg-[var(--bg-control)] py-3 text-[11px] font-semibold"
+                >
+                  <Dices className="h-4 w-4 text-[var(--accent-brand)]" />
+                  <span>Surprise</span>
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => {

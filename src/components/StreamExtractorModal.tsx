@@ -27,7 +27,11 @@ import {
   isPlayableStreamLink,
   pickBestStreamIndexForSpeed,
 } from '../utils/stream';
-import { shouldAutoPlayStream, type ExtractorMode } from '../utils/streamHelpers';
+import {
+  applySourcePriority,
+  shouldAutoPlayStream,
+  type ExtractorMode,
+} from '../utils/streamHelpers';
 
 const EXTRACTION_CACHE_TTL_MS = 180_000;
 const EXTRACTION_CACHE_MAX = 20;
@@ -132,6 +136,9 @@ export function StreamExtractorModal({
   const streamPerformanceModeRef = useRef(settings.streamPerformanceMode);
   streamPerformanceModeRef.current = settings.streamPerformanceMode;
 
+  const sourcePriorityRef = useRef(settings.sourcePriority);
+  sourcePriorityRef.current = settings.sourcePriority;
+
   const startPlaybackRef = useRef(startPlayback);
   startPlaybackRef.current = startPlayback;
 
@@ -169,7 +176,7 @@ export function StreamExtractorModal({
     setAutoLaunched(false);
 
     const sortLinks = (links: StreamLink[]): StreamLink[] =>
-      [...links].sort((a, b) => (b.quality || 0) - (a.quality || 0));
+      applySourcePriority(links, sourcePriorityRef.current);
 
     const addLink = (link: StreamLink): boolean => {
       if (!link?.url || discoveredLinkUrls.has(link.url)) return false;
@@ -205,6 +212,7 @@ export function StreamExtractorModal({
         sorted,
         preferredQualityRef.current,
         streamPerformanceModeRef.current,
+        sourcePriorityRef.current,
       );
       if (bestIdx < 0) return;
 

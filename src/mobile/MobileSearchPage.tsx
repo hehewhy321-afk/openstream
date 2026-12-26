@@ -12,6 +12,7 @@ import { useApp } from '../context/AppContext';
 import type { SearchItem } from '../types/cloudstream';
 import { extractErrorMessage } from '../utils/format';
 import { resolveQualityBadge } from '../utils/qualityBadge';
+import { shouldHideSearchItemByQuality } from '../utils/streamHelpers';
 
 const HISTORY_KEY = 'cs_mobile_search_history_v1';
 
@@ -135,8 +136,17 @@ export function MobileSearchPage() {
   }, [query]);
 
   const filteredResults = useMemo(() => {
-    if (selectedTypes.length === 0) return results;
+    const hidden = settings.hiddenSearchQualities ?? [];
     return results.filter((item) => {
+      if (hidden.length > 0) {
+        const badge = resolveQualityBadge(item.quality, item.name, item.url, item.apiName);
+        if (
+          shouldHideSearchItemByQuality(badge?.label || item.quality || item.name, hidden)
+        ) {
+          return false;
+        }
+      }
+      if (selectedTypes.length === 0) return true;
       const n = (item.tvType ?? '').toLowerCase();
       return selectedTypes.some((t) => {
         if (t === 'Movie') return n.includes('movie');
@@ -147,7 +157,24 @@ export function MobileSearchPage() {
         return true;
       });
     });
-  }, [results, selectedTypes]);
+  }, [results, selectedTypes, settings.hiddenSearchQualities]);
+
+  const groupedResults = useMemo(() => {
+    if (!settings.advancedSearchGrouped) return [];
+    const map = new Map<string, SearchItem[]>();
+    for (const item of filteredResults) {
+      const list = map.get(item.apiName) ?? [];
+      list.push(item);
+      map.set(item.apiName, list);
+    }
+    return Array.from(map.entries());
+  }, [filteredResults, settings.advancedSearchGrouped]);
+
+  const matchingSuggestions = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!(settings.searchSuggestionsEnabled ?? true) || !q || hasSearched) return [];
+    return history.filter((h) => h.toLowerCase().includes(q) && h.toLowerCase() !== q).slice(0, 5);
+  }, [hasSearched, history, query, settings.searchSuggestionsEnabled]);
 
   const removeHistoryItem = (entry: string) => {
     const next = history.filter((h) => h !== entry);
@@ -222,6 +249,24 @@ export function MobileSearchPage() {
 
       {/* Body: Recent History OR Loading OR 3-col Results Grid */}
       <div className="flex-1 overflow-y-auto px-3.5 pb-28">
+        {matchingSuggestions.length > 0 && (
+          <div className="mb-3 overflow-hidden rounded-2xl bg-[var(--bg-card)] ring-1 ring-[var(--border-hairline)]">
+            {matchingSuggestions.map((s) => (
+              <button
+                key={s}
+                type="button"
+                onClick={() => {
+                  setQuery(s);
+                  void runSearch(s);
+                }}
+                className="flex w-full items-center gap-2.5 px-3.5 py-2.5 text-left text-xs font-medium text-[var(--text-primary)] active:bg-[var(--bg-control)]"
+              >
+                <Search className="h-3.5 w-3.5 text-[var(--accent-brand)]" />
+                <span className="truncate">{s}</span>
+              </button>
+            ))}
+          </div>
+        )}
         {loading ? (
           <div className="flex flex-col items-center justify-center py-20 text-[var(--text-secondary)]">
             <Loader2 className="mb-2 h-7 w-7 animate-spin text-[var(--accent-brand)]" />
@@ -293,6 +338,53 @@ export function MobileSearchPage() {
                 Search All Providers
               </button>
             )}
+          </div>
+        ) : settings.advancedSearchGrouped && groupedResults.length > 0 ? (
+          <div className="space-y-5">
+            {groupedResults.map(([providerName, items]) => (
+              <section key={providerName}>
+                <div className="mb-2 flex items-center justify-between px-0.5">
+                  <h3 className="text-sm font-bold text-[var(--text-primary)]">{providerName}</h3>
+                  <span className="text-[11px] font-medium text-[var(--text-muted)]">
+                    {items.length} result{items.length === 1 ? '' : 's'}
+                  </span>
+                </div>
+                <div className="no-scrollbar flex gap-2.5 overflow-x-auto pb-1">
+                  {items.map((item, idx) => {
+                    const badge = settings.showQualityBadges
+                      ? resolveQualityBadge(item.quality, item.name, item.url, item.apiName)
+                      : null;
+                    const referer =
+                      item.posterHeaders?.Referer ?? item.posterHeaders?.referer ?? undefined;
+                    return (
+                      <button
+                        key={`${item.apiName}-${item.url}-${idx}`}
+                        type="button"
+                        onClick={() => openMediaDetails(item.apiName, item.url, item)}
+                        className="flex w-[112px] shrink-0 flex-col text-left transition-transform active:scale-[0.97]"
+                      >
+                        <div className="relative aspect-[2/3] w-full overflow-hidden rounded-xl bg-[var(--bg-card)]">
+                          <ProxiedImage
+                            src={item.posterUrl}
+                            referer={referer}
+                            alt={item.name}
+                            className="h-full w-full object-cover"
+                          />
+                          {badge && (
+                            <span className="keep-dark-overlay absolute top-1.5 left-1.5 rounded-md bg-black/80 px-1.5 py-0.5 text-[10px] font-bold text-white">
+                              {badge.label}
+                            </span>
+                          )}
+                        </div>
+                        <p className="mt-1.5 line-clamp-2 text-[11.5px] leading-[1.3] font-medium text-[var(--text-primary)]">
+                          {item.name}
+                        </p>
+                      </button>
+                    );
+                  })}
+                </div>
+              </section>
+            ))}
           </div>
         ) : (
           <div className="grid grid-cols-3 gap-2.5">

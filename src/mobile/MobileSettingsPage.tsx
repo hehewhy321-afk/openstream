@@ -48,35 +48,35 @@ const ROWS: SettingsRow[] = [
   {
     id: 'general',
     title: 'General',
-    subtitle: 'Language, Downloads, ISP Bypass (DoH), Proxy',
+    subtitle: 'Language, Downloads, Battery, GitHub Proxy, DoH',
     icon: Wrench,
     group: 'core',
   },
   {
     id: 'player',
     title: 'Player',
-    subtitle: 'Quality, Speed, Subtitles, Audio Sync, Gestures',
+    subtitle: 'Quality, Source Priority, HUD, Gestures, Cache',
     icon: Play,
     group: 'core',
   },
   {
     id: 'layout',
     title: 'Layout & Look',
-    subtitle: 'Theme, Unified Home, Quality Badges',
+    subtitle: 'Liquid Glass, Theme, Colors, Posters, Search Filters',
     icon: Paintbrush,
     group: 'core',
   },
   {
     id: 'updates',
     title: 'Updates & Backup',
-    subtitle: 'App updates, Storage cache, Backup & Restore',
+    subtitle: 'Pre-releases, Auto-Backup, Plugins, Logs',
     icon: Download,
     group: 'core',
   },
   {
     id: 'accounts',
-    title: 'Accounts & Profiles',
-    subtitle: 'Switch watching profile, Kids Mode, Privacy',
+    title: 'Accounts & Security',
+    subtitle: 'Profiles, Biometric Lock, PIN, API Keys',
     icon: Shield,
     group: 'core',
   },
@@ -156,7 +156,7 @@ export function MobileSettingsPage() {
   if (subView) {
     const row = ROWS.find((r) => r.id === subView);
     return (
-      <div className="flex h-full flex-col bg-[var(--bg-stage)] text-[var(--text-primary)]">
+      <div className="cs-page-push-in flex h-full flex-col bg-[var(--bg-stage)] text-[var(--text-primary)]">
         <div
           style={{ paddingTop: 'calc(var(--cs-inset-top, 38px) + 10px)' }}
           className="flex shrink-0 items-center gap-3 border-b border-[var(--border-hairline)] bg-[var(--bg-sidebar)] px-3 pb-3"

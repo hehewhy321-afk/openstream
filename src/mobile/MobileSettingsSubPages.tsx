@@ -2,12 +2,19 @@ import { useCallback, useEffect, useState } from 'react';
 import { open, save } from '@tauri-apps/plugin-dialog';
 import {
   ArrowUpCircle,
+  BatteryCharging,
   BookOpen,
   Check,
   ChevronRight,
   Download,
+  ExternalLink,
+  Fingerprint,
+  FolderOpen,
   HardDrive,
+  Info,
+  KeyRound,
   Loader2,
+  Lock,
   RefreshCw,
   Shield,
   Terminal,
@@ -138,6 +145,54 @@ function ChoicePillsRow<T extends string | number>({
   );
 }
 
+function MultiChoiceChipsRow({
+  title,
+  subtitle,
+  options,
+  values,
+  onChange,
+}: {
+  title: string;
+  subtitle?: string;
+  options: Array<{ id: string; label: string }>;
+  values: string[];
+  onChange: (next: string[]) => void;
+}) {
+  const toggle = (id: string) => {
+    const exists = values.includes(id);
+    onChange(exists ? values.filter((v) => v !== id) : [...values, id]);
+  };
+  return (
+    <div className="px-4 py-3.5">
+      <p className="text-[14px] font-semibold text-[var(--text-primary)]">{title}</p>
+      {subtitle && (
+        <p className="mt-0.5 text-[11.5px] leading-snug text-[var(--text-secondary)]">
+          {subtitle}
+        </p>
+      )}
+      <div className="mt-2.5 flex flex-wrap gap-1.5">
+        {options.map((opt) => {
+          const active = values.includes(opt.id);
+          return (
+            <button
+              key={opt.id}
+              type="button"
+              onClick={() => toggle(opt.id)}
+              className={`rounded-full px-3.5 py-1.5 text-xs font-semibold transition-colors ${
+                active
+                  ? 'bg-rose-500/20 font-bold text-rose-400 ring-1 ring-rose-500/40'
+                  : 'bg-[var(--bg-control)] text-[var(--text-secondary)] active:bg-[var(--bg-control-hover)]'
+              }`}
+            >
+              {opt.label}
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
 function SliderRow({
   title,
   valueLabel,
@@ -170,7 +225,7 @@ function SliderRow({
         step={step}
         value={value}
         onChange={(e) => onChange(Number(e.target.value))}
-        className="w-full accent-[#F5B82E]"
+        className="w-full accent-[var(--accent-brand)]"
       />
     </div>
   );
@@ -205,11 +260,7 @@ function ActionRow({
             : 'bg-[var(--accent-brand-soft)] text-[var(--accent-brand)]'
         }`}
       >
-        {busy ? (
-          <Loader2 className="h-4 w-4 animate-spin" />
-        ) : (
-          <Icon className="h-4 w-4" />
-        )}
+        {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Icon className="h-4 w-4" />}
       </div>
       <div className="min-w-0 flex-1">
         <p
@@ -245,19 +296,69 @@ function usePatchSettings() {
 
 export function MobileGeneralSettings() {
   const { settings, patch } = usePatchSettings();
+  const { notify } = useApp();
   const [proxyDraft, setProxyDraft] = useState(settings.httpProxyUrl || '');
   const [uaDraft, setUaDraft] = useState(settings.customUserAgent || '');
+  const [batteryIgnoring, setBatteryIgnoring] = useState<boolean | null>(null);
+  const [disclaimerOpen, setDisclaimerOpen] = useState(false);
 
   useEffect(() => {
     setProxyDraft(settings.httpProxyUrl || '');
     setUaDraft(settings.customUserAgent || '');
   }, [settings.httpProxyUrl, settings.customUserAgent]);
 
+  useEffect(() => {
+    void api
+      .getBatteryOptimizationStatus()
+      .then((res) => setBatteryIgnoring(res.ignoring))
+      .catch(() => {});
+  }, []);
+
+  const handlePickDownloadDir = async () => {
+    try {
+      const selected = await open({ directory: true, multiple: false });
+      if (selected && !Array.isArray(selected)) {
+        patch({ downloadDir: selected });
+        notify('Download folder updated', 'success');
+      }
+    } catch (err) {
+      notify(extractErrorMessage(err), 'error');
+    }
+  };
+
+  const handleBatteryOptimize = async () => {
+    try {
+      await api.requestBatteryOptimizationExemption();
+      window.setTimeout(() => {
+        void api
+          .getBatteryOptimizationStatus()
+          .then((res) => setBatteryIgnoring(res.ignoring))
+          .catch(() => {});
+      }, 1500);
+    } catch (err) {
+      notify(extractErrorMessage(err), 'error');
+    }
+  };
+
   return (
     <div className="h-full space-y-5 overflow-y-auto bg-[var(--bg-stage)] px-4 py-4 pb-28 text-[var(--text-primary)]">
       <SectionCard title="Preferences">
         <ChoicePillsRow
-          title="Preferred Language"
+          title="App Interface Language"
+          subtitle="Language preference for menus and labels"
+          value={settings.appLocale || 'system'}
+          options={[
+            { id: 'system', label: 'System' },
+            { id: 'en', label: 'English' },
+            { id: 'hi', label: 'Hindi' },
+            { id: 'es', label: 'Spanish' },
+            { id: 'fr', label: 'French' },
+            { id: 'ar', label: 'Arabic' },
+          ]}
+          onChange={(appLocale) => patch({ appLocale })}
+        />
+        <ChoicePillsRow
+          title="Preferred Stream Language"
           value={settings.preferredLanguage || 'en'}
           options={[
             { id: 'en', label: 'English' },
@@ -299,7 +400,80 @@ export function MobileGeneralSettings() {
         />
       </SectionCard>
 
-      <SectionCard title="ISP Bypass & Network">
+      <SectionCard title="Downloads & System">
+        <ActionRow
+          title="Download Path"
+          subtitle={settings.downloadDir || 'App internal downloads folder'}
+          icon={FolderOpen}
+          onClick={() => void handlePickDownloadDir()}
+        />
+        <ChoicePillsRow<DownloadFormat>
+          title="Download Format"
+          value={settings.downloadFormat}
+          options={[
+            { id: 'mp4', label: 'MP4' },
+            { id: 'ts', label: 'TS' },
+          ]}
+          onChange={(downloadFormat) => patch({ downloadFormat })}
+        />
+        <ChoicePillsRow<number>
+          title="Parallel Downloads"
+          subtitle="How many videos can download simultaneously"
+          value={settings.maxConcurrentDownloads || 2}
+          options={[
+            { id: 1, label: '1' },
+            { id: 2, label: '2' },
+            { id: 3, label: '3' },
+            { id: 4, label: '4' },
+          ]}
+          onChange={(maxConcurrentDownloads) => patch({ maxConcurrentDownloads })}
+        />
+        <ChoicePillsRow<number>
+          title="Concurrent Connections"
+          subtitle="Parallel HTTP Range connections per download"
+          value={settings.downloadConcurrentConnections || 4}
+          options={[
+            { id: 1, label: '1' },
+            { id: 2, label: '2' },
+            { id: 4, label: '4' },
+            { id: 8, label: '8' },
+          ]}
+          onChange={(downloadConcurrentConnections) =>
+            patch({ downloadConcurrentConnections })
+          }
+        />
+        <ChoicePillsRow<number>
+          title="Auto-Download Next Episodes"
+          subtitle="Pre-cache upcoming unwatched episodes"
+          value={settings.autoDownloadNextEpisodes}
+          options={[
+            { id: 0, label: 'Off' },
+            { id: 1, label: '1 Ep' },
+            { id: 2, label: '2 Eps' },
+          ]}
+          onChange={(autoDownloadNextEpisodes) => patch({ autoDownloadNextEpisodes })}
+        />
+        <SwitchRow
+          title="Auto-Delete Watched"
+          subtitle="Remove offline files after reaching 90%"
+          checked={settings.autoDeleteWatchedDownloads}
+          onChange={(autoDeleteWatchedDownloads) =>
+            patch({ autoDeleteWatchedDownloads })
+          }
+        />
+        <ActionRow
+          title="Disable Battery Optimization"
+          subtitle={
+            batteryIgnoring === true
+              ? 'Unrestricted background downloads enabled'
+              : 'Keep downloads & LAN cast alive in background'
+          }
+          icon={BatteryCharging}
+          onClick={() => void handleBatteryOptimize()}
+        />
+      </SectionCard>
+
+      <SectionCard title="ISP Bypasses & Network">
         <ChoicePillsRow<DnsProvider>
           title="DNS-over-HTTPS (ISP Bypass)"
           subtitle="Bypass ISP domain blocks for providers & streams"
@@ -312,6 +486,12 @@ export function MobileGeneralSettings() {
             { id: 'quad9', label: 'Quad9' },
           ]}
           onChange={(dnsProvider) => patch({ dnsProvider })}
+        />
+        <SwitchRow
+          title="GitHub Proxy (jsDelivr)"
+          subtitle="Bypass blocked raw.githubusercontent.com repo URLs"
+          checked={Boolean(settings.useGithubProxy)}
+          onChange={(useGithubProxy) => patch({ useGithubProxy })}
         />
         <SwitchRow
           title="Allow Insecure SSL"
@@ -368,59 +548,82 @@ export function MobileGeneralSettings() {
         </div>
       </SectionCard>
 
-      <SectionCard title="Downloads">
-        <ChoicePillsRow<DownloadFormat>
-          title="Download Format"
-          value={settings.downloadFormat}
-          options={[
-            { id: 'mp4', label: 'MP4' },
-            { id: 'ts', label: 'TS' },
-          ]}
-          onChange={(downloadFormat) => patch({ downloadFormat })}
+      <SectionCard title="Links & Legal">
+        <ActionRow
+          title="Legal Disclaimer"
+          subtitle="Read open-source extension notice"
+          icon={Info}
+          onClick={() => setDisclaimerOpen(true)}
         />
-        <ChoicePillsRow<number>
-          title="Parallel Downloads"
-          subtitle="Maximum simultaneous offline downloads"
-          value={settings.maxConcurrentDownloads || 2}
-          options={[
-            { id: 1, label: '1' },
-            { id: 2, label: '2' },
-            { id: 3, label: '3' },
-          ]}
-          onChange={(maxConcurrentDownloads) => patch({ maxConcurrentDownloads })}
+        <ActionRow
+          title="GitHub Repository"
+          subtitle="hehewhy321-afk / cloudstream-mobile"
+          icon={ExternalLink}
+          onClick={() => window.open('https://github.com/recloudstream/cloudstream', '_blank', 'noopener,noreferrer')}
         />
-        <ChoicePillsRow<number>
-          title="Auto-Download Next Episodes"
-          subtitle="Pre-cache upcoming unwatched episodes"
-          value={settings.autoDownloadNextEpisodes}
-          options={[
-            { id: 0, label: 'Off' },
-            { id: 1, label: '1 Ep' },
-            { id: 2, label: '2 Eps' },
-          ]}
-          onChange={(autoDownloadNextEpisodes) => patch({ autoDownloadNextEpisodes })}
-        />
-        <SwitchRow
-          title="Auto-Delete Watched"
-          subtitle="Remove offline files after reaching 90%"
-          checked={settings.autoDeleteWatchedDownloads}
-          onChange={(autoDeleteWatchedDownloads) =>
-            patch({ autoDeleteWatchedDownloads })
-          }
+        <ActionRow
+          title="CloudStream Wiki"
+          subtitle="Official docs & repository guides"
+          icon={BookOpen}
+          onClick={() => window.open('https://recloudstream.github.io/csdocs/', '_blank', 'noopener,noreferrer')}
         />
       </SectionCard>
+
+      {disclaimerOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-5 backdrop-blur-xs"
+          onClick={() => setDisclaimerOpen(false)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="liquid-glass-sheet w-full max-w-sm rounded-3xl p-5 text-[var(--text-primary)]"
+          >
+            <h3 className="mb-2 text-base font-bold">Legal Disclaimer</h3>
+            <p className="text-xs leading-relaxed text-[var(--text-secondary)]">
+              CloudStream Mobile does not host, store, or distribute any media content. It is a client player that loads third-party user-added extensions. Users are responsible for complying with local laws and verifying the sources they install.
+            </p>
+            <button
+              type="button"
+              onClick={() => setDisclaimerOpen(false)}
+              className="mt-4 w-full rounded-full bg-[var(--accent-brand)] py-2.5 text-xs font-bold text-[#14171C]"
+            >
+              Close
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
 
 export function MobilePlayerSettings() {
   const { settings, patch } = usePatchSettings();
+  const { notify } = useApp();
+  const [clearingCache, setClearingCache] = useState(false);
+
+  const handleClearCaches = async () => {
+    setClearingCache(true);
+    try {
+      const freed = await api.clearAppCaches();
+      notify(`Cleared ${formatBytes(freed)} video & extension cache`, 'success');
+    } catch (err) {
+      notify(extractErrorMessage(err), 'error');
+    } finally {
+      setClearingCache(false);
+    }
+  };
 
   return (
     <div className="h-full space-y-5 overflow-y-auto bg-[var(--bg-stage)] px-4 py-4 pb-28 text-[var(--text-primary)]">
-      <SectionCard title="Playback Engine">
+      <SectionCard title="Defaults & Engine">
+        <SwitchRow
+          title="Update Watch Progress"
+          subtitle="Automatically save and sync resume positions"
+          checked={settings.updateWatchProgress ?? true}
+          onChange={(updateWatchProgress) => patch({ updateWatchProgress })}
+        />
         <ChoicePillsRow<PlayerMode>
-          title="Default Player"
+          title="Preferred Video Player"
           value={settings.playerMode}
           options={[
             { id: 'builtin', label: 'Built-in Media3' },
@@ -430,7 +633,7 @@ export function MobilePlayerSettings() {
           onChange={(playerMode) => patch({ playerMode })}
         />
         <ChoicePillsRow<number>
-          title="Preferred Quality"
+          title="Preferred Quality (Wi-Fi)"
           value={settings.preferredQuality || 1080}
           options={[
             { id: 2160, label: '4K' },
@@ -441,8 +644,7 @@ export function MobilePlayerSettings() {
           onChange={(preferredQuality) => patch({ preferredQuality })}
         />
         <ChoicePillsRow<number>
-          title="Mobile Data Quality"
-          subtitle="Target quality when streaming on cellular"
+          title="Preferred Quality (Mobile Data)"
           value={settings.mobileDataQuality || 720}
           options={[
             { id: 1080, label: '1080p' },
@@ -452,28 +654,17 @@ export function MobilePlayerSettings() {
           ]}
           onChange={(mobileDataQuality) => patch({ mobileDataQuality })}
         />
-        <ChoicePillsRow<number>
-          title="Video Buffer Size"
-          subtitle="Higher buffers reduce rebuffering on slow links"
-          value={settings.videoBufferLengthSecs || 45}
+        <ChoicePillsRow<'quality' | 'speed' | 'hls_first' | 'mp4_first'>
+          title="Source Priority"
+          subtitle="How video sources are sorted and auto-picked"
+          value={settings.sourcePriority || 'quality'}
           options={[
-            { id: 20, label: '20s' },
-            { id: 45, label: '45s' },
-            { id: 90, label: '90s' },
+            { id: 'quality', label: 'Highest Quality' },
+            { id: 'speed', label: 'Fastest Start' },
+            { id: 'hls_first', label: 'HLS First' },
+            { id: 'mp4_first', label: 'MP4 First' },
           ]}
-          onChange={(videoBufferLengthSecs) => patch({ videoBufferLengthSecs })}
-        />
-        <SwitchRow
-          title="Software Decoding"
-          subtitle="Fallback decoder if a codec stutters on hardware"
-          checked={Boolean(settings.softwareDecoding)}
-          onChange={(softwareDecoding) => patch({ softwareDecoding })}
-        />
-        <SwitchRow
-          title="Show Player Technical Info"
-          subtitle="Display source, quality, and codec in player HUD"
-          checked={settings.showPlayerInfo ?? true}
-          onChange={(showPlayerInfo) => patch({ showPlayerInfo })}
+          onChange={(sourcePriority) => patch({ sourcePriority })}
         />
         <ChoicePillsRow<StreamPerformanceMode>
           title="Streaming Acceleration"
@@ -496,11 +687,8 @@ export function MobilePlayerSettings() {
           ]}
           onChange={(resizeMode) => patch({ resizeMode })}
         />
-      </SectionCard>
-
-      <SectionCard title="Controls & Behavior">
         <ChoicePillsRow<number>
-          title="Default Speed"
+          title="Default Playback Speed"
           value={settings.defaultPlaybackSpeed}
           options={[
             { id: 0.75, label: '0.75x' },
@@ -511,27 +699,63 @@ export function MobilePlayerSettings() {
           ]}
           onChange={(defaultPlaybackSpeed) => patch({ defaultPlaybackSpeed })}
         />
+      </SectionCard>
+
+      <SectionCard title="Player Layout & HUD">
         <ChoicePillsRow<number>
-          title="Seek Step"
-          value={settings.seekStepSecs}
+          title="Video Title Max Chars"
+          subtitle="Limit long movie/episode titles inside the HUD"
+          value={settings.playerTitleMaxChars || 0}
           options={[
-            { id: 5, label: '5s' },
-            { id: 10, label: '10s' },
-            { id: 15, label: '15s' },
-            { id: 30, label: '30s' },
+            { id: 0, label: 'Unlimited' },
+            { id: 25, label: '25' },
+            { id: 45, label: '45' },
+            { id: 60, label: '60' },
           ]}
-          onChange={(seekStepSecs) => patch({ seekStepSecs })}
+          onChange={(playerTitleMaxChars) => patch({ playerTitleMaxChars })}
         />
-        <ChoicePillsRow<number>
-          title="Skip Intro Duration"
-          value={settings.skipIntroSecs || 85}
-          options={[
-            { id: 60, label: '60s' },
-            { id: 85, label: '85s' },
-            { id: 90, label: '90s' },
-          ]}
-          onChange={(skipIntroSecs) => patch({ skipIntroSecs })}
+        <SwitchRow
+          title="Show Player Information"
+          subtitle="Display source, resolution, and codec in player HUD"
+          checked={settings.showPlayerInfo ?? true}
+          onChange={(showPlayerInfo) => patch({ showPlayerInfo })}
         />
+        <SwitchRow
+          title="Hide Control Names"
+          subtitle="Show compact icon-only action buttons in HUD"
+          checked={Boolean(settings.hidePlayerControlNames)}
+          onChange={(hidePlayerControlNames) => patch({ hidePlayerControlNames })}
+        />
+        <SwitchRow
+          title="Show Resize Button"
+          checked={settings.showResizeButton ?? true}
+          onChange={(showResizeButton) => patch({ showResizeButton })}
+        />
+        <SwitchRow
+          title="Show Speed Button"
+          checked={settings.showSpeedButton ?? true}
+          onChange={(showSpeedButton) => patch({ showSpeedButton })}
+        />
+        <SwitchRow
+          title="Show Rotate Button"
+          checked={settings.showRotateButton ?? true}
+          onChange={(showRotateButton) => patch({ showRotateButton })}
+        />
+        <SwitchRow
+          title="Auto-Rotate Video"
+          subtitle="Automatically match portrait or landscape video ratio"
+          checked={Boolean(settings.autoRotateVideo)}
+          onChange={(autoRotateVideo) => patch({ autoRotateVideo })}
+        />
+        <SwitchRow
+          title="Show Real-Time Clock"
+          subtitle="Display current time in the player HUD"
+          checked={Boolean(settings.showRealTimeClock)}
+          onChange={(showRealTimeClock) => patch({ showRealTimeClock })}
+        />
+      </SectionCard>
+
+      <SectionCard title="Player Features & Gestures">
         <SwitchRow
           title="Auto Picture-in-Picture"
           subtitle="Enter floating PiP automatically when minimizing app"
@@ -545,14 +769,33 @@ export function MobilePlayerSettings() {
           onChange={(autoPlayNext) => patch({ autoPlayNext })}
         />
         <SwitchRow
+          title="Skip Opening / Ending (Skip OP)"
+          subtitle="Show skip popups using chapter & AniSkip markers"
+          checked={settings.enableSkipOp ?? true}
+          onChange={(enableSkipOp) => patch({ enableSkipOp })}
+        />
+        <ChoicePillsRow<number>
+          title="Skip Intro Duration"
+          value={settings.skipIntroSecs || 85}
+          options={[
+            { id: 60, label: '60s' },
+            { id: 85, label: '85s' },
+            { id: 90, label: '90s' },
+          ]}
+          onChange={(skipIntroSecs) => patch({ skipIntroSecs })}
+        />
+        <SwitchRow
           title="Remember Track Preferences"
           subtitle="Keep selected audio & subtitle languages"
           checked={settings.rememberTrackPrefs}
           onChange={(rememberTrackPrefs) => patch({ rememberTrackPrefs })}
         />
-      </SectionCard>
-
-      <SectionCard title="Touch Gestures">
+        <SwitchRow
+          title="Extra Brightness"
+          subtitle="Boost display brightness cleanly during dark scenes"
+          checked={Boolean(settings.extraBrightness)}
+          onChange={(extraBrightness) => patch({ extraBrightness })}
+        />
         <SwitchRow
           title="Hold for 2x Speed"
           subtitle="Press and hold the video to fast-forward at 2x"
@@ -573,9 +816,26 @@ export function MobilePlayerSettings() {
         />
         <SwitchRow
           title="Double-Tap to Seek"
-          subtitle="Double-tap left or right edge to jump back/forward"
+          subtitle="Double-tap left or right side to jump back/forward"
           checked={settings.doubleTapToSeek ?? true}
           onChange={(doubleTapToSeek) => patch({ doubleTapToSeek })}
+        />
+        <SwitchRow
+          title="Double-Tap Center to Pause"
+          subtitle="Double-tap the center of the video to play/pause"
+          checked={Boolean(settings.doubleTapToPause)}
+          onChange={(doubleTapToPause) => patch({ doubleTapToPause })}
+        />
+        <ChoicePillsRow<number>
+          title="Seek Step Amount"
+          value={settings.seekStepSecs}
+          options={[
+            { id: 5, label: '5s' },
+            { id: 10, label: '10s' },
+            { id: 15, label: '15s' },
+            { id: 30, label: '30s' },
+          ]}
+          onChange={(seekStepSecs) => patch({ seekStepSecs })}
         />
       </SectionCard>
 
@@ -584,6 +844,12 @@ export function MobilePlayerSettings() {
           title="Auto-Load Subtitles"
           checked={settings.autoLoadSubtitles}
           onChange={(autoLoadSubtitles) => patch({ autoLoadSubtitles })}
+        />
+        <SwitchRow
+          title="Improved ASS/SSA Rendering"
+          subtitle="Preserve anime styled fonts, positions & effects"
+          checked={settings.assSubtitlesRichStyle ?? true}
+          onChange={(assSubtitlesRichStyle) => patch({ assSubtitlesRichStyle })}
         />
         <SliderRow
           title="Font Size"
@@ -692,8 +958,8 @@ export function MobilePlayerSettings() {
 
       <SectionCard title="Audio">
         <SwitchRow
-          title="Night Mode (Dialogue Boost)"
-          subtitle="Lift quiet speech and soften loud explosions"
+          title="Dynamic Range Compressor (Night Mode)"
+          subtitle="Boost quiet dialogue and balance loud sound effects"
           checked={settings.audioNightMode}
           onChange={(audioNightMode) => patch({ audioNightMode })}
         />
@@ -707,6 +973,53 @@ export function MobilePlayerSettings() {
           onChange={(audioDelayMs) => patch({ audioDelayMs })}
         />
       </SectionCard>
+
+      <SectionCard title="Decoder & Cache">
+        <SwitchRow
+          title="Software Decoding"
+          subtitle="Fallback decoder for unsupported hardware video codecs"
+          checked={Boolean(settings.softwareDecoding)}
+          onChange={(softwareDecoding) => patch({ softwareDecoding })}
+        />
+        <ChoicePillsRow<number>
+          title="Video Buffer Length"
+          value={settings.videoBufferLengthSecs || 45}
+          options={[
+            { id: 20, label: '20s' },
+            { id: 45, label: '45s' },
+            { id: 90, label: '90s' },
+          ]}
+          onChange={(videoBufferLengthSecs) => patch({ videoBufferLengthSecs })}
+        />
+        <ChoicePillsRow<number>
+          title="Video Buffer Size (RAM)"
+          value={settings.videoBufferRamMb || 64}
+          options={[
+            { id: 32, label: '32 MB' },
+            { id: 64, label: '64 MB' },
+            { id: 128, label: '128 MB' },
+          ]}
+          onChange={(videoBufferRamMb) => patch({ videoBufferRamMb })}
+        />
+        <ChoicePillsRow<number>
+          title="Video Cache on Disk"
+          value={settings.videoBufferDiskMb || 0}
+          options={[
+            { id: 0, label: 'Off' },
+            { id: 128, label: '128 MB' },
+            { id: 256, label: '256 MB' },
+            { id: 512, label: '512 MB' },
+          ]}
+          onChange={(videoBufferDiskMb) => patch({ videoBufferDiskMb })}
+        />
+        <ActionRow
+          title="Clear Video & Image Cache"
+          subtitle="Frees temporary proxy sessions and DEX caches"
+          icon={Trash2}
+          busy={clearingCache}
+          onClick={() => void handleClearCaches()}
+        />
+      </SectionCard>
     </div>
   );
 }
@@ -716,9 +1029,9 @@ export function MobileLayoutSettings() {
 
   return (
     <div className="h-full space-y-5 overflow-y-auto bg-[var(--bg-stage)] px-4 py-4 pb-28 text-[var(--text-primary)]">
-      <SectionCard title="Appearance">
+      <SectionCard title="Looks & Theme">
         <ChoicePillsRow<ThemeName>
-          title="Theme"
+          title="App Theme"
           value={settings.theme}
           options={[
             { id: 'amoled', label: 'OLED Black' },
@@ -740,7 +1053,7 @@ export function MobileLayoutSettings() {
           onChange={(glassStyle) => patch({ glassStyle })}
         />
         <div className="px-4 py-3.5">
-          <p className="mb-2.5 text-[14px] font-semibold text-[var(--text-primary)]">Accent Color</p>
+          <p className="mb-2.5 text-[14px] font-semibold text-[var(--text-primary)]">Primary Color</p>
           <div className="flex flex-wrap gap-3">
             {[
               ['#F5B82E', 'Gold'],
@@ -776,14 +1089,11 @@ export function MobileLayoutSettings() {
           ]}
           onChange={(posterSize) => patch({ posterSize })}
         />
-      </SectionCard>
-
-      <SectionCard title="Home & Posters">
         <SwitchRow
-          title="Unified Home Feed"
-          subtitle="Show trending picks from Cinemeta across all plugins"
-          checked={settings.unifiedHomeEnabled}
-          onChange={(unifiedHomeEnabled) => patch({ unifiedHomeEnabled })}
+          title="Poster Title Below Card"
+          subtitle="Put titles cleanly underneath posters instead of overlaying"
+          checked={settings.posterTitleBelow ?? true}
+          onChange={(posterTitleBelow) => patch({ posterTitleBelow })}
         />
         <SwitchRow
           title="Show Quality Badges"
@@ -795,6 +1105,62 @@ export function MobileLayoutSettings() {
           title="Show Ratings"
           checked={settings.showRatings}
           onChange={(showRatings) => patch({ showRatings })}
+        />
+        <SwitchRow
+          title="Show Release Year on Posters"
+          checked={Boolean(settings.showPosterYear)}
+          onChange={(showPosterYear) => patch({ showPosterYear })}
+        />
+      </SectionCard>
+
+      <SectionCard title="UI Features">
+        <SwitchRow
+          title="Unified Home Feed"
+          subtitle="Show trending picks from Cinemeta across all plugins"
+          checked={settings.unifiedHomeEnabled}
+          onChange={(unifiedHomeEnabled) => patch({ unifiedHomeEnabled })}
+        />
+        <SwitchRow
+          title="Advanced Search (Grouped)"
+          subtitle="Group search results by provider name"
+          checked={Boolean(settings.advancedSearchGrouped)}
+          onChange={(advancedSearchGrouped) => patch({ advancedSearchGrouped })}
+        />
+        <SwitchRow
+          title="Search Suggestions"
+          subtitle="Show matching history suggestions while typing"
+          checked={settings.searchSuggestionsEnabled ?? true}
+          onChange={(searchSuggestionsEnabled) => patch({ searchSuggestionsEnabled })}
+        />
+        <SwitchRow
+          title="Show Trailers"
+          subtitle="Display Watch Trailer button on details screens"
+          checked={settings.showTrailers ?? true}
+          onChange={(showTrailers) => patch({ showTrailers })}
+        />
+        <SwitchRow
+          title="Show Cast Panel"
+          subtitle="Show actor photos and bios on details screens"
+          checked={settings.showCastInDetails ?? true}
+          onChange={(showCastInDetails) => patch({ showCastInDetails })}
+        />
+        <SwitchRow
+          title="Show Random Button"
+          subtitle="Show Surprise Me random pick action on Home"
+          checked={settings.showRandomButton ?? true}
+          onChange={(showRandomButton) => patch({ showRandomButton })}
+        />
+        <MultiChoiceChipsRow
+          title="Hide Qualities in Search"
+          subtitle="Automatically filter out unwanted low-quality rips"
+          options={[
+            { id: 'cam', label: 'CAM' },
+            { id: 'ts', label: 'TS / HDTS' },
+            { id: '360', label: '360p' },
+            { id: '480', label: '480p' },
+          ]}
+          values={settings.hiddenSearchQualities ?? []}
+          onChange={(hiddenSearchQualities) => patch({ hiddenSearchQualities })}
         />
         <SwitchRow
           title="Show NSFW Extensions"
@@ -810,7 +1176,7 @@ export function MobileLayoutSettings() {
 export function MobileUpdatesBackupSettings() {
   const { settings, patch } = usePatchSettings();
   const { refreshWatchHistory, refreshLibrary, notify } = useApp();
-  const [version, setVersion] = useState('0.2.10');
+  const [version, setVersion] = useState('0.2.11');
   const [stats, setStats] = useState<StorageStats | null>(null);
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [logsOpen, setLogsOpen] = useState(false);
@@ -866,6 +1232,25 @@ export function MobileUpdatesBackupSettings() {
     }
   };
 
+  const handleUpdateAllPlugins = async () => {
+    setBusyKey('plugins');
+    try {
+      const updates = await api.checkPluginUpdates();
+      if (updates.length === 0) {
+        notify('All plugins are already up to date', 'success');
+      } else {
+        for (const p of updates) {
+          await api.installPlugin(p);
+        }
+        notify(`Updated ${updates.length} plugin(s)`, 'success');
+      }
+    } catch (err) {
+      notify(extractErrorMessage(err), 'error');
+    } finally {
+      setBusyKey(null);
+    }
+  };
+
   const handleExportBackup = async () => {
     setBusyKey('export');
     try {
@@ -903,7 +1288,7 @@ export function MobileUpdatesBackupSettings() {
 
   return (
     <div className="h-full space-y-5 overflow-y-auto bg-[var(--bg-stage)] px-4 py-4 pb-28 text-[var(--text-primary)]">
-      <SectionCard title="Updates">
+      <SectionCard title="App Updates">
         <ActionRow
           title="Check for App Updates"
           subtitle={`Current version: ${version}`}
@@ -916,14 +1301,65 @@ export function MobileUpdatesBackupSettings() {
           onChange={(autoCheckUpdates) => patch({ autoCheckUpdates })}
         />
         <SwitchRow
+          title="Include Pre-Release Versions"
+          subtitle="Show beta and nightly releases during update checks"
+          checked={Boolean(settings.includePrereleaseUpdates)}
+          onChange={(includePrereleaseUpdates) => patch({ includePrereleaseUpdates })}
+        />
+      </SectionCard>
+
+      <SectionCard title="Backup & Restore">
+        <ChoicePillsRow<'off' | 'daily' | 'weekly' | 'monthly'>
+          title="Automatic Backup Frequency"
+          subtitle="Saves a local JSON snapshot automatically on launch"
+          value={settings.autoBackupFrequency || 'off'}
+          options={[
+            { id: 'off', label: 'Off' },
+            { id: 'daily', label: 'Daily' },
+            { id: 'weekly', label: 'Weekly' },
+            { id: 'monthly', label: 'Monthly' },
+          ]}
+          onChange={(autoBackupFrequency) => patch({ autoBackupFrequency })}
+        />
+        <ActionRow
+          title="Export Backup"
+          subtitle="Save library, repos & settings to JSON"
+          icon={Download}
+          busy={busyKey === 'export'}
+          onClick={() => void handleExportBackup()}
+        />
+        <ActionRow
+          title="Import Backup"
+          subtitle="Restore from a CloudStream backup file"
+          icon={Upload}
+          busy={busyKey === 'import'}
+          onClick={() => void handleImportBackup()}
+        />
+      </SectionCard>
+
+      <SectionCard title="Extensions">
+        <SwitchRow
           title="Auto-Update Plugins"
           subtitle="Keep installed .cs3 extensions up to date"
           checked={settings.autoUpdatePlugins}
           onChange={(autoUpdatePlugins) => patch({ autoUpdatePlugins })}
         />
+        <SwitchRow
+          title="Auto-Download Repo Plugins"
+          subtitle="Automatically install plugins from added repositories"
+          checked={Boolean(settings.autoDownloadPlugins)}
+          onChange={(autoDownloadPlugins) => patch({ autoDownloadPlugins })}
+        />
+        <ActionRow
+          title="Update All Plugins Now"
+          subtitle="Check every active repository and install updates"
+          icon={RefreshCw}
+          busy={busyKey === 'plugins'}
+          onClick={() => void handleUpdateAllPlugins()}
+        />
       </SectionCard>
 
-      <SectionCard title="Storage & Cache">
+      <SectionCard title="Storage & Diagnostics">
         <div className="grid grid-cols-2 gap-2.5 p-3.5">
           {[
             ['Database', stats?.dbBytes ?? 0],
@@ -954,26 +1390,6 @@ export function MobileUpdatesBackupSettings() {
           busy={busyKey === 'history'}
           onClick={() => void handleClearHistory()}
         />
-      </SectionCard>
-
-      <SectionCard title="Backup & Restore">
-        <ActionRow
-          title="Export Backup"
-          subtitle="Save library, repos & settings to JSON"
-          icon={Download}
-          busy={busyKey === 'export'}
-          onClick={() => void handleExportBackup()}
-        />
-        <ActionRow
-          title="Import Backup"
-          subtitle="Restore from a CloudStream backup file"
-          icon={Upload}
-          busy={busyKey === 'import'}
-          onClick={() => void handleImportBackup()}
-        />
-      </SectionCard>
-
-      <SectionCard title="Diagnostics & Onboarding">
         <ActionRow
           title="View Runtime Logs"
           subtitle="Inspect extension runtime & diagnostic log lines"
@@ -995,7 +1411,7 @@ export function MobileUpdatesBackupSettings() {
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="liquid-glass-sheet flex max-h-[80vh] w-full flex-col rounded-t-3xl bg-[var(--bg-elevated)] p-5 text-[var(--text-primary)]"
+            className="liquid-glass-sheet flex max-h-[80vh] w-full flex-col rounded-t-3xl p-5 text-[var(--text-primary)]"
           >
             <div className="mb-3 flex items-center justify-between">
               <h3 className="text-base font-bold">Runtime Logs ({logs.length})</h3>
@@ -1026,11 +1442,45 @@ export function MobileUpdatesBackupSettings() {
 }
 
 export function MobileAccountsSettings() {
-  const { profiles, activeProfile, switchProfile, setProfileModalOpen } = useApp();
+  const { profiles, activeProfile, switchProfile, setProfileModalOpen, notify } = useApp();
+  const { settings, patch } = usePatchSettings();
+  const [bioStatus, setBioStatus] = useState<{ available: boolean; reason: string } | null>(null);
+  const [pinDraft, setPinDraft] = useState('');
+  const [openSubDraft, setOpenSubDraft] = useState(settings.opensubtitlesApiKey || '');
+  const [subDlDraft, setSubDlDraft] = useState(settings.subdlApiKey || '');
+
+  useEffect(() => {
+    void api
+      .getBiometricStatus()
+      .then((res) => setBioStatus(res))
+      .catch(() => {});
+  }, []);
+
+  const handleToggleBiometric = async (next: boolean) => {
+    if (!next) {
+      patch({ biometricLockEnabled: false });
+      notify('Biometric app lock disabled', 'info');
+      return;
+    }
+    try {
+      const auth = await api.authenticateBiometric(
+        'Enable Biometric Lock',
+        'Verify your identity to lock CloudStream',
+      );
+      if (auth.authenticated) {
+        patch({ biometricLockEnabled: true });
+        notify('Biometric app lock enabled', 'success');
+      } else {
+        notify(auth.error || 'Authentication cancelled', 'error');
+      }
+    } catch (err) {
+      notify(extractErrorMessage(err), 'error');
+    }
+  };
 
   return (
     <div className="h-full space-y-5 overflow-y-auto bg-[var(--bg-stage)] px-4 py-4 pb-28 text-[var(--text-primary)]">
-      <div className="flex items-center gap-4 rounded-2xl bg-[var(--bg-card)] p-4 ring-1 ring-[var(--border-hairline)]">
+      <div className="liquid-glass-card flex items-center gap-4 rounded-3xl p-4">
         <div
           style={{ backgroundColor: activeProfile?.avatarColor || '#F5B82E' }}
           className="flex h-14 w-14 shrink-0 items-center justify-center rounded-full text-2xl shadow-lg"
@@ -1084,13 +1534,144 @@ export function MobileAccountsSettings() {
           icon={Users}
           onClick={() => setProfileModalOpen(true)}
         />
+        <SwitchRow
+          title="Skip Profile Picker at Startup"
+          subtitle="Jump straight into your last active profile"
+          checked={settings.skipStartupProfileSelect ?? true}
+          onChange={(skipStartupProfileSelect) => patch({ skipStartupProfileSelect })}
+        />
       </SectionCard>
 
-      <SectionCard title="Privacy & Safety">
+      <SectionCard title="Security & App Lock">
+        <SwitchRow
+          title="Lock with Biometrics"
+          subtitle={
+            bioStatus?.available === false
+              ? bioStatus.reason
+              : 'Unlock with Fingerprint, Face ID, or device PIN'
+          }
+          checked={Boolean(settings.biometricLockEnabled)}
+          onChange={(next) => void handleToggleBiometric(next)}
+        />
+        <div className="space-y-2 px-4 py-3.5">
+          <div className="flex items-center gap-2">
+            <Lock className="h-4 w-4 text-[var(--accent-brand)]" />
+            <p className="text-[13.5px] font-semibold text-[var(--text-primary)]">
+              4-Digit App Lock PIN {settings.appLockPin ? '(Active)' : '(Optional)'}
+            </p>
+          </div>
+          <div className="flex gap-2">
+            <input
+              type="password"
+              inputMode="numeric"
+              maxLength={4}
+              value={pinDraft}
+              onChange={(e) => setPinDraft(e.target.value.replace(/\D/g, '').slice(0, 4))}
+              placeholder="Enter 4 digits"
+              className="h-10 min-w-0 flex-1 rounded-xl bg-[var(--bg-control)] px-3 font-mono text-xs tracking-widest text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:ring-1 focus:ring-[var(--accent-brand)]"
+            />
+            <button
+              type="button"
+              onClick={() => {
+                if (pinDraft.length === 4) {
+                  patch({ appLockPin: pinDraft });
+                  setPinDraft('');
+                  notify('4-digit PIN saved', 'success');
+                } else {
+                  notify('Enter exactly 4 digits', 'error');
+                }
+              }}
+              className="rounded-xl bg-[var(--accent-brand)] px-4 text-xs font-bold text-[#14171C]"
+            >
+              Set
+            </button>
+            {settings.appLockPin && (
+              <button
+                type="button"
+                onClick={() => {
+                  patch({ appLockPin: null });
+                  notify('PIN removed', 'info');
+                }}
+                className="rounded-xl bg-rose-500/15 px-3 text-xs font-semibold text-rose-400"
+              >
+                Clear
+              </button>
+            )}
+          </div>
+        </div>
+        <div className="flex items-start gap-3 px-4 py-3.5">
+          <Fingerprint className="mt-0.5 h-4 w-4 shrink-0 text-[var(--accent-brand)]" />
+          <p className="text-xs leading-relaxed text-[var(--text-secondary)]">
+            Security locks run entirely on-device using Android BiometricPrompt. No passwords or personal data leave your phone.
+          </p>
+        </div>
+      </SectionCard>
+
+      <SectionCard title="External Services & API Keys">
+        <SwitchRow
+          title="AnimeSkip / IntroDB Skip Markers"
+          subtitle="Fetch automatic opening, recap & credits timestamps"
+          checked={settings.enableSkipOp ?? true}
+          onChange={(enableSkipOp) => patch({ enableSkipOp })}
+        />
+        <div className="space-y-2 px-4 py-3.5">
+          <div className="flex items-center gap-2">
+            <KeyRound className="h-4 w-4 text-[var(--accent-brand)]" />
+            <p className="text-[13.5px] font-semibold text-[var(--text-primary)]">
+              OpenSubtitles API Key
+            </p>
+          </div>
+          <div className="flex gap-2">
+            <input
+              type="password"
+              value={openSubDraft}
+              onChange={(e) => setOpenSubDraft(e.target.value)}
+              placeholder="Optional API key"
+              className="h-10 min-w-0 flex-1 rounded-xl bg-[var(--bg-control)] px-3 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:ring-1 focus:ring-[var(--accent-brand)]"
+            />
+            <button
+              type="button"
+              onClick={() => {
+                patch({ opensubtitlesApiKey: openSubDraft.trim() || null });
+                notify('OpenSubtitles key saved', 'success');
+              }}
+              className="rounded-xl bg-[var(--accent-brand)] px-4 text-xs font-bold text-[#14171C]"
+            >
+              Save
+            </button>
+          </div>
+        </div>
+        <div className="space-y-2 px-4 py-3.5">
+          <div className="flex items-center gap-2">
+            <KeyRound className="h-4 w-4 text-[var(--accent-brand)]" />
+            <p className="text-[13.5px] font-semibold text-[var(--text-primary)]">
+              SubDL API Key
+            </p>
+          </div>
+          <div className="flex gap-2">
+            <input
+              type="password"
+              value={subDlDraft}
+              onChange={(e) => setSubDlDraft(e.target.value)}
+              placeholder="Optional API key"
+              className="h-10 min-w-0 flex-1 rounded-xl bg-[var(--bg-control)] px-3 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:ring-1 focus:ring-[var(--accent-brand)]"
+            />
+            <button
+              type="button"
+              onClick={() => {
+                patch({ subdlApiKey: subDlDraft.trim() || null });
+                notify('SubDL key saved', 'success');
+              }}
+              className="rounded-xl bg-[var(--accent-brand)] px-4 text-xs font-bold text-[#14171C]"
+            >
+              Save
+            </button>
+          </div>
+        </div>
         <div className="flex items-start gap-3 px-4 py-3.5">
           <Shield className="mt-0.5 h-4 w-4 shrink-0 text-[var(--accent-brand)]" />
           <p className="text-xs leading-relaxed text-[var(--text-secondary)]">
-            All profiles, watch history, and extension data stay stored locally on your device. Kids Mode automatically filters mature catalog results.
+            All profiles, watch history, API keys, and extension data stay stored locally on your device.
           </p>
         </div>
       </SectionCard>

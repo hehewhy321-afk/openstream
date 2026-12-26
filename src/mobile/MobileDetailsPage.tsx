@@ -55,6 +55,7 @@ export function MobileDetailsPage({ apiName, url }: MobileDetailsPageProps) {
     openMediaDetails,
     setActiveTab,
     isKidsMode,
+    settings,
     notify,
   } = useApp();
 
@@ -524,7 +525,7 @@ export function MobileDetailsPage({ apiName, url }: MobileDetailsPageProps) {
         )}
 
         {/* Circular Cast Row */}
-        {castList.length > 0 && (
+        {(settings.showCastInDetails ?? true) && castList.length > 0 && (
           <div className="no-scrollbar mt-5 flex gap-3.5 overflow-x-auto pb-1">
             {castList.map((actor) => (
               <button
@@ -600,7 +601,7 @@ export function MobileDetailsPage({ apiName, url }: MobileDetailsPageProps) {
           </button>
         </div>
 
-        {details.trailerUrl && (
+        {(settings.showTrailers ?? true) && details.trailerUrl && (
           <button
             type="button"
             onClick={() => {

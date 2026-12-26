@@ -63,7 +63,7 @@ import {
   pickBestStreamIndexForSpeed,
   recordMeasuredBandwidthBps,
 } from '../utils/stream';
-import { isLocalMediaPath, LOCK_PROMPT_MS } from '../utils/streamHelpers';
+import { isLocalMediaPath, LOCK_PROMPT_MS, truncateTitle } from '../utils/streamHelpers';
 
 interface VideoPlayerProps {
   session: PlaybackSession;
@@ -827,6 +827,7 @@ export function VideoPlayer({
 
   const persistProgress = useCallback(
     async (pos?: number, dur?: number): Promise<void> => {
+      if (!(settings.updateWatchProgress ?? true)) return;
       const video = videoRef.current;
       const rawPos = video?.currentTime ?? 0;
       const computedPos = isRemuxActiveRef.current
@@ -1277,6 +1278,8 @@ export function VideoPlayer({
             audioEqBands,
             softwareDecoding: Boolean(settings.softwareDecoding),
             videoBufferLengthSecs: settings.videoBufferLengthSecs || 45,
+            autoRotateVideo: Boolean(settings.autoRotateVideo),
+            videoBufferRamMb: settings.videoBufferRamMb || 64,
           });
         } catch (err) {
           if (cancelled) return;
@@ -2368,6 +2371,10 @@ export function VideoPlayer({
     setNextEpCountdown(null);
     setNativeChapters([]);
 
+    if (settings.enableSkipOp === false) {
+      return;
+    }
+
     let cancelled = false;
     const { imdbId, malId } = extractSkipExternalIds(session.externalIds);
     const epNum =
@@ -2405,6 +2412,7 @@ export function VideoPlayer({
     session.episode,
     session.currentEpisodeIndex,
     session.externalIds,
+    settings.enableSkipOp,
   ]);
 
   // Merge embedded video chapters (highest priority) with remote API skip segments
@@ -2470,6 +2478,7 @@ export function VideoPlayer({
   ]);
 
   const showSkipOverlay =
+    settings.enableSkipOp !== false &&
     !isPopupMode &&
     activeSkipSegment !== null &&
     !(activeSkipSegment.skipType === 'ending' && hasNextEpisode);
@@ -3396,6 +3405,18 @@ export function VideoPlayer({
       const now = performance.now();
       const prev = lastTouchTapRef.current;
       if (
+        (settings.doubleTapToPause ?? false) &&
+        prev &&
+        now - prev.time < 300 &&
+        prev.side === 'center' &&
+        side === 'center'
+      ) {
+        lastTouchTapRef.current = null;
+        togglePlay();
+        revealHud();
+        return;
+      }
+      if (
         (settings.doubleTapToSeek ?? true) &&
         prev &&
         now - prev.time < 300 &&
@@ -4003,13 +4024,20 @@ export function VideoPlayer({
                   <ArrowLeft className="h-5 w-5" />
                 </button>
                 <div className="min-w-0 flex-1 px-3 text-center">
-                  <p className="truncate text-[11px] font-medium text-white/80">
-                    {activeLink?.source || session.apiName} · {qualityLabel(activeLink?.quality)}
-                    {nativeDiag?.codec ? ` · ${nativeDiag.codec.toUpperCase()}` : ''}
-                  </p>
+                  {(settings.showPlayerInfo ?? true) && (
+                    <p className="truncate text-[11px] font-medium text-white/80">
+                      {activeLink?.source || session.apiName} · {qualityLabel(activeLink?.quality)}
+                      {nativeDiag?.codec ? ` · ${nativeDiag.codec.toUpperCase()}` : ''}
+                      {settings.showRealTimeClock
+                        ? ` · ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`
+                        : ''}
+                    </p>
+                  )}
                   <h2 className="truncate text-sm font-bold text-white">
-                    {session.title}
-                    {session.episodeName ? ` — ${session.episodeName}` : ''}
+                    {truncateTitle(
+                      `${session.title}${session.episodeName ? ` — ${session.episodeName}` : ''}`,
+                      settings.playerTitleMaxChars,
+                    )}
                   </h2>
                 </div>
                 <div className="flex shrink-0 items-center gap-1">
@@ -4019,13 +4047,15 @@ export function VideoPlayer({
                       {sleepMinsLeft}m
                     </span>
                   )}
-                  <button
-                    type="button"
-                    onClick={() => setActiveDrawer((d) => (d === 'speed' ? null : 'speed'))}
-                    className="liquid-glass-pill rounded-full bg-white/10 px-2.5 py-1 text-[11px] font-bold text-white active:bg-white/20"
-                  >
-                    {playbackRate}x
-                  </button>
+                  {(settings.showSpeedButton ?? true) && (
+                    <button
+                      type="button"
+                      onClick={() => setActiveDrawer((d) => (d === 'speed' ? null : 'speed'))}
+                      className="liquid-glass-pill rounded-full bg-white/10 px-2.5 py-1 text-[11px] font-bold text-white active:bg-white/20"
+                    >
+                      {playbackRate}x
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => setActiveDrawer((d) => (d === 'audiofx' ? null : 'audiofx'))}
@@ -4034,22 +4064,24 @@ export function VideoPlayer({
                   >
                     <Sliders className="h-4 w-4" />
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const next = orientationMode === 'landscape' ? 'portrait' : 'landscape';
-                      setOrientationMode(next);
-                      void api.setScreenOrientation(next).catch(() => {});
-                    }}
-                    aria-label="Rotate screen"
-                    className="flex h-9 w-9 items-center justify-center rounded-full text-white/85 active:bg-white/15"
-                  >
-                    <Smartphone
-                      className={`h-4 w-4 transition-transform ${
-                        orientationMode === 'landscape' ? 'rotate-90' : ''
-                      }`}
-                    />
-                  </button>
+                  {(settings.showRotateButton ?? true) && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const next = orientationMode === 'landscape' ? 'portrait' : 'landscape';
+                        setOrientationMode(next);
+                        void api.setScreenOrientation(next).catch(() => {});
+                      }}
+                      aria-label="Rotate screen"
+                      className="flex h-9 w-9 items-center justify-center rounded-full text-white/85 active:bg-white/15"
+                    >
+                      <Smartphone
+                        className={`h-4 w-4 transition-transform ${
+                          orientationMode === 'landscape' ? 'rotate-90' : ''
+                        }`}
+                      />
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => {
@@ -4198,63 +4230,74 @@ export function VideoPlayer({
                       setActiveDrawer(null);
                       revealLockPrompt();
                     }}
+                    aria-label="Lock"
                     className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1.5 text-xs font-semibold active:bg-white/15"
                   >
                     <Lock className="h-4 w-4" />
-                    <span>Lock</span>
+                    {!settings.hidePlayerControlNames && <span>Lock</span>}
                   </button>
-                  <button
-                    type="button"
-                    onClick={cycleResizeMode}
-                    className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1.5 text-xs font-semibold active:bg-white/15"
-                  >
-                    <Maximize2 className="h-4 w-4" />
-                    <span className="capitalize">{resizeMode === 'contain' ? 'Resize' : resizeMode}</span>
-                  </button>
+                  {(settings.showResizeButton ?? true) && (
+                    <button
+                      type="button"
+                      onClick={cycleResizeMode}
+                      aria-label="Resize"
+                      className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1.5 text-xs font-semibold active:bg-white/15"
+                    >
+                      <Maximize2 className="h-4 w-4" />
+                      {!settings.hidePlayerControlNames && (
+                        <span className="capitalize">{resizeMode === 'contain' ? 'Resize' : resizeMode}</span>
+                      )}
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => setActiveDrawer((d) => (d === 'sources' ? null : 'sources'))}
+                    aria-label="Source"
                     className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1.5 text-xs font-semibold active:bg-white/15"
                   >
                     <Layers className="h-4 w-4" />
-                    <span>Source</span>
+                    {!settings.hidePlayerControlNames && <span>Source</span>}
                   </button>
                   <button
                     type="button"
                     onClick={() => setActiveDrawer((d) => (d === 'audio' ? null : 'audio'))}
+                    aria-label="Audio"
                     className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1.5 text-xs font-semibold active:bg-white/15"
                   >
                     <AudioLines className="h-4 w-4" />
-                    <span>Audio</span>
+                    {!settings.hidePlayerControlNames && <span>Audio</span>}
                   </button>
                   <button
                     type="button"
                     onClick={() => setActiveDrawer((d) => (d === 'subtitles' ? null : 'subtitles'))}
+                    aria-label="Subtitles"
                     className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1.5 text-xs font-semibold active:bg-white/15 ${
                       hasActiveSubtitle ? 'text-[#F5B82E]' : 'text-white/95'
                     }`}
                   >
                     <Captions className="h-4 w-4" />
-                    <span>Subtitles</span>
+                    {!settings.hidePlayerControlNames && <span>Subtitles</span>}
                   </button>
                   {hasNextEpisode ? (
                     <button
                       type="button"
                       disabled={nextEpBusy}
                       onClick={() => void handleNextEpisode()}
+                      aria-label="Next episode"
                       className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1.5 text-xs font-semibold active:bg-white/15 disabled:opacity-50"
                     >
                       <SkipForward className="h-4 w-4" />
-                      <span>Next</span>
+                      {!settings.hidePlayerControlNames && <span>Next</span>}
                     </button>
                   ) : (
                     <button
                       type="button"
                       onClick={() => setActiveDrawer((d) => (d === 'audiofx' ? null : 'audiofx'))}
+                      aria-label="Audio FX"
                       className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1.5 text-xs font-semibold active:bg-white/15"
                     >
                       <Sliders className="h-4 w-4" />
-                      <span>FX</span>
+                      {!settings.hidePlayerControlNames && <span>FX</span>}
                     </button>
                   )}
                 </div>

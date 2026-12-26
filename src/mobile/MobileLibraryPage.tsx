@@ -37,6 +37,7 @@ export function MobileLibraryPage() {
     activeProfile,
     openMediaDetails,
     setActiveTab,
+    settings,
     notify,
   } = useApp();
 
@@ -312,10 +313,19 @@ export function MobileLibraryPage() {
                     alt={entry.name}
                     className="h-full w-full object-cover"
                   />
+                  {!(settings.posterTitleBelow ?? true) && (
+                    <div className="keep-dark-overlay absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/90 via-black/55 to-transparent px-2 pt-5 pb-1.5">
+                      <p className="line-clamp-2 text-[11px] leading-tight font-semibold text-white">
+                        {entry.name}
+                      </p>
+                    </div>
+                  )}
                 </div>
-                <p className="mt-1.5 line-clamp-2 text-[11.5px] leading-[1.3] font-medium text-[var(--text-primary)]">
-                  {entry.name}
-                </p>
+                {(settings.posterTitleBelow ?? true) && (
+                  <p className="mt-1.5 line-clamp-2 text-[11.5px] leading-[1.3] font-medium text-[var(--text-primary)]">
+                    {entry.name}
+                  </p>
+                )}
               </button>
             ))}
           </div>
