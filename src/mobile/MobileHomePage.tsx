@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowRight,
+  Bookmark,
   Check,
+  CheckCircle2,
   Dices,
   Globe,
   Info,
@@ -13,6 +15,7 @@ import {
   Settings,
   SlidersHorizontal,
   Timer,
+  Trash2,
   X,
 } from 'lucide-react';
 import { listen } from '@tauri-apps/api/event';
@@ -31,6 +34,7 @@ import type {
   EnrichedMediaMetadata,
   HomePageSection,
   SearchItem,
+  WatchProgress,
 } from '../types/cloudstream';
 import { extractArtworkPalette, getLikedTitles, type ArtworkPalette } from '../utils/artworkColor';
 import { useChromeAutoHide } from '../utils/chromeScroll';
@@ -190,7 +194,9 @@ export function MobileHomePage({ isActive = true }: { isActive?: boolean }) {
     settings,
     updateSettings,
     watchHistory,
+    refreshWatchHistory,
     library,
+    refreshLibrary,
     openMediaDetails,
     openResumeModal,
     openUnifiedItem,
@@ -221,6 +227,8 @@ export function MobileHomePage({ isActive = true }: { isActive?: boolean }) {
   const [expandedSection, setExpandedSection] = useState<string | null>(null);
   const [fabSheetOpen, setFabSheetOpen] = useState(false);
   const [filterOpen, setFilterOpen] = useState(false);
+  const [continueMenuTarget, setContinueMenuTarget] = useState<WatchProgress | null>(null);
+  const [continueMenuBusy, setContinueMenuBusy] = useState(false);
   const [homeFilter, setHomeFilter] = useState<HomeFilterState>(DEFAULT_HOME_FILTER);
   const [heroIndex, setHeroIndex] = useState(0);
   const [continueIdx, setContinueIdx] = useState(0);
@@ -241,11 +249,11 @@ export function MobileHomePage({ isActive = true }: { isActive?: boolean }) {
   const activeFilterCount = countActiveHomeFilters(homeFilter);
 
   useEffect(() => {
-    if (fabSheetOpen || filterOpen) {
+    if (fabSheetOpen || filterOpen || continueMenuTarget) {
       setMobileChromeHidden(true);
       return () => setMobileChromeHidden(false);
     }
-  }, [fabSheetOpen, filterOpen, setMobileChromeHidden]);
+  }, [continueMenuTarget, fabSheetOpen, filterOpen, setMobileChromeHidden]);
 
   useEffect(() => {
     const win = window as unknown as {
@@ -253,6 +261,10 @@ export function MobileHomePage({ isActive = true }: { isActive?: boolean }) {
     };
     if (!win.__csMobileSubBackMap) win.__csMobileSubBackMap = {};
     win.__csMobileSubBackMap.home = () => {
+      if (continueMenuTarget) {
+        setContinueMenuTarget(null);
+        return true;
+      }
       if (filterOpen) {
         setFilterOpen(false);
         return true;
@@ -270,7 +282,7 @@ export function MobileHomePage({ isActive = true }: { isActive?: boolean }) {
     return () => {
       if (win.__csMobileSubBackMap) delete win.__csMobileSubBackMap.home;
     };
-  }, [expandedSection, fabSheetOpen, filterOpen]);
+  }, [continueMenuTarget, expandedSection, fabSheetOpen, filterOpen]);
 
   const openItem = useCallback(
     (item: SearchItem) => {
@@ -995,7 +1007,7 @@ export function MobileHomePage({ isActive = true }: { isActive?: boolean }) {
                   <button
                     type="button"
                     aria-label="More options"
-                    onClick={() => openMediaDetails(activeWp.apiName, activeWp.mediaUrl)}
+                    onClick={() => setContinueMenuTarget(activeWp)}
                     className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-white/85 active:bg-white/15"
                   >
                     <MoreVertical className="h-5 w-5" />
@@ -1378,6 +1390,185 @@ export function MobileHomePage({ isActive = true }: { isActive?: boolean }) {
           </div>
         </div>
       )}
+
+      {/* Continue Watching Action Menu Sheet */}
+      {continueMenuTarget && (() => {
+        const target = continueMenuTarget;
+        const savedEntry = library.find(
+          (l) => l.apiName === target.apiName && l.url === target.mediaUrl,
+        );
+        const pct =
+          target.durationSecs > 0
+            ? Math.min(100, Math.round((target.positionSecs / target.durationSecs) * 100))
+            : 0;
+        const epSub = [
+          target.season != null ? `S${target.season}` : null,
+          target.episode != null ? `E${target.episode}` : null,
+          target.episodeName || null,
+          pct > 0 ? `${pct}% watched` : null,
+        ]
+          .filter(Boolean)
+          .join(' · ');
+
+        const handleRemoveFromHistory = async () => {
+          setContinueMenuBusy(true);
+          try {
+            await api.deleteWatchProgress(target.id);
+            await refreshWatchHistory();
+            setContinueIdx((prev) => Math.max(0, Math.min(prev, Math.max(0, continueDeck.length - 2))));
+            setContinueMenuTarget(null);
+            notify(`Removed "${target.title}" from Continue Watching`, 'info');
+          } catch (err) {
+            notify(extractErrorMessage(err), 'error');
+          } finally {
+            setContinueMenuBusy(false);
+          }
+        };
+
+        const handleMarkWatched = async () => {
+          setContinueMenuBusy(true);
+          try {
+            const dur = Math.max(target.durationSecs || 0, 1);
+            await api.saveWatchProgress({
+              ...target,
+              positionSecs: dur,
+              durationSecs: dur,
+              updatedAt: Math.floor(Date.now() / 1000),
+            });
+            await refreshWatchHistory();
+            setContinueMenuTarget(null);
+            notify(`Marked "${target.title}" as watched`, 'success');
+          } catch (err) {
+            notify(extractErrorMessage(err), 'error');
+          } finally {
+            setContinueMenuBusy(false);
+          }
+        };
+
+        const handleToggleLibrary = async () => {
+          setContinueMenuBusy(true);
+          try {
+            if (savedEntry) {
+              await api.removeLibraryItem(savedEntry.id);
+              notify(`Removed "${target.title}" from Library`, 'info');
+            } else {
+              await api.upsertLibraryItem({
+                id: `${target.apiName}::${target.mediaUrl}`,
+                apiName: target.apiName,
+                url: target.mediaUrl,
+                name: target.title,
+                posterUrl: target.posterUrl ?? null,
+                tvType: target.season != null || target.episode != null ? 'TvSeries' : 'Movie',
+                status: 'watching',
+                updatedAt: Math.floor(Date.now() / 1000),
+              });
+              notify(`Saved "${target.title}" to Library`, 'success');
+            }
+            await refreshLibrary();
+            setContinueMenuTarget(null);
+          } catch (err) {
+            notify(extractErrorMessage(err), 'error');
+          } finally {
+            setContinueMenuBusy(false);
+          }
+        };
+
+        return (
+          <div
+            className="fixed inset-0 z-50 flex items-end justify-center bg-black/70 backdrop-blur-[2px]"
+            onClick={() => setContinueMenuTarget(null)}
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              style={{ paddingBottom: 'calc(var(--cs-inset-bottom, 18px) + 16px)' }}
+              className="cs-sheet-up w-full max-w-[480px] rounded-t-[30px] bg-[var(--bg-sidebar)] px-4 pt-3 text-[var(--text-primary)] shadow-2xl ring-1 ring-white/10"
+            >
+              <div className="mx-auto mb-3.5 h-1 w-10 rounded-full bg-white/20" />
+              <div className="mb-3.5 flex items-center gap-3 px-1">
+                <div className="h-[64px] w-[44px] shrink-0 overflow-hidden rounded-xl bg-[var(--bg-control)]">
+                  <ProxiedImage
+                    src={target.posterUrl}
+                    alt={target.title}
+                    className="h-full w-full object-cover"
+                  />
+                </div>
+                <div className="min-w-0 flex-1">
+                  <h3 className="truncate text-[16px] font-extrabold leading-tight">
+                    {target.title}
+                  </h3>
+                  <p className="mt-0.5 truncate text-[12px] text-[var(--text-secondary)]">
+                    {epSub || 'Continue watching'}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setContinueMenuTarget(null)}
+                  aria-label="Close"
+                  className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[var(--bg-control)] text-[var(--text-secondary)] active:scale-92"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+
+              <div className="space-y-1.5">
+                <button
+                  type="button"
+                  disabled={continueMenuBusy}
+                  onClick={() => {
+                    setContinueMenuTarget(null);
+                    openResumeModal(target);
+                  }}
+                  className="flex w-full items-center gap-3 rounded-2xl bg-[var(--bg-card)] px-4 py-3 text-left text-[14px] font-semibold text-[var(--text-primary)] active:scale-[0.985]"
+                >
+                  <Play className="h-4.5 w-4.5 fill-current text-[var(--accent-brand)]" />
+                  <span>Resume watching</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={continueMenuBusy}
+                  onClick={() => {
+                    setContinueMenuTarget(null);
+                    openMediaDetails(target.apiName, target.mediaUrl);
+                  }}
+                  className="flex w-full items-center gap-3 rounded-2xl bg-[var(--bg-card)] px-4 py-3 text-left text-[14px] font-semibold text-[var(--text-primary)] active:scale-[0.985]"
+                >
+                  <Info className="h-4.5 w-4.5 text-[var(--text-secondary)]" />
+                  <span>View details &amp; episodes</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={continueMenuBusy}
+                  onClick={() => void handleMarkWatched()}
+                  className="flex w-full items-center gap-3 rounded-2xl bg-[var(--bg-card)] px-4 py-3 text-left text-[14px] font-semibold text-[var(--text-primary)] active:scale-[0.985] disabled:opacity-50"
+                >
+                  <CheckCircle2 className="h-4.5 w-4.5 text-emerald-400" />
+                  <span>Mark as watched</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={continueMenuBusy}
+                  onClick={() => void handleToggleLibrary()}
+                  className="flex w-full items-center gap-3 rounded-2xl bg-[var(--bg-card)] px-4 py-3 text-left text-[14px] font-semibold text-[var(--text-primary)] active:scale-[0.985] disabled:opacity-50"
+                >
+                  <Bookmark
+                    className={`h-4.5 w-4.5 ${savedEntry ? 'fill-current text-[var(--accent-brand)]' : 'text-[var(--text-secondary)]'}`}
+                  />
+                  <span>{savedEntry ? 'Remove from Library' : 'Save to Library'}</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={continueMenuBusy}
+                  onClick={() => void handleRemoveFromHistory()}
+                  className="flex w-full items-center gap-3 rounded-2xl bg-rose-500/12 px-4 py-3 text-left text-[14px] font-bold text-rose-400 active:scale-[0.985] disabled:opacity-50"
+                >
+                  <Trash2 className="h-4.5 w-4.5" />
+                  <span>Remove from Continue Watching</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
       <HomeFilterModal
         open={filterOpen}

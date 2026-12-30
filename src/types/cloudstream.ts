@@ -102,6 +102,7 @@ export interface EnrichedActor {
 
 export interface EnrichedMediaMetadata {
   actors: EnrichedActor[];
+  posterUrl?: string;
   backdropUrl?: string;
   logoUrl?: string;
   imdbId?: string;
@@ -259,6 +260,7 @@ export interface DownloadTask {
   id: string;
   title: string;
   episodeName?: string | null;
+  posterUrl?: string | null;
   url: string;
   outputPath: string;
   status: DownloadStatus;

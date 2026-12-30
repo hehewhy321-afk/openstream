@@ -181,13 +181,12 @@ export function MobileBottomNav() {
   const dockStyle =
     showMini && miniPalette
       ? {
-          backgroundColor: miniPalette.surfaceElevated,
-          borderColor: 'rgba(255,255,255,0.12)',
+          backgroundColor: `rgba(${miniPalette.bgRgb}, 0.62)`,
+          borderColor: 'rgba(255,255,255,0.2)',
         }
       : undefined;
 
-  const pillBg = showMini && miniPalette ? miniPalette.accent : 'var(--accent-brand)';
-  const pillFg = showMini && miniPalette ? miniPalette.accentFg : 'var(--accent-brand-fg,#14171C)';
+  const activeAccent = showMini && miniPalette ? miniPalette.accent : 'var(--accent-brand)';
 
   return (
     <div
@@ -197,7 +196,7 @@ export function MobileBottomNav() {
           : { bottom: 'calc(var(--cs-inset-bottom, 18px) + 10px)' }
       }
       className={`pointer-events-none fixed inset-x-0 z-40 flex justify-center transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
-        isPinned ? 'px-0' : 'px-3'
+        isPinned ? 'px-0' : 'px-3.5'
       } ${
         shouldHide ? 'translate-y-[145%] opacity-0' : 'translate-y-0 opacity-100'
       }`}
@@ -211,20 +210,20 @@ export function MobileBottomNav() {
               }
             : dockStyle
         }
-        className={`cs-expressive-dock flex w-full flex-col overflow-hidden ${
+        className={`cs-apple-glass-dock flex w-full flex-col overflow-hidden ${
           shouldHide ? 'pointer-events-none' : 'pointer-events-auto'
         } ${
           isPinned
-            ? 'rounded-t-[26px] border-x-0 border-b-0 pt-1'
-            : 'max-w-[440px] rounded-[28px]'
+            ? 'rounded-t-[28px] border-x-0 border-b-0 pt-1'
+            : 'max-w-[432px] rounded-[30px]'
         }`}
       >
         {showMini && <MiniPlayerStrip embedded palette={miniPalette} />}
 
         <nav
           aria-label="Mobile navigation"
-          className={`flex items-center justify-between gap-1 ${
-            showMini ? 'px-2 pt-1.5 pb-2' : 'px-2 pt-2 pb-2'
+          className={`flex items-center justify-between gap-0.5 ${
+            showMini ? 'px-2 pt-1 pb-1.5' : 'px-2 py-1.5'
           }`}
         >
           {TABS.map(({ id, icon: Icon, label }) => {
@@ -241,26 +240,26 @@ export function MobileBottomNav() {
                   triggerHaptic(settings.hapticsEnabled ?? true, 8);
                   setActiveTab(id);
                 }}
-                className="group flex flex-1 flex-col items-center justify-center gap-1 rounded-2xl py-0.5 transition-transform active:scale-92"
+                className="group flex flex-1 flex-col items-center justify-center gap-0.5 rounded-[22px] py-0.5 transition-transform active:scale-92"
               >
                 <span
-                  style={active ? { backgroundColor: pillBg, color: pillFg } : undefined}
+                  style={active ? { color: activeAccent } : undefined}
                   className={`flex h-8 w-12 items-center justify-center rounded-full transition-all duration-200 ${
                     active
-                      ? 'shadow-sm'
+                      ? 'cs-apple-glass-pill-active'
                       : 'text-[var(--text-secondary)]'
                   }`}
                 >
                   <Icon
-                    className="h-[19px] w-[19px] shrink-0"
-                    strokeWidth={active ? 2.4 : 1.9}
+                    className="h-[18px] w-[18px] shrink-0"
+                    strokeWidth={active ? 2.35 : 1.85}
                   />
                 </span>
                 <span
-                  className={`whitespace-nowrap text-[10.5px] leading-none tracking-tight transition-colors ${
+                  className={`whitespace-nowrap text-[10px] leading-none tracking-tight transition-colors ${
                     active
-                      ? 'font-extrabold text-[var(--text-primary)]'
-                      : 'font-semibold text-[var(--text-secondary)]'
+                      ? 'font-bold text-[var(--text-primary)]'
+                      : 'font-medium text-[var(--text-secondary)]'
                   }`}
                 >
                   {label}

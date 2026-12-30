@@ -402,6 +402,7 @@ export function MobileAppShell({
               key={`${selectedMedia.apiName}::${selectedMedia.url}`}
               apiName={selectedMedia.apiName}
               url={selectedMedia.url}
+              preview={selectedMedia.preview}
             />
           </div>
         )}

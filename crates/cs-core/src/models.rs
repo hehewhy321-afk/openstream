@@ -544,6 +544,8 @@ pub struct DownloadTask {
     pub title: String,
     #[serde(default)]
     pub episode_name: Option<String>,
+    #[serde(default)]
+    pub poster_url: Option<String>,
     pub url: String,
     pub output_path: String,
     pub status: String,
@@ -1122,6 +1124,8 @@ pub struct EnrichedActor {
 pub struct EnrichedMediaMetadata {
     #[serde(default, deserialize_with = "deserialize_null_default")]
     pub actors: Vec<EnrichedActor>,
+    #[serde(default)]
+    pub poster_url: Option<String>,
     #[serde(default)]
     pub backdrop_url: Option<String>,
     #[serde(default)]

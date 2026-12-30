@@ -1062,6 +1062,14 @@ pub async fn clear_watch_history(
 }
 
 #[tauri::command]
+pub async fn delete_watch_progress(
+    state: State<'_, AppState>,
+    id: String,
+) -> Result<(), String> {
+    state.db.delete_watch_progress(&id).map_err(err_str)
+}
+
+#[tauri::command]
 pub async fn list_profiles(state: State<'_, AppState>) -> Result<Vec<UserProfile>, String> {
     state.db.list_profiles().map_err(err_str)
 }
@@ -1209,6 +1217,7 @@ pub async fn start_download(
     url: String,
     headers: Option<HashMap<String, String>>,
     referer: Option<String>,
+    poster_url: Option<String>,
 ) -> Result<DownloadTask, String> {
     let settings = state.db.get_settings().unwrap_or_default();
     let download_dir = if settings.download_dir.trim().is_empty() {
@@ -1228,6 +1237,7 @@ pub async fn start_download(
             &download_dir,
             headers,
             referer,
+            poster_url,
         )
         .await
         .map_err(err_str)

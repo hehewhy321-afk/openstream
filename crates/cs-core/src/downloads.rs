@@ -89,6 +89,7 @@ impl DownloadManager {
         output_dir: &Path,
         headers: Option<HashMap<String, String>>,
         referer: Option<String>,
+        poster_url: Option<String>,
     ) -> Result<DownloadTask> {
         tokio::fs::create_dir_all(output_dir).await.with_context(|| {
             format!(
@@ -120,6 +121,7 @@ impl DownloadManager {
             id: Uuid::new_v4().to_string(),
             title,
             episode_name,
+            poster_url,
             url: url.clone(),
             output_path: output_path.to_string_lossy().to_string(),
             status: "queued".to_string(),

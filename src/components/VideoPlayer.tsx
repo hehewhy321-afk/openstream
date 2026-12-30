@@ -1289,6 +1289,7 @@ export function VideoPlayer({
               url: direct.url,
               headers: direct.headers,
               referer: direct.referer ?? null,
+              posterUrl: session.posterUrl ?? null,
             });
             notify(`Auto-downloading ${epLabel}`, 'info');
           }
@@ -1305,6 +1306,7 @@ export function VideoPlayer({
     session.currentEpisodeIndex,
     session.episodeData,
     session.episodes,
+    session.posterUrl,
     session.title,
     settings.autoDeleteWatchedDownloads,
     settings.autoDownloadNextEpisodes,
@@ -3106,6 +3108,7 @@ export function VideoPlayer({
                 url: best.url,
                 headers: best.headers,
                 referer: best.referer,
+                posterUrl: session.posterUrl ?? null,
               });
             }
             return undefined;
@@ -4163,7 +4166,7 @@ export function VideoPlayer({
                 onClick={(e) => e.stopPropagation()}
                 className="flex items-center justify-between bg-gradient-to-b from-black/85 via-black/40 to-transparent px-4 pt-3 pb-6"
               >
-                <div className="flex shrink-0 items-center gap-0.5">
+                <div className="flex shrink-0 items-center">
                   <button
                     type="button"
                     onClick={handleClose}
@@ -4172,16 +4175,6 @@ export function VideoPlayer({
                   >
                     <ArrowLeft className="h-5 w-5" />
                   </button>
-                  {onMinimize && (
-                    <button
-                      type="button"
-                      onClick={onMinimize}
-                      aria-label="Minimize to mini-player"
-                      className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-white/90 active:bg-white/15"
-                    >
-                      <ChevronDown className="h-5 w-5" />
-                    </button>
-                  )}
                 </div>
                 <div className="min-w-0 flex-1 px-3 text-center">
                   {(settings.showPlayerInfo ?? true) && (

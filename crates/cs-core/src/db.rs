@@ -202,6 +202,7 @@ impl Database {
             "profile_id",
             "TEXT NOT NULL DEFAULT 'default'",
         )?;
+        ensure_column_exists(&conn, "downloads", "poster_url", "TEXT")?;
 
         Ok(())
     }
@@ -577,6 +578,15 @@ impl Database {
         Ok(())
     }
 
+    pub fn delete_watch_progress(&self, id: &str) -> Result<()> {
+        let conn = self
+            .conn
+            .lock()
+            .map_err(|e| anyhow!("DB lock poisoned: {e}"))?;
+        conn.execute("DELETE FROM watch_history WHERE id = ?1", params![id])?;
+        Ok(())
+    }
+
     // --- Profiles ---
 
     pub fn list_profiles(&self) -> Result<Vec<UserProfile>> {
@@ -813,7 +823,7 @@ impl Database {
             .map_err(|e| anyhow!("DB lock poisoned: {e}"))?;
         let mut stmt = conn.prepare(
             "SELECT id, title, episode_name, url, output_path, status,
-                    bytes_downloaded, total_bytes, percent, error, created_at
+                    bytes_downloaded, total_bytes, percent, error, created_at, poster_url
              FROM downloads ORDER BY created_at DESC",
         )?;
         let rows = stmt.query_map([], |row| {
@@ -823,6 +833,7 @@ impl Database {
                 id: row.get(0)?,
                 title: row.get(1)?,
                 episode_name: row.get(2)?,
+                poster_url: row.get(11)?,
                 url: row.get(3)?,
                 output_path: row.get(4)?,
                 status: row.get(5)?,
@@ -847,12 +858,13 @@ impl Database {
             .map_err(|e| anyhow!("DB lock poisoned: {e}"))?;
         conn.execute(
             "INSERT INTO downloads (
-                id, title, episode_name, url, output_path, status,
+                id, title, episode_name, poster_url, url, output_path, status,
                 bytes_downloaded, total_bytes, percent, error, created_at
-             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)
+             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)
              ON CONFLICT(id) DO UPDATE SET
                 title = excluded.title,
                 episode_name = excluded.episode_name,
+                poster_url = COALESCE(excluded.poster_url, downloads.poster_url),
                 url = excluded.url,
                 output_path = excluded.output_path,
                 status = excluded.status,
@@ -865,6 +877,7 @@ impl Database {
                 task.id,
                 task.title,
                 task.episode_name,
+                task.poster_url,
                 task.url,
                 task.output_path,
                 task.status,

@@ -255,15 +255,22 @@ object AndroidNativePlayer {
                     okHttpFactory.setDefaultRequestProperties(currentHeaders)
                 }
                 val dsFactory = DefaultDataSource.Factory(act, okHttpFactory)
-                val baseExtractorsFactory = DefaultExtractorsFactory()
-                    .setConstantBitrateSeekingEnabled(true)
-                    .setConstantBitrateSeekingAlwaysEnabled(true)
-                    .setTsExtractorTimestampSearchBytes(2_000_000)
-                    .setTsExtractorFlags(
-                        DefaultTsPayloadReaderFactory.FLAG_ALLOW_NON_IDR_KEYFRAMES or
-                            DefaultTsPayloadReaderFactory.FLAG_DETECT_ACCESS_UNITS
-                    )
-                val extractorsFactory = MatroskaSeekExtractorsFactory(dsFactory, baseExtractorsFactory)
+                val isLocalFile =
+                    url.startsWith("/") || url.startsWith("file://", ignoreCase = true)
+                val extractorsFactory = if (isLocalFile) {
+                    val baseExtractorsFactory = DefaultExtractorsFactory()
+                        .setConstantBitrateSeekingEnabled(true)
+                        .setConstantBitrateSeekingAlwaysEnabled(true)
+                        .setTsExtractorTimestampSearchBytes(2_000_000)
+                        .setTsExtractorFlags(
+                            DefaultTsPayloadReaderFactory.FLAG_ALLOW_NON_IDR_KEYFRAMES or
+                                DefaultTsPayloadReaderFactory.FLAG_DETECT_ACCESS_UNITS
+                        )
+                    MatroskaSeekExtractorsFactory(dsFactory, baseExtractorsFactory)
+                } else {
+                    DefaultExtractorsFactory()
+                        .setConstantBitrateSeekingEnabled(true)
+                }
                 val renderersFactory = DefaultRenderersFactory(act)
                     .setEnableDecoderFallback(true)
                     .setExtensionRendererMode(
@@ -271,9 +278,9 @@ object AndroidNativePlayer {
                         else DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER
                     )
                 val maxBufMs = (bufferLengthSecs * 1000).coerceIn(15_000, 180_000)
-                val minBufMs = (maxBufMs / 3).coerceIn(5_000, 30_000)
+                val minBufMs = (maxBufMs / 4).coerceIn(3_500, 15_000)
                 val loadControlBuilder = DefaultLoadControl.Builder()
-                    .setBufferDurationsMs(minBufMs, maxBufMs, 400, 1_200)
+                    .setBufferDurationsMs(minBufMs, maxBufMs, 250, 900)
                 if (bufferRamMb > 0) {
                     loadControlBuilder.setTargetBufferBytes(bufferRamMb * 1024 * 1024)
                 }
@@ -544,6 +551,8 @@ object AndroidNativePlayer {
             }
         }
     }
+
+    fun isActive(): Boolean = active
 
     fun isActiveAndPlaying(): Boolean = active && (exoPlayer?.playWhenReady == true) && !eofReached
 

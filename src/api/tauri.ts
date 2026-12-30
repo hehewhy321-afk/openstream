@@ -714,6 +714,10 @@ export async function clearWatchHistory(): Promise<void> {
   return call<void>('clear_watch_history');
 }
 
+export async function deleteWatchProgress(id: string): Promise<void> {
+  return call<void>('delete_watch_progress', { id });
+}
+
 // Downloads commands
 export async function listDownloads(): Promise<DownloadTask[]> {
   if (!isTauriEnv()) return [];
@@ -726,6 +730,7 @@ export async function startDownload(params: {
   url: string;
   headers?: Record<string, string> | null;
   referer?: string | null;
+  posterUrl?: string | null;
 }): Promise<DownloadTask> {
   return call<DownloadTask>('start_download', {
     title: params.title,
@@ -733,6 +738,7 @@ export async function startDownload(params: {
     url: params.url,
     headers: params.headers ?? null,
     referer: params.referer ?? null,
+    posterUrl: params.posterUrl ?? null,
   });
 }
 

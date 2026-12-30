@@ -284,7 +284,7 @@ export function StreamExtractorModal({
                   fallbackTimer = window.setTimeout(() => {
                     fallbackTimer = null;
                     launchPlaybackNow(!extractionFinished);
-                  }, 750);
+                  }, 300);
                 }
               }
             },
@@ -500,6 +500,7 @@ export function StreamExtractorModal({
         url: link.url,
         headers: link.headers,
         referer: link.referer,
+        posterUrl: posterUrl ?? null,
       });
       notify('Added to Downloads queue', 'success');
       onClose();

@@ -107,6 +107,7 @@ pub fn run() {
             commands::list_watch_history,
             commands::save_watch_progress,
             commands::clear_watch_history,
+            commands::delete_watch_progress,
             commands::list_profiles,
             commands::save_profile,
             commands::delete_profile,

@@ -1,5 +1,21 @@
 # Changelog
 
+## 2.3.0 — Faster Streaming & Details, Grouped Downloads, Apple Glass Nav, Player & History Polish
+
+### Added
+- **Grouped Downloads Engine & Poster Persistence (`src/utils/downloadGroups.ts`, `crates/cs-core`)**: Added `poster_url` column migration to SQLite `downloads` table, persisted poster URLs from `StreamExtractorModal` & smart auto-downloads, and grouped downloaded titles cleanly with natural episode sorting (`S1E2`, `Episode 5`, `1x02`) and automatic poster lookup/caching.
+- **Single-Row Watch Progress Removal (`delete_watch_progress`)**: Added backend SQLite delete helper and Tauri command to remove individual entries from Continue Watching / watch history.
+- **Continue Watching `⋮` Action Sheet (`src/mobile/MobileHomePage.tsx`)**: Tapping the 3-dot button on any **Pick up where you left off** card now opens an expressive action sheet with **Resume watching**, **View details & episodes**, **Mark as watched**, **Save / Remove from Library**, and **Remove from Continue Watching**.
+
+### Changed
+- **Minimal Grouped Downloads Screen (`src/mobile/MobileDownloadsPage.tsx`)**: Redesigned with a compact single-line storage bar, slim filter chips (`All`, `Active`, `Ready`, `Failed`), compact active progress rows, **one minimal poster card per movie/series** (no raw filesystem paths), and a **Series Episodes Bottom Sheet** with **Play next**, per-episode Play/Cast/Retry/Delete, and **Delete all**.
+- **Apple Liquid Glass Bottom Navigation (`src/mobile/MobileBottomNav.tsx`, `src/index.css`)**: Upgraded the floating dock to `.cs-apple-glass-dock` with frosted translucent layering, specular top highlight, `blur(30px) saturate(210%)`, crisp light-mode styling, and frosted active capsule pills (`.cs-apple-glass-pill-active`) with accent-tinted icons.
+- **Video Player Top Bar (`src/components/VideoPlayer.tsx`)**: Removed the duplicate top-left `ChevronDown` minimize button so only a single back arrow (`ArrowLeft`) is shown; minimizing remains available via Android Back and the `Playback` settings sheet.
+
+### Performance
+- **Faster Streaming Startup (`AndroidNativePlayer.kt`, `StreamExtractorModal.tsx`)**: Scoped heavy `MatroskaSeekExtractorsFactory` and 2 MB MPEG-TS timestamp search strictly to local downloaded files (`/` and `file://`), using fast `DefaultExtractorsFactory` for HTTP proxy streams; lowered `DefaultLoadControl` playback thresholds (`bufferForPlaybackMs = 250`, `bufferForPlaybackAfterRebufferMs = 900`) and reduced auto-play fallback delay from `750ms` to `300ms`.
+- **Smooth Details Opening & Reduced IPC Load (`MainActivity.kt`, `AppContext.tsx`, `MobileDetailsPage.tsx`)**: Switched the tilt sensor to `SENSOR_DELAY_UI`, paused sensor IPC completely while video playback is active, raced up to 6 providers in `openUnifiedItem` with a 10-minute match cache and `3200ms` deadline, added 5-minute LRU caches + frame-1 hero preview rendering on Details, and deferred smart recommendation fetches by `500ms`.
+
 ## 2.2.0 — 5-Tab Auto-Hide Navigation, 3D Tilt Hero, Offline Seek Fix, Rich Stats & Expanded Settings
 
 ### Added

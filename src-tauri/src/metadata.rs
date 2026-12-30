@@ -578,6 +578,7 @@ pub async fn enrich_media_metadata(
 
     if let Some(cm) = cinemeta_opt {
         sources.push("cinemeta");
+        result.poster_url = cm.poster_url;
         result.backdrop_url = cm.backdrop_url;
         result.logo_url = cm.logo_url;
         result.imdb_id = cm.imdb_id;
@@ -1126,6 +1127,7 @@ fn is_season_episode_marker(lower: &str) -> bool {
 
 struct PartialMetadata {
     actors: Vec<EnrichedActor>,
+    poster_url: Option<String>,
     backdrop_url: Option<String>,
     logo_url: Option<String>,
     imdb_id: Option<String>,
@@ -1249,6 +1251,7 @@ async fn fetch_tvmaze_show(client: &reqwest::Client, title: &str) -> Option<Part
 
     Some(PartialMetadata {
         actors,
+        poster_url: None,
         backdrop_url: None,
         logo_url: None,
         imdb_id: show.externals.and_then(|e| clean_non_empty(e.imdb)),
@@ -1325,6 +1328,7 @@ struct CinemetaMeta {
     #[serde(rename = "moviedb_id")]
     moviedb_id: Option<i64>,
     name: Option<String>,
+    poster: Option<String>,
     background: Option<String>,
     logo: Option<String>,
     description: Option<String>,
@@ -1457,6 +1461,7 @@ async fn fetch_cinemeta(
         matched_title,
         metadata: PartialMetadata {
             actors,
+            poster_url: clean_non_empty(meta.poster).map(upgrade_https),
             backdrop_url: clean_non_empty(meta.background).map(upgrade_https),
             logo_url: clean_non_empty(meta.logo).map(upgrade_https),
             imdb_id: resolved_imdb,

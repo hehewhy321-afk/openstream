@@ -357,6 +357,7 @@ fn test_sqlite_crud_all_tables() {
         id: "dl-1".into(),
         title: "Video".into(),
         episode_name: None,
+        poster_url: Some("https://cdn/poster.jpg".into()),
         url: "https://cdn/v.mp4".into(),
         output_path: "/tmp/v.mp4".into(),
         status: "queued".into(),
@@ -546,6 +547,7 @@ async fn test_download_manager_direct_and_cancel() {
             tmp.path(),
             Some(headers),
             Some("https://custom.ref/".into()),
+            None,
         )
         .await
         .unwrap();
@@ -578,6 +580,7 @@ async fn test_download_manager_direct_and_cancel() {
             Some("Ep 1".into()),
             format!("{base}/slow.mp4"),
             tmp.path(),
+            None,
             None,
             None,
         )
@@ -1182,6 +1185,7 @@ async fn test_download_manager_retry_failed_download() {
             tmp.path(),
             None,
             None,
+            None,
         )
         .await
         .unwrap();
@@ -1269,4 +1273,61 @@ fn test_sqlite_stremio_addons_and_reminders() {
     assert_eq!(db.list_reminders().unwrap().len(), 1);
     assert!(!db.toggle_reminder(&rem).unwrap());
     assert!(db.list_reminders().unwrap().is_empty());
+}
+
+#[test]
+fn test_delete_watch_progress_and_download_poster_url() {
+    let db = Database::open_in_memory().unwrap();
+
+    let mk = |id: &str, title: &str| WatchProgress {
+        id: id.into(),
+        api_name: "P1".into(),
+        media_url: format!("/{id}"),
+        episode_data: format!("ep-{id}"),
+        title: title.into(),
+        episode_name: Some("Ep 1".into()),
+        season: Some(1),
+        episode: Some(1),
+        poster_url: Some("https://cdn/p.jpg".into()),
+        position_secs: 120.0,
+        duration_secs: 1200.0,
+        updated_at: 1000,
+        profile_id: "default".into(),
+    };
+    db.upsert_watch_progress(&mk("a", "Show A")).unwrap();
+    db.upsert_watch_progress(&mk("b", "Show B")).unwrap();
+    assert_eq!(db.list_watch_history().unwrap().len(), 2);
+
+    db.delete_watch_progress("a").unwrap();
+    let remaining = db.list_watch_history().unwrap();
+    assert_eq!(remaining.len(), 1);
+    assert_eq!(remaining[0].id, "b");
+
+    let dl = DownloadTask {
+        id: "dl-poster".into(),
+        title: "Poster Show".into(),
+        episode_name: Some("Ep 1".into()),
+        poster_url: Some("https://cdn/poster.jpg".into()),
+        url: "https://cdn/ep1.mp4".into(),
+        output_path: "/tmp/ep1.mp4".into(),
+        status: "completed".into(),
+        bytes_downloaded: 1024,
+        total_bytes: Some(1024),
+        percent: 100.0,
+        error: None,
+        created_at: 2000,
+    };
+    db.upsert_download(&dl).unwrap();
+    let listed = db.list_downloads().unwrap();
+    assert_eq!(listed[0].poster_url.as_deref(), Some("https://cdn/poster.jpg"));
+
+    // Updating without poster_url preserves existing poster_url
+    let mut updated = dl.clone();
+    updated.poster_url = None;
+    updated.percent = 100.0;
+    db.upsert_download(&updated).unwrap();
+    assert_eq!(
+        db.list_downloads().unwrap()[0].poster_url.as_deref(),
+        Some("https://cdn/poster.jpg")
+    );
 }

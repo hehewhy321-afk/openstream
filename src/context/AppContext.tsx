@@ -349,6 +349,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
   activeProviderRef.current = activeProvider;
   const settingsRef = useRef<AppSettings>(DEFAULT_APP_SETTINGS);
   settingsRef.current = settings;
+  const unifiedMatchCacheRef = useRef<
+    Map<string, { ts: number; item: SearchItem }>
+  >(new Map());
 
   const dismissToast = useCallback((id: number) => {
     setToasts((prev) => prev.filter((t) => t.id !== id));
@@ -1075,39 +1078,86 @@ export function AppProvider({ children }: { children: ReactNode }) {
         setActiveTab('extensions');
         return;
       }
+      const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, '');
+      const targetNorm = norm(item.name);
+      const cacheKey = `${activeProviderRef.current}::${targetNorm}::${item.year ?? ''}`;
+      const cached = unifiedMatchCacheRef.current.get(cacheKey);
+      if (cached && Date.now() - cached.ts < 600_000) {
+        openMediaDetails(cached.item.apiName, cached.item.url, {
+          ...cached.item,
+          posterUrl: cached.item.posterUrl ?? item.posterUrl,
+          rating: cached.item.rating ?? item.rating,
+          year: cached.item.year ?? item.year,
+        });
+        return;
+      }
+
       notify(`Finding streams for "${item.name}"...`, 'info');
       const ordered = [...enabledProviders].sort((a, b) => {
         if (a.name === activeProviderRef.current) return -1;
         if (b.name === activeProviderRef.current) return 1;
         return 0;
       });
-      const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, '');
-      const targetNorm = norm(item.name);
-      // Search up to 6 enabled providers in parallel for fast cross-source matching.
+      // Race up to 6 enabled providers simultaneously: resolve as soon as a strong match
+      // arrives (score >= 10), or return the best match seen within 3200ms.
       const candidates = ordered.slice(0, 6);
-      const settled = await Promise.allSettled(
-        candidates.map((prov) =>
-          api.searchProvider(prov.name, item.name).then((hits) => ({ prov, hits })),
-        ),
-      );
-      let bestMatch: SearchItem | null = null;
-      let bestScore = -1;
-      for (const res of settled) {
-        if (res.status !== 'fulfilled' || !res.value.hits.length) continue;
-        for (const h of res.value.hits) {
-          const hn = norm(h.name);
-          let score = 0;
-          if (hn === targetNorm) score += 10;
-          else if (hn.includes(targetNorm) || targetNorm.includes(hn)) score += 5;
-          if (item.year && h.year && Math.abs(h.year - item.year) <= 1) score += 4;
-          if (res.value.prov.name === activeProviderRef.current) score += 2;
-          if (score > bestScore) {
-            bestScore = score;
-            bestMatch = h;
-          }
+      const bestMatch = await new Promise<SearchItem | null>((resolve) => {
+        let settledCount = 0;
+        let resolved = false;
+        let currentBest: SearchItem | null = null;
+        let currentBestScore = -1;
+
+        const finish = (match: SearchItem | null) => {
+          if (resolved) return;
+          resolved = true;
+          window.clearTimeout(deadlineTimer);
+          resolve(match);
+        };
+
+        const deadlineTimer = window.setTimeout(() => {
+          finish(currentBest);
+        }, 3200);
+
+        for (const prov of candidates) {
+          api
+            .searchProvider(prov.name, item.name)
+            .then((hits) => {
+              if (resolved || !hits?.length) return;
+              for (const h of hits) {
+                const hn = norm(h.name);
+                let score = 0;
+                if (hn === targetNorm) score += 10;
+                else if (hn.includes(targetNorm) || targetNorm.includes(hn)) score += 5;
+                if (item.year && h.year && Math.abs(h.year - item.year) <= 1) score += 4;
+                if (prov.name === activeProviderRef.current) score += 2;
+                if (score > currentBestScore) {
+                  currentBestScore = score;
+                  currentBest = h;
+                }
+              }
+              if (currentBest && currentBestScore >= 10) {
+                finish(currentBest);
+              }
+            })
+            .catch(() => {
+              // ignore individual provider error while racing others
+            })
+            .finally(() => {
+              settledCount += 1;
+              if (settledCount >= candidates.length) {
+                finish(currentBest);
+              }
+            });
         }
-      }
+      });
+
       if (bestMatch) {
+        unifiedMatchCacheRef.current.set(cacheKey, { ts: Date.now(), item: bestMatch });
+        while (unifiedMatchCacheRef.current.size > 40) {
+          const oldest = unifiedMatchCacheRef.current.keys().next().value;
+          if (oldest) unifiedMatchCacheRef.current.delete(oldest);
+          else break;
+        }
         openMediaDetails(bestMatch.apiName, bestMatch.url, {
           ...bestMatch,
           posterUrl: bestMatch.posterUrl ?? item.posterUrl,

@@ -158,7 +158,7 @@ class MainActivity : TauriActivity(), SensorEventListener {
         super.onResume()
         tiltSensor?.let { sensor ->
             tiltResting = false
-            sensorManager?.registerListener(this, sensor, SensorManager.SENSOR_DELAY_GAME)
+            sensorManager?.registerListener(this, sensor, SensorManager.SENSOR_DELAY_UI)
         }
     }
 
@@ -172,8 +172,10 @@ class MainActivity : TauriActivity(), SensorEventListener {
     }
 
     override fun onSensorChanged(event: SensorEvent) {
+        if (AndroidNativePlayer.isActive()) return
         val wv = trackedWebView ?: return
         val now = System.currentTimeMillis()
+        if (now - lastTiltPushMs < 65L) return
         val sideways = event.values[0] / SensorManager.GRAVITY_EARTH
         val upright = event.values[1] / SensorManager.GRAVITY_EARTH
         val display = (getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager)?.getDisplay(Display.DEFAULT_DISPLAY)
@@ -192,10 +194,9 @@ class MainActivity : TauriActivity(), SensorEventListener {
         restTiltY += (down - restTiltY) * 0.02f
         val nextX = ((across - restTiltX) * 3f).coerceIn(-1f, 1f)
         val nextY = ((down - restTiltY) * 3f).coerceIn(-1f, 1f)
-        if (kotlin.math.abs(nextX - tiltX) < 0.012f && kotlin.math.abs(nextY - tiltY) < 0.012f) return
+        if (kotlin.math.abs(nextX - tiltX) < 0.025f && kotlin.math.abs(nextY - tiltY) < 0.025f) return
         tiltX += (nextX - tiltX) * 0.16f
         tiltY += (nextY - tiltY) * 0.16f
-        if (now - lastTiltPushMs < 32L) return
         lastTiltPushMs = now
         val sx = String.format(java.util.Locale.US, "%.3f", tiltX)
         val sy = String.format(java.util.Locale.US, "%.3f", tiltY)

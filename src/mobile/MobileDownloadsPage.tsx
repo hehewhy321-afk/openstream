@@ -1,27 +1,64 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Cast,
+  ChevronRight,
   Download,
+  Film,
   Link2,
   Loader2,
   Play,
   RotateCw,
   Trash2,
+  Tv,
   X,
   XCircle,
 } from 'lucide-react';
 import * as api from '../api/tauri';
-import { ScallopedBadge } from '../components/ExpressivePrimitives';
 import { CastSheetModal, type CastMediaPayload } from '../components/CastSheetModal';
+import { ScallopedBadge } from '../components/ExpressivePrimitives';
+import { ProxiedImage } from '../components/ProxiedImage';
 import { useApp } from '../context/AppContext';
 import type { DownloadTask, StorageStats } from '../types/cloudstream';
 import { useChromeAutoHide } from '../utils/chromeScroll';
+import {
+  groupDownloads,
+  normalizeDownloadGroupKey,
+  type DownloadGroup,
+} from '../utils/downloadGroups';
 import { extractErrorMessage, formatBytes } from '../utils/format';
 
-type DownloadFilter = 'all' | 'active' | 'completed' | 'failed';
+type DownloadFilter = 'all' | 'active' | 'ready' | 'failed';
+
+const POSTER_CACHE_KEY = 'cs_dl_poster_cache_v1';
+
+function readPosterCache(): Record<string, string> {
+  try {
+    const raw = localStorage.getItem(POSTER_CACHE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as unknown;
+    return parsed && typeof parsed === 'object' ? (parsed as Record<string, string>) : {};
+  } catch {
+    return {};
+  }
+}
+
+function writePosterCache(cache: Record<string, string>) {
+  try {
+    localStorage.setItem(POSTER_CACHE_KEY, JSON.stringify(cache));
+  } catch {
+    // ignore storage quota errors
+  }
+}
 
 export function MobileDownloadsPage() {
-  const { startPlayback, notify, mobileChromeHidden } = useApp();
+  const {
+    startPlayback,
+    notify,
+    library,
+    watchHistory,
+    mobileChromeHidden,
+    setMobileChromeHidden,
+  } = useApp();
   const { onScroll: onChromeScroll } = useChromeAutoHide();
   const [tasks, setTasks] = useState<DownloadTask[]>([]);
   const [stats, setStats] = useState<StorageStats | null>(null);
@@ -31,8 +68,21 @@ export function MobileDownloadsPage() {
   const [streamUrl, setStreamUrl] = useState('');
   const [busyId, setBusyId] = useState<string | null>(null);
   const [castMedia, setCastMedia] = useState<CastMediaPayload | null>(null);
+  const [selectedGroupKey, setSelectedGroupKey] = useState<string | null>(null);
+  const [posterCache, setPosterCache] = useState<Record<string, string>>(() =>
+    readPosterCache(),
+  );
+  const fetchingPostersRef = useRef<Set<string>>(new Set());
 
-  // Register Downloads sub-back handler so Back closes cast/network modal first.
+  // Hide dock/FAB while any bottom sheet or modal is open.
+  useEffect(() => {
+    if (selectedGroupKey || castMedia || networkOpen) {
+      setMobileChromeHidden(true);
+      return () => setMobileChromeHidden(false);
+    }
+  }, [castMedia, networkOpen, selectedGroupKey, setMobileChromeHidden]);
+
+  // Register Downloads sub-back handler so Android Back closes sheets first.
   useEffect(() => {
     const win = window as unknown as {
       __csMobileSubBackMap?: Record<string, (() => boolean) | undefined>;
@@ -41,6 +91,10 @@ export function MobileDownloadsPage() {
     win.__csMobileSubBackMap.downloads = () => {
       if (castMedia) {
         setCastMedia(null);
+        return true;
+      }
+      if (selectedGroupKey) {
+        setSelectedGroupKey(null);
         return true;
       }
       if (networkOpen) {
@@ -52,7 +106,7 @@ export function MobileDownloadsPage() {
     return () => {
       if (win.__csMobileSubBackMap) delete win.__csMobileSubBackMap.downloads;
     };
-  }, [castMedia, networkOpen]);
+  }, [castMedia, networkOpen, selectedGroupKey]);
 
   const loadData = useCallback(async () => {
     try {
@@ -75,38 +129,114 @@ export function MobileDownloadsPage() {
     return () => window.clearInterval(id);
   }, [loadData]);
 
+  const groups = useMemo(() => groupDownloads(tasks), [tasks]);
+
+  // Close series sheet automatically if all episodes inside it were deleted.
+  useEffect(() => {
+    if (selectedGroupKey && !groups.some((g) => g.key === selectedGroupKey)) {
+      setSelectedGroupKey(null);
+    }
+  }, [groups, selectedGroupKey]);
+
+  const selectedGroup = useMemo(
+    () => (selectedGroupKey ? groups.find((g) => g.key === selectedGroupKey) ?? null : null),
+    [groups, selectedGroupKey],
+  );
+
+  // Build quick poster lookup from library and watchHistory.
+  const localPosterLookup = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const item of library) {
+      if (item.posterUrl) {
+        map.set(normalizeDownloadGroupKey(item.name), item.posterUrl);
+      }
+    }
+    for (const wp of watchHistory) {
+      if (wp.posterUrl) {
+        const key = normalizeDownloadGroupKey(wp.title);
+        if (!map.has(key)) map.set(key, wp.posterUrl);
+      }
+    }
+    return map;
+  }, [library, watchHistory]);
+
+  const resolvePoster = useCallback(
+    (group: DownloadGroup): string | null => {
+      return (
+        group.posterUrl ||
+        localPosterLookup.get(group.key) ||
+        posterCache[group.key] ||
+        null
+      );
+    },
+    [localPosterLookup, posterCache],
+  );
+
+  // Lazily fetch missing posters via metadata enrichment and persist in localStorage.
+  useEffect(() => {
+    if (!api.isTauriEnv() || groups.length === 0) return;
+    let cancelled = false;
+
+    for (const group of groups) {
+      if (resolvePoster(group)) continue;
+      if (fetchingPostersRef.current.has(group.key)) continue;
+      fetchingPostersRef.current.add(group.key);
+      api
+        .enrichMediaMetadata({
+          title: group.title,
+          tvType: group.isSeries ? 'TvSeries' : 'Movie',
+        })
+        .then((meta) => {
+          const found = meta?.posterUrl || meta?.backdropUrl || null;
+          if (!found || cancelled) return;
+          setPosterCache((prev) => {
+            if (prev[group.key] === found) return prev;
+            const next = { ...prev, [group.key]: found };
+            writePosterCache(next);
+            return next;
+          });
+        })
+        .catch(() => {});
+    }
+
+    return () => {
+      cancelled = true;
+    };
+  }, [groups, resolvePoster]);
+
+  const activeTasks = useMemo(
+    () =>
+      tasks
+        .filter((t) => t.status === 'queued' || t.status === 'downloading')
+        .sort((a, b) => (a.status === 'downloading' ? -1 : b.status === 'downloading' ? 1 : b.createdAt - a.createdAt)),
+    [tasks],
+  );
+
   const counts = useMemo(() => {
-    const active = tasks.filter((t) => t.status === 'queued' || t.status === 'downloading').length;
-    const completed = tasks.filter((t) => t.status === 'completed').length;
+    const active = activeTasks.length;
+    const ready = groups.filter((g) => g.completedCount > 0).length;
     const failed = tasks.filter((t) => t.status === 'failed' || t.status === 'cancelled').length;
-    return { all: tasks.length, active, completed, failed };
-  }, [tasks]);
+    return { all: groups.length, active, ready, failed };
+  }, [activeTasks.length, groups, tasks]);
 
-  const visibleTasks = useMemo(() => {
-    const sorted = [...tasks].sort((a, b) => {
-      const rank = (s: DownloadTask['status']) =>
-        s === 'downloading' ? 0 : s === 'queued' ? 1 : s === 'completed' ? 2 : 3;
-      const diff = rank(a.status) - rank(b.status);
-      return diff !== 0 ? diff : b.createdAt - a.createdAt;
-    });
-    if (filter === 'active') {
-      return sorted.filter((t) => t.status === 'queued' || t.status === 'downloading');
-    }
-    if (filter === 'completed') {
-      return sorted.filter((t) => t.status === 'completed');
-    }
-    if (filter === 'failed') {
-      return sorted.filter((t) => t.status === 'failed' || t.status === 'cancelled');
-    }
-    return sorted;
-  }, [filter, tasks]);
+  const visibleGroups = useMemo(() => {
+    if (filter === 'active') return groups.filter((g) => g.activeCount > 0);
+    if (filter === 'ready') return groups.filter((g) => g.completedCount > 0);
+    if (filter === 'failed') return groups.filter((g) => g.failedCount > 0);
+    return groups;
+  }, [filter, groups]);
 
+  const totalTaskBytes = useMemo(
+    () => groups.reduce((acc, g) => acc + g.totalBytes, 0),
+    [groups],
+  );
+  const dlBytes = Math.max(stats?.downloadsBytes ?? 0, totalTaskBytes);
   const appBytes = stats
-    ? stats.dbBytes + stats.pluginsBytes + stats.dexCacheBytes + stats.downloadsBytes
-    : 0;
-  const appPct = Math.min(
+    ? stats.dbBytes + stats.pluginsBytes + stats.dexCacheBytes + dlBytes
+    : dlBytes;
+  const dlPct = Math.min(
     100,
-    Math.max(appBytes > 0 ? 4 : 0, Math.round((appBytes / (10 * 1024 * 1024 * 1024)) * 100)),
+    Math.max(dlBytes > 0 ? 4 : 0, Math.round((dlBytes / (10 * 1024 * 1024 * 1024)) * 100)),
   );
 
   const handlePlayNetwork = (e: React.FormEvent) => {
@@ -152,7 +282,7 @@ export function MobileDownloadsPage() {
     setBusyId(id);
     try {
       await api.retryDownload(id);
-      notify('Retrying download...', 'info');
+      notify('Retrying download…', 'info');
       await loadData();
     } catch (err) {
       notify(extractErrorMessage(err), 'error');
@@ -173,6 +303,22 @@ export function MobileDownloadsPage() {
     }
   };
 
+  const handleDeleteGroup = async (group: DownloadGroup) => {
+    setBusyId(`group:${group.key}`);
+    try {
+      for (const t of group.tasks) {
+        await api.deleteDownload(t.id).catch(() => {});
+      }
+      setSelectedGroupKey(null);
+      notify(`Deleted ${group.title}`, 'info');
+      await loadData();
+    } catch (err) {
+      notify(extractErrorMessage(err), 'error');
+    } finally {
+      setBusyId(null);
+    }
+  };
+
   const handleClearFailed = async () => {
     const targets = tasks.filter((t) => t.status === 'failed' || t.status === 'cancelled');
     if (targets.length === 0) return;
@@ -183,11 +329,12 @@ export function MobileDownloadsPage() {
     await loadData();
   };
 
-  const playOfflineTask = (task: DownloadTask) => {
+  const playOfflineTask = (task: DownloadTask, posterUrl?: string | null) => {
     startPlayback({
       apiName: 'Offline',
       mediaUrl: task.outputPath,
       title: task.title,
+      posterUrl: posterUrl ?? task.posterUrl ?? null,
       episodeName: task.episodeName,
       episodeData: task.outputPath,
       links: [
@@ -206,68 +353,93 @@ export function MobileDownloadsPage() {
     });
   };
 
+  const handleGroupPrimaryTap = (group: DownloadGroup) => {
+    if (group.isSeries) {
+      setSelectedGroupKey(group.key);
+      return;
+    }
+    const task = group.tasks[0];
+    if (!task) return;
+    if (task.status === 'completed') {
+      playOfflineTask(task, resolvePoster(group));
+    } else if (task.status === 'failed' || task.status === 'cancelled') {
+      void handleRetry(task.id);
+    }
+  };
+
+  const getNextEpisodeToPlay = (group: DownloadGroup): DownloadTask | null => {
+    if (group.completedTasks.length === 0) return null;
+    // Try matching most recent watchHistory item for this title
+    const normTitle = group.key;
+    const latestHist = watchHistory
+      .filter((wp) => normalizeDownloadGroupKey(wp.title) === normTitle)
+      .sort((a, b) => b.updatedAt - a.updatedAt)[0];
+    if (latestHist?.episodeName) {
+      const match = group.completedTasks.find(
+        (t) =>
+          (t.episodeName || '').toLowerCase() === latestHist.episodeName?.toLowerCase() ||
+          t.outputPath === latestHist.mediaUrl,
+      );
+      if (match) return match;
+    }
+    return group.completedTasks[0];
+  };
+
   return (
     <div className="relative flex h-full flex-col bg-[var(--bg-stage)] text-[var(--text-primary)]">
-      {/* Top Internal Storage bar */}
+      {/* Minimal Header + Single-Line Storage Bar */}
       <div
         style={{ paddingTop: 'calc(var(--cs-inset-top, 38px) + 10px)' }}
         className="px-4 pb-3"
       >
-        <div className="mb-2 flex items-center justify-between">
-          <div>
-            <h1 className="text-lg font-bold tracking-tight text-[var(--text-primary)]">
-              Downloads
-            </h1>
-            <p className="text-[11px] text-[var(--text-secondary)]">
-              Internal Storage • {formatBytes(appBytes)}
-            </p>
+        <div className="flex items-baseline justify-between gap-3">
+          <h1 className="font-display text-[24px] font-black tracking-tight text-[var(--text-primary)]">
+            Downloads
+          </h1>
+          <div className="flex items-center gap-2">
+            {counts.failed > 0 && (
+              <button
+                type="button"
+                onClick={() => void handleClearFailed()}
+                className="rounded-full bg-rose-500/12 px-2.5 py-1 text-[11px] font-semibold text-rose-400 active:scale-95"
+              >
+                Clear failed
+              </button>
+            )}
+            <span className="text-[12px] font-semibold text-[var(--text-secondary)]">
+              {formatBytes(dlBytes)} saved
+            </span>
           </div>
-          {counts.failed > 0 && (
-            <button
-              type="button"
-              onClick={() => void handleClearFailed()}
-              className="rounded-full bg-[var(--bg-control)] px-3 py-1.5 text-[11px] font-semibold text-rose-400 active:scale-95"
-            >
-              Clear Failed
-            </button>
-          )}
         </div>
-        <div className="h-2.5 w-full overflow-hidden rounded-full bg-[var(--bg-control)]">
-          <div
-            className="h-full rounded-full bg-[var(--accent-brand)] transition-[width]"
-            style={{ width: `${appPct}%` }}
-          />
-        </div>
-        <div className="mt-2 flex flex-wrap items-center gap-3 text-[11px] text-[var(--text-secondary)]">
-          <span className="inline-flex items-center gap-1.5">
-            <span className="h-2 w-2 rounded-full bg-[var(--accent-brand)]" />
-            App • {formatBytes(appBytes)}
-          </span>
-          <span className="inline-flex items-center gap-1.5">
-            <span className="h-2 w-2 rounded-full bg-[var(--text-primary)]" />
-            Downloads • {formatBytes(stats?.downloadsBytes ?? 0)}
-          </span>
-          <span className="inline-flex items-center gap-1.5">
-            <span className="h-2 w-2 rounded-full bg-[var(--text-muted)]" />
-            Plugins • {formatBytes(stats?.pluginsBytes ?? 0)}
+
+        {/* Single-line compact storage indicator */}
+        <div className="mt-2.5 flex items-center gap-2.5">
+          <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-[var(--bg-control)]">
+            <div
+              className="h-full rounded-full bg-[var(--accent-brand)] transition-[width] duration-300"
+              style={{ width: `${dlPct}%` }}
+            />
+          </div>
+          <span className="shrink-0 text-[10.5px] font-medium text-[var(--text-muted)]">
+            {formatBytes(appBytes)} app total
           </span>
         </div>
 
-        {/* Filter pills */}
+        {/* Slim Filter Chips */}
         <div className="no-scrollbar mt-3 flex items-center gap-2 overflow-x-auto">
           {(
             [
-              ['all', `All (${counts.all})`],
-              ['active', `Active (${counts.active})`],
-              ['completed', `Completed (${counts.completed})`],
-              ['failed', `Failed (${counts.failed})`],
+              ['all', `All${counts.all > 0 ? ` · ${counts.all}` : ''}`],
+              ['active', `Active${counts.active > 0 ? ` · ${counts.active}` : ''}`],
+              ['ready', `Ready${counts.ready > 0 ? ` · ${counts.ready}` : ''}`],
+              ['failed', `Failed${counts.failed > 0 ? ` · ${counts.failed}` : ''}`],
             ] as Array<[DownloadFilter, string]>
           ).map(([id, label]) => (
             <button
               key={id}
               type="button"
               onClick={() => setFilter(id)}
-              className={`shrink-0 rounded-full px-3.5 py-1.5 text-xs font-semibold transition-colors ${
+              className={`shrink-0 rounded-full px-3.5 py-1.5 text-[12px] font-semibold transition-colors ${
                 filter === id
                   ? 'bg-[var(--accent-brand)] font-bold text-[#14171C]'
                   : 'bg-[var(--bg-control)] text-[var(--text-secondary)]'
@@ -279,196 +451,464 @@ export function MobileDownloadsPage() {
         </div>
       </div>
 
-      {/* Main Downloads List */}
-      <div onScroll={onChromeScroll} className="flex-1 overflow-y-auto px-4 pb-28">
+      {/* Main Content */}
+      <div onScroll={onChromeScroll} className="flex-1 overflow-y-auto px-4 pb-32">
         {loading ? (
-          <div className="flex flex-col items-center justify-center py-20 text-[var(--text-secondary)]">
+          <div className="flex flex-col items-center justify-center py-24 text-[var(--text-secondary)]">
             <Loader2 className="mb-2 h-6 w-6 animate-spin text-[var(--accent-brand)]" />
-            <span className="text-xs">Loading downloads...</span>
+            <span className="text-xs">Loading downloads…</span>
           </div>
-        ) : visibleTasks.length === 0 ? (
+        ) : visibleGroups.length === 0 && (filter !== 'active' || activeTasks.length === 0) ? (
           <div className="flex flex-col items-center justify-center py-24 text-center">
-            <ScallopedBadge bg="#30416e" color="#dce6ff" size={132}>
-              <span className="flex h-12 w-12 items-center justify-center rounded-full bg-[#dce6ff] text-[#1e2d52]">
-                <Download className="h-6 w-6" />
+            <ScallopedBadge bg="#30416e" color="#dce6ff" size={120}>
+              <span className="flex h-11 w-11 items-center justify-center rounded-full bg-[#dce6ff] text-[#1e2d52]">
+                <Download className="h-5.5 w-5.5" />
               </span>
             </ScallopedBadge>
-            <p className="font-display mt-6 text-[22px] font-black text-[var(--text-primary)]">
-              {filter === 'all' ? 'nothing downloaded yet' : `nothing ${filter} yet`}
+            <p className="font-display mt-5 text-[21px] font-black text-[var(--text-primary)]">
+              {filter === 'all' ? 'nothing downloaded yet' : `nothing ${filter} right now`}
             </p>
-            <p className="mt-2 max-w-[270px] text-[13px] leading-relaxed text-[var(--text-secondary)]">
-              going somewhere with no internet? tap Download on a movie or episode first, future you will be happy
+            <p className="mt-1.5 max-w-[260px] text-[13px] leading-relaxed text-[var(--text-secondary)]">
+              Tap Download on any movie or episode to watch offline without buffering.
             </p>
           </div>
         ) : (
           <div className="space-y-3 pt-1">
-            {visibleTasks.map((task) => {
-              const isActive = task.status === 'queued' || task.status === 'downloading';
-              const isDone = task.status === 'completed';
-              const isFailed = task.status === 'failed' || task.status === 'cancelled';
-              const pct =
-                task.totalBytes && task.totalBytes > 0
-                  ? Math.min(100, (task.bytesDownloaded / task.totalBytes) * 100)
-                  : Math.min(100, Math.max(0, task.percent || 0));
-              const busy = busyId === task.id;
-
-              return (
-                <div
-                  key={task.id}
-                  className="rounded-2xl bg-[var(--bg-card)] p-3.5 ring-1 ring-[var(--border-hairline)]"
-                >
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="min-w-0 flex-1">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <h3 className="truncate text-sm font-semibold text-[var(--text-primary)]">
-                          {task.title}
-                        </h3>
-                        <span
-                          className={`rounded-md px-2 py-0.5 text-[10px] font-bold uppercase ${
-                            isDone
-                              ? 'bg-emerald-500/15 text-emerald-400'
-                              : task.status === 'failed'
-                              ? 'bg-rose-500/15 text-rose-400'
-                              : task.status === 'cancelled'
-                              ? 'bg-slate-500/20 text-slate-400'
-                              : 'bg-[var(--accent-brand-soft)] text-[var(--accent-brand)]'
-                          }`}
-                        >
-                          {task.status}
-                        </span>
-                      </div>
-                      {task.episodeName && (
-                        <p className="mt-0.5 truncate text-xs text-[var(--text-secondary)]">
-                          {task.episodeName}
-                        </p>
-                      )}
-                      <p className="mt-1 truncate font-mono text-[10.5px] text-[var(--text-muted)]">
-                        {task.outputPath}
-                      </p>
-                    </div>
-
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={() => void handleDelete(task.id)}
-                      aria-label="Delete download"
-                      className="rounded-full p-2 text-[var(--text-muted)] active:bg-rose-500/15 active:text-rose-400 disabled:opacity-40"
+            {/* Compact Active Progress Rows */}
+            {(filter === 'all' || filter === 'active') && activeTasks.length > 0 && (
+              <div className="space-y-2 pb-1">
+                <p className="px-0.5 text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
+                  Downloading now
+                </p>
+                {activeTasks.map((task) => {
+                  const pct =
+                    task.totalBytes && task.totalBytes > 0
+                      ? Math.min(100, (task.bytesDownloaded / task.totalBytes) * 100)
+                      : Math.min(100, Math.max(0, task.percent || 0));
+                  const busy = busyId === task.id;
+                  return (
+                    <div
+                      key={`active-${task.id}`}
+                      className="rounded-2xl bg-[var(--bg-card)] px-3.5 py-3 ring-1 ring-[var(--border-hairline)]"
                     >
-                      <Trash2 className="h-4 w-4" />
-                    </button>
-                  </div>
-
-                  {/* Progress bar */}
-                  <div className="mt-3">
-                    <div className="mb-1 flex items-center justify-between text-[11px] text-[var(--text-secondary)]">
-                      <span>
-                        {formatBytes(task.bytesDownloaded)}
-                        {task.totalBytes ? ` / ${formatBytes(task.totalBytes)}` : ''}
-                      </span>
-                      <span className="font-mono font-bold text-[var(--text-primary)]">
-                        {pct.toFixed(1)}%
-                      </span>
-                    </div>
-                    <div className="h-1.5 w-full overflow-hidden rounded-full bg-[var(--bg-control)]">
-                      <div
-                        className={`h-full transition-all duration-300 ${
-                          isDone
-                            ? 'bg-emerald-500'
-                            : task.status === 'failed'
-                            ? 'bg-rose-500'
-                            : task.status === 'cancelled'
-                            ? 'bg-slate-500'
-                            : 'bg-[var(--accent-brand)]'
-                        }`}
-                        style={{ width: `${pct}%` }}
-                      />
-                    </div>
-                  </div>
-
-                  {task.error && (
-                    <p className="mt-2 rounded-lg bg-rose-500/10 px-2.5 py-1.5 text-[11px] text-rose-300">
-                      {task.error}
-                    </p>
-                  )}
-
-                  {/* Row Actions */}
-                  <div className="mt-3 flex flex-wrap items-center gap-2">
-                    {isDone && (
-                      <>
+                      <div className="flex items-center justify-between gap-3">
+                        <div className="min-w-0 flex-1">
+                          <p className="truncate text-[13px] font-bold text-[var(--text-primary)]">
+                            {task.title}
+                            {task.episodeName ? (
+                              <span className="font-medium text-[var(--text-secondary)]">
+                                {' '}· {task.episodeName}
+                              </span>
+                            ) : null}
+                          </p>
+                          <p className="mt-0.5 text-[11px] text-[var(--text-secondary)]">
+                            {formatBytes(task.bytesDownloaded)}
+                            {task.totalBytes ? ` / ${formatBytes(task.totalBytes)}` : ''} ·{' '}
+                            <span className="font-semibold text-[var(--accent-brand)]">
+                              {task.status === 'queued' ? 'Queued' : `${pct.toFixed(0)}%`}
+                            </span>
+                          </p>
+                        </div>
                         <button
                           type="button"
-                          onClick={() => playOfflineTask(task)}
-                          className="inline-flex items-center gap-1.5 rounded-full bg-[var(--accent-brand)] px-4 py-1.5 text-xs font-bold text-[#14171C] active:scale-95"
+                          disabled={busy}
+                          onClick={() => void handleCancel(task.id)}
+                          aria-label="Cancel download"
+                          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-amber-500/12 text-amber-400 active:scale-92 disabled:opacity-40"
                         >
-                          <Play className="h-3.5 w-3.5 fill-[#14171C]" />
-                          Play Offline
+                          <XCircle className="h-4 w-4" />
                         </button>
+                      </div>
+                      <div className="mt-2 h-1 w-full overflow-hidden rounded-full bg-[var(--bg-control)]">
+                        <div
+                          className="h-full rounded-full bg-[var(--accent-brand)] transition-[width] duration-300"
+                          style={{ width: `${Math.max(4, pct)}%` }}
+                        />
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+
+            {/* Grouped Title Cards (one minimal card per movie or series) */}
+            {visibleGroups.length > 0 && (
+              <div className="space-y-2.5">
+                {(filter === 'all' || filter === 'active') && activeTasks.length > 0 && (
+                  <p className="px-0.5 pt-1 text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
+                    Your library
+                  </p>
+                )}
+                {visibleGroups.map((group) => {
+                  const poster = resolvePoster(group);
+                  const singleTask = !group.isSeries ? group.tasks[0] : null;
+                  const metaParts = [
+                    group.isSeries
+                      ? `${group.completedCount} ${group.completedCount === 1 ? 'ep' : 'eps'} ready`
+                      : singleTask?.status === 'completed'
+                        ? 'Ready offline'
+                        : singleTask?.status === 'downloading'
+                          ? 'Downloading'
+                          : singleTask?.status === 'queued'
+                            ? 'Queued'
+                            : 'Failed',
+                    group.totalBytes > 0 ? formatBytes(group.totalBytes) : null,
+                    group.failedCount > 0 && group.isSeries ? `${group.failedCount} failed` : null,
+                  ].filter(Boolean);
+
+                  const isSeriesActive = group.activeCount > 0;
+                  const busySingle = singleTask ? busyId === singleTask.id : false;
+
+                  return (
+                    <div
+                      key={group.key}
+                      className="flex items-center gap-3.5 rounded-[22px] bg-[var(--bg-card)] p-2.5 ring-1 ring-[var(--border-hairline)] transition-transform active:scale-[0.988]"
+                    >
+                      <button
+                        type="button"
+                        onClick={() => handleGroupPrimaryTap(group)}
+                        className="flex min-w-0 flex-1 items-center gap-3.5 text-left"
+                      >
+                        <div className="relative w-[64px] shrink-0 overflow-hidden rounded-[14px] bg-[var(--bg-control)] aspect-[2/3]">
+                          {poster ? (
+                            <ProxiedImage
+                              src={poster}
+                              alt={group.title}
+                              className="h-full w-full object-cover"
+                            />
+                          ) : (
+                            <div className="flex h-full w-full items-center justify-center text-[var(--text-muted)]">
+                              {group.isSeries ? (
+                                <Tv className="h-5 w-5" />
+                              ) : (
+                                <Film className="h-5 w-5" />
+                              )}
+                            </div>
+                          )}
+                          {group.isSeries && (
+                            <span className="keep-dark-overlay absolute bottom-1.5 right-1.5 rounded-md bg-black/80 px-1.5 py-0.5 text-[9.5px] font-bold text-white backdrop-blur-xs">
+                              {group.tasks.length}
+                            </span>
+                          )}
+                        </div>
+
+                        <div className="min-w-0 flex-1 py-0.5">
+                          <h3 className="truncate text-[15px] font-extrabold leading-tight text-[var(--text-primary)]">
+                            {group.title}
+                          </h3>
+                          <p className="mt-1 truncate text-[12px] font-medium text-[var(--text-secondary)]">
+                            {metaParts.join(' · ')}
+                          </p>
+                          <div className="mt-2 flex items-center gap-1.5">
+                            <span
+                              className={`h-1.5 w-1.5 rounded-full ${
+                                isSeriesActive
+                                  ? 'bg-[var(--accent-brand)] animate-pulse'
+                                  : group.completedCount > 0
+                                    ? 'bg-emerald-400'
+                                    : 'bg-rose-400'
+                              }`}
+                            />
+                            <span className="text-[11px] font-semibold text-[var(--text-muted)]">
+                              {group.isSeries
+                                ? 'Series · Tap for episodes'
+                                : singleTask?.status === 'completed'
+                                  ? 'Movie · Tap to play'
+                                  : singleTask?.status === 'failed' || singleTask?.status === 'cancelled'
+                                    ? 'Tap to retry'
+                                    : 'In progress'}
+                            </span>
+                          </div>
+                        </div>
+                      </button>
+
+                      {/* Minimal right-hand control */}
+                      {group.isSeries ? (
                         <button
                           type="button"
-                          onClick={() =>
-                            setCastMedia({
-                              title: task.title,
-                              subtitle: task.episodeName || 'Offline file',
-                              url: task.outputPath,
-                              linkType: 'Video',
-                            })
-                          }
-                          className="inline-flex items-center gap-1.5 rounded-full bg-[var(--bg-control)] px-3.5 py-1.5 text-xs font-semibold text-[var(--text-primary)] active:scale-95"
+                          onClick={() => setSelectedGroupKey(group.key)}
+                          aria-label={`Open ${group.title} episodes`}
+                          className="mr-1 flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[var(--bg-control)] text-[var(--text-secondary)] active:scale-92"
                         >
-                          <Cast className="h-3.5 w-3.5 text-[var(--accent-brand)]" />
-                          Cast
+                          <ChevronRight className="h-4.5 w-4.5" />
                         </button>
-                      </>
-                    )}
-                    {isActive && (
-                      <button
-                        type="button"
-                        disabled={busy}
-                        onClick={() => void handleCancel(task.id)}
-                        className="inline-flex items-center gap-1.5 rounded-full bg-amber-500/15 px-3.5 py-1.5 text-xs font-semibold text-amber-300 active:scale-95 disabled:opacity-40"
-                      >
-                        <XCircle className="h-3.5 w-3.5" />
-                        Cancel
-                      </button>
-                    )}
-                    {isFailed && (
-                      <button
-                        type="button"
-                        disabled={busy}
-                        onClick={() => void handleRetry(task.id)}
-                        className="inline-flex items-center gap-1.5 rounded-full bg-[var(--accent-brand-soft)] px-3.5 py-1.5 text-xs font-semibold text-[var(--accent-brand)] active:scale-95 disabled:opacity-40"
-                      >
-                        {busy ? (
-                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                        ) : (
-                          <RotateCw className="h-3.5 w-3.5" />
-                        )}
-                        Retry
-                      </button>
-                    )}
-                  </div>
-                </div>
-              );
-            })}
+                      ) : singleTask?.status === 'completed' ? (
+                        <div className="mr-1 flex shrink-0 items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => playOfflineTask(singleTask, poster)}
+                            aria-label={`Play ${group.title}`}
+                            className="flex h-9 w-9 items-center justify-center rounded-full bg-[var(--accent-brand)] text-[#14171C] shadow-sm active:scale-92"
+                          >
+                            <Play className="h-4 w-4 fill-current pl-0.5" />
+                          </button>
+                          <button
+                            type="button"
+                            disabled={busySingle}
+                            onClick={() => void handleDelete(singleTask.id)}
+                            aria-label={`Delete ${group.title}`}
+                            className="flex h-8 w-8 items-center justify-center rounded-full text-[var(--text-muted)] active:bg-rose-500/15 active:text-rose-400"
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </button>
+                        </div>
+                      ) : singleTask && (singleTask.status === 'failed' || singleTask.status === 'cancelled') ? (
+                        <div className="mr-1 flex shrink-0 items-center gap-1">
+                          <button
+                            type="button"
+                            disabled={busySingle}
+                            onClick={() => void handleRetry(singleTask.id)}
+                            aria-label={`Retry ${group.title}`}
+                            className="flex h-9 w-9 items-center justify-center rounded-full bg-[var(--accent-brand-soft)] text-[var(--accent-brand)] active:scale-92"
+                          >
+                            {busySingle ? (
+                              <Loader2 className="h-4 w-4 animate-spin" />
+                            ) : (
+                              <RotateCw className="h-4 w-4" />
+                            )}
+                          </button>
+                          <button
+                            type="button"
+                            disabled={busySingle}
+                            onClick={() => void handleDelete(singleTask.id)}
+                            aria-label={`Delete ${group.title}`}
+                            className="flex h-8 w-8 items-center justify-center rounded-full text-[var(--text-muted)] active:bg-rose-500/15 active:text-rose-400"
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </button>
+                        </div>
+                      ) : null}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
           </div>
         )}
       </div>
 
       {/* Floating Network Stream pill */}
       <div
-        className={`fixed right-4 bottom-[calc(92px+var(--cs-inset-bottom,18px))] z-20 flex flex-col items-end gap-2.5 transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+        className={`fixed right-4 bottom-[calc(92px+var(--cs-inset-bottom,18px))] z-20 transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
           mobileChromeHidden ? 'pointer-events-none translate-y-24 opacity-0' : 'translate-y-0 opacity-100'
         }`}
       >
         <button
           type="button"
           onClick={() => setNetworkOpen(true)}
-          className="liquid-glass-pill inline-flex items-center gap-2 rounded-full px-4 py-3 text-xs font-semibold text-[var(--text-primary)]"
+          className="liquid-glass-pill inline-flex items-center gap-2 rounded-full px-4 py-2.5 text-[12px] font-semibold text-[var(--text-primary)] active:scale-95"
         >
           <Link2 className="h-4 w-4 text-[var(--accent-brand)]" />
           Network stream
         </button>
       </div>
+
+      {/* Series Episodes Bottom Sheet */}
+      {selectedGroup && (() => {
+        const poster = resolvePoster(selectedGroup);
+        const nextEp = getNextEpisodeToPlay(selectedGroup);
+        const deletingAll = busyId === `group:${selectedGroup.key}`;
+        return (
+          <div
+            className="fixed inset-0 z-50 flex items-end justify-center bg-black/70 backdrop-blur-[2px]"
+            onClick={() => setSelectedGroupKey(null)}
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              style={{ paddingBottom: 'calc(var(--cs-inset-bottom, 18px) + 16px)' }}
+              className="cs-sheet-up flex max-h-[82vh] w-full max-w-[520px] flex-col rounded-t-[30px] bg-[var(--bg-sidebar)] text-[var(--text-primary)] shadow-2xl ring-1 ring-white/10"
+            >
+              <div className="mx-auto mt-2.5 mb-2 h-1 w-10 rounded-full bg-white/20" />
+
+              {/* Sheet Header */}
+              <div className="flex items-start gap-3.5 px-5 pt-2 pb-4">
+                <div className="w-[64px] shrink-0 overflow-hidden rounded-[14px] bg-[var(--bg-control)] aspect-[2/3]">
+                  {poster ? (
+                    <ProxiedImage
+                      src={poster}
+                      alt={selectedGroup.title}
+                      className="h-full w-full object-cover"
+                    />
+                  ) : (
+                    <div className="flex h-full w-full items-center justify-center text-[var(--text-muted)]">
+                      <Tv className="h-5 w-5" />
+                    </div>
+                  )}
+                </div>
+                <div className="min-w-0 flex-1 pt-0.5">
+                  <h2 className="font-display line-clamp-2 text-[20px] font-black leading-tight">
+                    {selectedGroup.title}
+                  </h2>
+                  <p className="mt-1 text-[12px] font-medium text-[var(--text-secondary)]">
+                    {selectedGroup.tasks.length} episode{selectedGroup.tasks.length === 1 ? '' : 's'} ·{' '}
+                    {formatBytes(selectedGroup.totalBytes)}
+                  </p>
+                  <div className="mt-3 flex items-center gap-2">
+                    {nextEp && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelectedGroupKey(null);
+                          playOfflineTask(nextEp, poster);
+                        }}
+                        className="inline-flex items-center gap-1.5 rounded-full bg-[var(--accent-brand)] px-4 py-1.5 text-[12px] font-bold text-[#14171C] active:scale-95"
+                      >
+                        <Play className="h-3.5 w-3.5 fill-current" />
+                        Play next
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      disabled={deletingAll}
+                      onClick={() => void handleDeleteGroup(selectedGroup)}
+                      className="inline-flex items-center gap-1.5 rounded-full bg-rose-500/12 px-3.5 py-1.5 text-[12px] font-semibold text-rose-400 active:scale-95 disabled:opacity-40"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                      Delete all
+                    </button>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setSelectedGroupKey(null)}
+                  aria-label="Close"
+                  className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[var(--bg-control)] text-[var(--text-secondary)] active:scale-92"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+
+              <div className="mx-5 h-px bg-[var(--border-hairline)]" />
+
+              {/* Episode Rows */}
+              <div className="min-h-0 flex-1 space-y-2 overflow-y-auto px-4 pt-3 pb-2">
+                {selectedGroup.tasks.map((task) => {
+                  const isDone = task.status === 'completed';
+                  const isActive = task.status === 'queued' || task.status === 'downloading';
+                  const isFailed = task.status === 'failed' || task.status === 'cancelled';
+                  const pct =
+                    task.totalBytes && task.totalBytes > 0
+                      ? Math.min(100, (task.bytesDownloaded / task.totalBytes) * 100)
+                      : Math.min(100, Math.max(0, task.percent || 0));
+                  const busy = busyId === task.id;
+                  const epSize =
+                    isDone && task.totalBytes && task.totalBytes > task.bytesDownloaded
+                      ? task.totalBytes
+                      : task.bytesDownloaded;
+
+                  return (
+                    <div
+                      key={task.id}
+                      className="flex items-center gap-3 rounded-2xl bg-[var(--bg-card)] px-3.5 py-3 ring-1 ring-[var(--border-hairline)]"
+                    >
+                      <button
+                        type="button"
+                        disabled={!isDone}
+                        onClick={() => {
+                          if (!isDone) return;
+                          setSelectedGroupKey(null);
+                          playOfflineTask(task, poster);
+                        }}
+                        className="min-w-0 flex-1 text-left disabled:opacity-90"
+                      >
+                        <p className="truncate text-[13.5px] font-bold text-[var(--text-primary)]">
+                          {task.episodeName || task.title}
+                        </p>
+                        <p className="mt-0.5 text-[11.5px] text-[var(--text-secondary)]">
+                          {isDone
+                            ? `${formatBytes(epSize)} · Ready offline`
+                            : isActive
+                              ? `${pct.toFixed(0)}% · ${formatBytes(task.bytesDownloaded)}`
+                              : task.status === 'cancelled'
+                                ? 'Cancelled'
+                                : 'Failed'}
+                        </p>
+                        {isActive && (
+                          <div className="mt-1.5 h-1 w-full overflow-hidden rounded-full bg-[var(--bg-control)]">
+                            <div
+                              className="h-full rounded-full bg-[var(--accent-brand)] transition-[width]"
+                              style={{ width: `${Math.max(4, pct)}%` }}
+                            />
+                          </div>
+                        )}
+                      </button>
+
+                      <div className="flex shrink-0 items-center gap-1">
+                        {isDone && (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setSelectedGroupKey(null);
+                                playOfflineTask(task, poster);
+                              }}
+                              aria-label="Play episode"
+                              className="flex h-8 w-8 items-center justify-center rounded-full bg-[var(--accent-brand)] text-[#14171C] active:scale-92"
+                            >
+                              <Play className="h-3.5 w-3.5 fill-current pl-0.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setSelectedGroupKey(null);
+                                setCastMedia({
+                                  title: task.title,
+                                  subtitle: task.episodeName || 'Offline file',
+                                  url: task.outputPath,
+                                  linkType: 'Video',
+                                });
+                              }}
+                              aria-label="Cast episode"
+                              className="flex h-8 w-8 items-center justify-center rounded-full bg-[var(--bg-control)] text-[var(--text-primary)] active:scale-92"
+                            >
+                              <Cast className="h-3.5 w-3.5 text-[var(--accent-brand)]" />
+                            </button>
+                          </>
+                        )}
+                        {isActive && (
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => void handleCancel(task.id)}
+                            aria-label="Cancel download"
+                            className="flex h-8 w-8 items-center justify-center rounded-full bg-amber-500/15 text-amber-400 active:scale-92"
+                          >
+                            <XCircle className="h-3.5 w-3.5" />
+                          </button>
+                        )}
+                        {isFailed && (
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => void handleRetry(task.id)}
+                            aria-label="Retry download"
+                            className="flex h-8 w-8 items-center justify-center rounded-full bg-[var(--accent-brand-soft)] text-[var(--accent-brand)] active:scale-92"
+                          >
+                            {busy ? (
+                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                            ) : (
+                              <RotateCw className="h-3.5 w-3.5" />
+                            )}
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => void handleDelete(task.id)}
+                          aria-label="Delete episode"
+                          className="flex h-8 w-8 items-center justify-center rounded-full text-[var(--text-muted)] active:bg-rose-500/15 active:text-rose-400"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
       {/* Network stream modal */}
       {networkOpen && (
@@ -508,6 +948,7 @@ export function MobileDownloadsPage() {
           </form>
         </div>
       )}
+
       {castMedia && (
         <CastSheetModal media={castMedia} onClose={() => setCastMedia(null)} />
       )}

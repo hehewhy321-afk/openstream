@@ -18,6 +18,7 @@ import { pickBestStreamIndexForSpeed } from '../utils/stream';
 import { buildPaletteFromRgb, getLikedTitles, setTitleLike } from '../utils/artworkColor';
 import { encodeProfileFace, parseProfileFace } from '../components/MascotAvatar';
 import { computeNextChromeHidden } from '../utils/chromeScroll';
+import { groupDownloads } from '../utils/downloadGroups';
 import {
   computeMatchPercent,
   computeWatchStats,
@@ -455,5 +456,110 @@ describe('v2.2.0 chrome auto-hide & rich watch stats', () => {
     expect(stats.weeklyBars).toHaveLength(7);
     expect(stats.completionRatePct).toBe(33);
     expect(stats.activeDays).toBe(3);
+  });
+});
+
+describe('groupDownloads', () => {
+  it('groups series episodes with natural sorting and separates movies', () => {
+    const groups = groupDownloads([
+      {
+        id: 's5',
+        title: 'Signal',
+        episodeName: 'Episode 10',
+        posterUrl: 'https://cdn/signal.jpg',
+        url: 'u10',
+        outputPath: '/dl/s10.mp4',
+        status: 'completed',
+        bytesDownloaded: 200,
+        totalBytes: 200,
+        percent: 100,
+        createdAt: 300,
+      },
+      {
+        id: 's2',
+        title: '  signal ',
+        episodeName: 'Episode 2',
+        url: 'u2',
+        outputPath: '/dl/s2.mp4',
+        status: 'completed',
+        bytesDownloaded: 150,
+        totalBytes: 150,
+        percent: 100,
+        createdAt: 200,
+      },
+      {
+        id: 's1',
+        title: 'Signal',
+        episodeName: 'Episode 1',
+        url: 'u1',
+        outputPath: '/dl/s1.mp4',
+        status: 'failed',
+        bytesDownloaded: 10,
+        totalBytes: 150,
+        percent: 7,
+        createdAt: 100,
+      },
+      {
+        id: 'm1',
+        title: 'Dune',
+        episodeName: null,
+        posterUrl: 'https://cdn/dune.jpg',
+        url: 'u-dune',
+        outputPath: '/dl/dune.mp4',
+        status: 'completed',
+        bytesDownloaded: 500,
+        totalBytes: 500,
+        percent: 100,
+        createdAt: 400,
+      },
+    ]);
+
+    expect(groups).toHaveLength(2);
+    expect(groups[0]?.title).toBe('Dune');
+    expect(groups[0]?.isSeries).toBe(false);
+    expect(groups[0]?.totalBytes).toBe(500);
+
+    const signal = groups[1]!;
+    expect(signal.title).toBe('Signal');
+    expect(signal.isSeries).toBe(true);
+    expect(signal.posterUrl).toBe('https://cdn/signal.jpg');
+    expect(signal.completedCount).toBe(2);
+    expect(signal.failedCount).toBe(1);
+    expect(signal.totalBytes).toBe(360);
+    expect(signal.tasks.map((t) => t.episodeName)).toEqual([
+      'Episode 1',
+      'Episode 2',
+      'Episode 10',
+    ]);
+  });
+
+  it('orders downloading groups ahead of completed groups', () => {
+    const groups = groupDownloads([
+      {
+        id: 'done',
+        title: 'Older Done',
+        url: 'u1',
+        outputPath: '/dl/a.mp4',
+        status: 'completed',
+        bytesDownloaded: 100,
+        percent: 100,
+        createdAt: 500,
+      },
+      {
+        id: 'act',
+        title: 'Active Show',
+        episodeName: 'Episode 1',
+        url: 'u2',
+        outputPath: '/dl/b.mp4',
+        status: 'downloading',
+        bytesDownloaded: 20,
+        totalBytes: 100,
+        percent: 20,
+        createdAt: 100,
+      },
+    ]);
+    expect(groups[0]?.title).toBe('Active Show');
+    expect(groups[0]?.activeCount).toBe(1);
+    expect(groups[0]?.primaryStatus).toBe('downloading');
   });
 });

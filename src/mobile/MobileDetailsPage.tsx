@@ -27,6 +27,7 @@ import type {
   LibraryStatus,
   MediaDetails,
   RecommendationShelf,
+  SearchItem,
 } from '../types/cloudstream';
 import {
   extractArtworkPalette,
@@ -40,6 +41,7 @@ import { extractErrorMessage, LIBRARY_STATUS_LABELS } from '../utils/format';
 interface MobileDetailsPageProps {
   apiName: string;
   url: string;
+  preview?: SearchItem;
 }
 
 const STATUS_OPTIONS: LibraryStatus[] = [
@@ -51,9 +53,37 @@ const STATUS_OPTIONS: LibraryStatus[] = [
   'favorite',
 ];
 
+const DETAILS_CACHE_TTL_MS = 300_000;
+const DETAILS_CACHE_MAX = 40;
+const DETAILS_CACHE = new Map<string, { ts: number; data: MediaDetails }>();
+const META_CACHE = new Map<string, { ts: number; data: EnrichedMediaMetadata }>();
+const SHELVES_CACHE = new Map<string, { ts: number; data: RecommendationShelf[] }>();
+
+function readLru<T>(cache: Map<string, { ts: number; data: T }>, key: string): T | null {
+  const hit = cache.get(key);
+  if (!hit) return null;
+  if (Date.now() - hit.ts > DETAILS_CACHE_TTL_MS) {
+    cache.delete(key);
+    return null;
+  }
+  cache.delete(key);
+  cache.set(key, hit);
+  return hit.data;
+}
+
+function writeLru<T>(cache: Map<string, { ts: number; data: T }>, key: string, data: T): void {
+  cache.delete(key);
+  cache.set(key, { ts: Date.now(), data });
+  while (cache.size > DETAILS_CACHE_MAX) {
+    const oldest = cache.keys().next().value;
+    if (oldest) cache.delete(oldest);
+    else break;
+  }
+}
+
 const detailsScrollCache = new Map<string, number>();
 
-export function MobileDetailsPage({ apiName, url }: MobileDetailsPageProps) {
+export function MobileDetailsPage({ apiName, url, preview }: MobileDetailsPageProps) {
   const {
     goBack,
     library,
@@ -68,12 +98,19 @@ export function MobileDetailsPage({ apiName, url }: MobileDetailsPageProps) {
     notify,
   } = useApp();
 
-  const [details, setDetails] = useState<MediaDetails | null>(null);
-  const [meta, setMeta] = useState<EnrichedMediaMetadata | null>(null);
-  const [shelves, setShelves] = useState<RecommendationShelf[]>([]);
+  const scrollKey = `${apiName}::${url}`;
+  const [details, setDetails] = useState<MediaDetails | null>(() =>
+    readLru(DETAILS_CACHE, scrollKey),
+  );
+  const [meta, setMeta] = useState<EnrichedMediaMetadata | null>(() =>
+    readLru(META_CACHE, scrollKey),
+  );
+  const [shelves, setShelves] = useState<RecommendationShelf[]>(
+    () => readLru(SHELVES_CACHE, scrollKey) ?? [],
+  );
   const [palette, setPalette] = useState<ArtworkPalette | null>(null);
   const [logoFailed, setLogoFailed] = useState(false);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(() => !readLru(DETAILS_CACHE, scrollKey));
   const [scrolledHeader, setScrolledHeader] = useState(false);
   const [plotExpanded, setPlotExpanded] = useState(false);
   const [showAllEpisodes, setShowAllEpisodes] = useState(false);
@@ -86,7 +123,6 @@ export function MobileDetailsPage({ apiName, url }: MobileDetailsPageProps) {
   const [castBusy, setCastBusy] = useState(false);
   const [likeVal, setLikeVal] = useState<TitleLikeValue | null>(null);
   const scrollRef = useRef<HTMLDivElement | null>(null);
-  const scrollKey = `${apiName}::${url}`;
 
   useEffect(() => {
     const existing = getLikedTitles()[scrollKey];
@@ -143,18 +179,38 @@ export function MobileDetailsPage({ apiName, url }: MobileDetailsPageProps) {
 
   useEffect(() => {
     let cancelled = false;
+    let recTimer: number | null = null;
+    const cachedDetails = readLru(DETAILS_CACHE, scrollKey);
+    const cachedMeta = readLru(META_CACHE, scrollKey);
+    const cachedShelves = readLru(SHELVES_CACHE, scrollKey);
+
+    setLogoFailed(false);
+    setShowAllEpisodes(false);
+
+    if (cachedDetails) {
+      setDetails(cachedDetails);
+      setMeta(cachedMeta);
+      setShelves(cachedShelves ?? []);
+      setLoading(false);
+      const firstSeason = cachedDetails.episodes.find((e) => e.season != null)?.season ?? 1;
+      setSelectedSeason(firstSeason);
+      return () => {
+        cancelled = true;
+      };
+    }
+
     setLoading(true);
     setDetails(null);
     setMeta(null);
     setShelves([]);
-    setLogoFailed(false);
-    setShowAllEpisodes(false);
 
     api
       .getMediaDetails(apiName, url)
       .then((res) => {
         if (cancelled) return;
+        writeLru(DETAILS_CACHE, scrollKey, res);
         setDetails(res);
+        setLoading(false);
         const firstSeason = res.episodes.find((e) => e.season != null)?.season ?? 1;
         setSelectedSeason(firstSeason);
 
@@ -168,23 +224,31 @@ export function MobileDetailsPage({ apiName, url }: MobileDetailsPageProps) {
             imdbId,
           })
           .then((m) => {
-            if (!cancelled) setMeta(m);
+            if (cancelled) return;
+            writeLru(META_CACHE, scrollKey, m);
+            setMeta(m);
           })
           .catch(() => {});
 
-        api
-          .getSmartRecommendations({
-            title: res.name,
-            tvType: res.tvType,
-            genres: res.tags,
-            actors: res.actors,
-            year: res.year ?? undefined,
-            kidsMode: isKidsMode,
-          })
-          .then((s) => {
-            if (!cancelled && Array.isArray(s)) setShelves(s);
-          })
-          .catch(() => {});
+        recTimer = window.setTimeout(() => {
+          if (cancelled) return;
+          api
+            .getSmartRecommendations({
+              title: res.name,
+              tvType: res.tvType,
+              genres: res.tags,
+              actors: res.actors,
+              year: res.year ?? undefined,
+              kidsMode: isKidsMode,
+            })
+            .then((s) => {
+              if (!cancelled && Array.isArray(s)) {
+                writeLru(SHELVES_CACHE, scrollKey, s);
+                setShelves(s);
+              }
+            })
+            .catch(() => {});
+        }, 500);
       })
       .catch((err) => {
         if (!cancelled) notify(extractErrorMessage(err), 'error');
@@ -195,11 +259,16 @@ export function MobileDetailsPage({ apiName, url }: MobileDetailsPageProps) {
 
     return () => {
       cancelled = true;
+      if (recTimer !== null) window.clearTimeout(recTimer);
     };
-  }, [apiName, isKidsMode, notify, url]);
+  }, [apiName, isKidsMode, notify, scrollKey, url]);
 
   useEffect(() => {
-    const src = meta?.backdropUrl || details?.backgroundPosterUrl || details?.posterUrl;
+    const src =
+      meta?.backdropUrl ||
+      details?.backgroundPosterUrl ||
+      details?.posterUrl ||
+      preview?.posterUrl;
     if (!src || !(settings.dynamicArtworkColor ?? true)) {
       setPalette(null);
       return;
@@ -213,7 +282,13 @@ export function MobileDetailsPage({ apiName, url }: MobileDetailsPageProps) {
     return () => {
       cancelled = true;
     };
-  }, [details?.backgroundPosterUrl, details?.posterUrl, meta?.backdropUrl, settings.dynamicArtworkColor]);
+  }, [
+    details?.backgroundPosterUrl,
+    details?.posterUrl,
+    meta?.backdropUrl,
+    preview?.posterUrl,
+    settings.dynamicArtworkColor,
+  ]);
 
   const setLibraryStatus = useCallback(
     async (status: LibraryStatus | null) => {
@@ -444,6 +519,77 @@ export function MobileDetailsPage({ apiName, url }: MobileDetailsPageProps) {
   }, [details?.tags, meta?.genres]);
 
   if (loading || !details) {
+    const previewBg = palette?.bg ?? '#151921';
+    const previewParts = [
+      settings.showRatings && preview?.rating ? `★ ${preview.rating.toFixed(1)}` : null,
+      preview?.year ? String(preview.year) : null,
+      apiName,
+    ].filter(Boolean);
+
+    if (preview) {
+      return (
+        <div
+          style={{ backgroundColor: previewBg }}
+          className="cs-artwork-bg relative h-full w-full overflow-y-auto pb-28 text-white"
+        >
+          <div
+            style={{ paddingTop: 'calc(var(--cs-inset-top, 38px) + 8px)' }}
+            className="fixed inset-x-0 top-0 z-30 flex items-center gap-3 px-4 pb-2.5"
+          >
+            <button
+              type="button"
+              onClick={goBack}
+              aria-label="Back"
+              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-black/35 text-white backdrop-blur-md active:scale-92"
+            >
+              <ArrowLeft className="h-5 w-5" />
+            </button>
+          </div>
+          <div className="keep-dark-overlay relative min-h-[54vh] w-full overflow-hidden">
+            {preview.posterUrl && (
+              <ProxiedImage
+                src={preview.posterUrl}
+                alt={preview.name}
+                className="absolute inset-0 h-full w-full object-cover object-top"
+              />
+            )}
+            <div
+              style={{
+                background: palette
+                  ? `linear-gradient(to top, ${palette.bg} 2%, rgba(${palette.bgRgb}, 0.72) 45%, transparent 100%)`
+                  : `linear-gradient(to top, ${previewBg} 2%, rgba(0,0,0,0.65) 45%, transparent 100%)`,
+              }}
+              className="pointer-events-none absolute inset-x-0 bottom-0 h-56"
+            />
+            <div className="relative z-10 flex min-h-[54vh] flex-col items-center justify-end px-6 pb-3 text-center">
+              <h1 className="font-display mb-2 text-[32px] font-black leading-tight tracking-tight text-white drop-shadow-lg">
+                {preview.name}
+              </h1>
+              <p className="text-[12.5px] font-semibold text-white/85">
+                {previewParts.join(' · ')}
+              </p>
+            </div>
+          </div>
+          <div className="space-y-4 px-4 pt-3">
+            <div className="flex items-center justify-center gap-2.5 rounded-[32px] bg-white/12 px-5 py-4 text-sm font-semibold text-white/90">
+              <Loader2 className="h-4 w-4 animate-spin" />
+              Loading episodes &amp; details…
+            </div>
+            <div className="flex gap-2.5">
+              <div className="h-12 flex-1 animate-pulse rounded-full bg-white/10" />
+              <div className="h-12 w-12 animate-pulse rounded-full bg-white/10" />
+              <div className="h-12 w-12 animate-pulse rounded-full bg-white/10" />
+            </div>
+            <div className="space-y-2 pt-2">
+              <div className="h-3.5 w-full animate-pulse rounded-full bg-white/10" />
+              <div className="h-3.5 w-5/6 animate-pulse rounded-full bg-white/10" />
+              <div className="h-3.5 w-2/3 animate-pulse rounded-full bg-white/10" />
+            </div>
+          </div>
+        </div>
+      );
+    }
+
     return (
       <div className="flex h-full flex-col bg-[var(--bg-stage)] text-[var(--text-primary)]">
         <div
