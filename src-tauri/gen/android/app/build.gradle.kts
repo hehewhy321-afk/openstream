@@ -158,6 +158,7 @@ dependencies {
     implementation("androidx.media3:media3-exoplayer-dash:1.5.1")
     implementation("androidx.media3:media3-ui:1.5.1")
     implementation("androidx.media3:media3-datasource-okhttp:1.5.1")
+    implementation("androidx.media3:media3-effect:1.5.1")
 
     // Google Cast / Chromecast support
     implementation("androidx.mediarouter:mediarouter:1.7.0")

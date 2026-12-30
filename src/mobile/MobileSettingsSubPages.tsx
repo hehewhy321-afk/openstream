@@ -990,7 +990,12 @@ export function MobilePlayerSettings() {
           value={settings.resizeMode}
           options={[
             { id: 'contain', label: 'Fit' },
-            { id: 'cover', label: 'Zoom' },
+            { id: 'zoom_115', label: '115%' },
+            { id: 'zoom_125', label: '125%' },
+            { id: 'zoom_135', label: '135%' },
+            { id: 'cover', label: 'Crop' },
+            { id: '18:9', label: '18:9' },
+            { id: '21:9', label: '21:9' },
             { id: 'fill', label: 'Stretch' },
           ]}
           onChange={(resizeMode) => patch({ resizeMode })}

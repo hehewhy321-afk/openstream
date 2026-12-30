@@ -276,7 +276,20 @@ export type UiLayout = 'serivia' | 'topbar' | 'dock' | 'bento';
 export type SidebarMode = 'expanded' | 'compact' | 'hidden';
 export type StartupTab = 'home' | 'search' | 'library';
 export type PlayerMode = 'builtin' | 'mpv' | 'vlc' | 'custom';
-export type ResizeMode = 'contain' | 'cover' | 'fill';
+export type ResizeMode =
+  | 'contain'
+  | 'zoom_115'
+  | 'zoom_125'
+  | 'zoom_135'
+  | 'zoom_150'
+  | 'cover'
+  | 'fill'
+  | 'fit_width'
+  | 'fit_height'
+  | '16:9'
+  | '18:9'
+  | '21:9'
+  | '4:3';
 export type SubtitleFontFamily = 'sans' | 'serif' | 'mono';
 export type SubtitleEdgeStyle = 'shadow' | 'outline' | 'none';
 export type PosterSize = 'compact' | 'normal' | 'large';

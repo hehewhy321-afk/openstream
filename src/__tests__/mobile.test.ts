@@ -25,6 +25,17 @@ import {
   parseLanSyncPairingUri,
 } from '../utils/syncAndCalendar';
 import {
+  RESIZE_MODES,
+  getHtmlVideoResizePresentation,
+  getResizeModeLabel,
+} from '../utils/videoResize';
+import {
+  DEFAULT_PLAYER_BRIGHTNESS_PCT,
+  clampPlayerBrightness,
+  loadSavedPlayerBrightness,
+  savePlayerBrightness,
+} from '../utils/playerBrightness';
+import {
   computeMatchPercent,
   computeWatchStats,
   filterShortOnTimeItems,
@@ -620,5 +631,65 @@ describe('syncAndCalendar helpers', () => {
     ]);
     expect(groups.map((g) => g.id)).toEqual(['today', 'tomorrow', 'week', 'soon', 'tba']);
     expect(groups[0]?.items[0]?.title).toBe('New Ep');
+  });
+});
+
+describe('video resize modes', () => {
+  it('exposes ultrawide zoom, fit/fill, and aspect ratio presets', () => {
+    expect(RESIZE_MODES).toContain('contain');
+    expect(RESIZE_MODES).toContain('zoom_115');
+    expect(RESIZE_MODES).toContain('zoom_125');
+    expect(RESIZE_MODES).toContain('zoom_135');
+    expect(RESIZE_MODES).toContain('zoom_150');
+    expect(RESIZE_MODES).toContain('18:9');
+    expect(RESIZE_MODES).toContain('21:9');
+    expect(getResizeModeLabel('zoom_125')).toBe('125% Zoom');
+    expect(getResizeModeLabel('21:9')).toBe('21:9 Cinema');
+  });
+
+  it('maps HTML5 video resize presentations accurately', () => {
+    expect(getHtmlVideoResizePresentation('contain').className).toBe('object-contain');
+    expect(getHtmlVideoResizePresentation('cover').className).toBe('object-cover');
+    expect(getHtmlVideoResizePresentation('zoom_135').style).toEqual({
+      transform: 'scale(1.35)',
+    });
+    expect(getHtmlVideoResizePresentation('18:9').style?.aspectRatio).toBe('18 / 9');
+  });
+});
+
+describe('player brightness persistence', () => {
+  it('defaults to 50% and clamps values to [0, 100]', () => {
+    expect(DEFAULT_PLAYER_BRIGHTNESS_PCT).toBe(50);
+    expect(clampPlayerBrightness(-20)).toBe(0);
+    expect(clampPlayerBrightness(142.6)).toBe(100);
+    expect(clampPlayerBrightness(Number.NaN)).toBe(50);
+    expect(clampPlayerBrightness(72.4)).toBe(72);
+    expect(loadSavedPlayerBrightness()).toBe(50);
+  });
+
+  it('persists and reloads brightness when localStorage is available', () => {
+    const store = new Map<string, string>();
+    const prev = (globalThis as { localStorage?: Storage }).localStorage;
+    Object.defineProperty(globalThis, 'localStorage', {
+      configurable: true,
+      value: {
+        getItem: (k: string) => store.get(k) ?? null,
+        setItem: (k: string, v: string) => {
+          store.set(k, v);
+        },
+      },
+    });
+    try {
+      expect(loadSavedPlayerBrightness()).toBe(50);
+      expect(savePlayerBrightness(83.2)).toBe(83);
+      expect(loadSavedPlayerBrightness()).toBe(83);
+      expect(savePlayerBrightness(150)).toBe(100);
+      expect(loadSavedPlayerBrightness()).toBe(100);
+    } finally {
+      Object.defineProperty(globalThis, 'localStorage', {
+        configurable: true,
+        value: prev,
+      });
+    }
   });
 });

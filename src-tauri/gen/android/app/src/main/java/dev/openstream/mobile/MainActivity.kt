@@ -117,6 +117,9 @@ class MainActivity : TauriActivity(), SensorEventListener {
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
         attachedPlayerView?.requestLayout()
+        if (AndroidNativePlayer.isActive()) {
+            AndroidNativePlayer.reapplyWindowBrightness()
+        }
         trackedWebView?.let { wv ->
             wv.post {
                 ViewCompat.requestApplyInsets(wv)
@@ -156,9 +159,19 @@ class MainActivity : TauriActivity(), SensorEventListener {
 
     override fun onResume() {
         super.onResume()
+        if (AndroidNativePlayer.isActive()) {
+            AndroidNativePlayer.reapplyWindowBrightness()
+        }
         tiltSensor?.let { sensor ->
             tiltResting = false
             sensorManager?.registerListener(this, sensor, SensorManager.SENSOR_DELAY_UI)
+        }
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus && AndroidNativePlayer.isActive()) {
+            AndroidNativePlayer.reapplyWindowBrightness()
         }
     }
 

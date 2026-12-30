@@ -1,5 +1,21 @@
 # Changelog
 
+## 2.4.1 — 4K HDR→SDR OpenGL Tone-Mapping, Ultrawide Screen Sizes & Persistent Player Brightness
+
+### Fixed
+- **4K HDR10 / HLG / Dolby Vision Dark ("Blacky") Playback on Android `TextureView`** (`src-tauri/gen/android/app/build.gradle.kts`, `AndroidNativePlayer.kt`):
+  - Added `androidx.media3:media3-effect:1.5.1` and wired `PlaybackVideoGraphWrapper` with `DefaultVideoFrameProcessor` OpenGL ES 3.0 HDR→SDR tone-mapping (`BT.2020 PQ/HLG` → `BT.709 / Gamma 2.2`) so 4K HDR movies look crisp and properly lit while keeping the full WebView glass HUD intact (zero `SurfaceView` hole-punch clipping).
+  - Added Dolby Vision base-layer fallback (`MediaCodecUtil.getAlternativeCodecMimeType`) for Profile 4/7/8.1/9 streams and automatic fallback to MediaCodec `KEY_COLOR_TRANSFER_REQUEST` if an exotic GPU raises a `VideoFrameProcessingException` / `GlException`.
+  - Logged video track `colorInfo` (`colorSpace`, `colorTransfer`, `isTransferHdr`) in `AndroidNativePlayer` for clean diagnostics.
+- **Player Brightness Auto-Decreasing & Not Persisting** (`src/utils/playerBrightness.ts`, `AndroidNativePlayer.kt`, `MainActivity.kt`, `VideoPlayer.tsx`):
+  - Defaulted player brightness to **50%** instead of inheriting dim system/adaptive brightness.
+  - Persisted the user's chosen brightness across movies, shows, episodes, quality switches, focus changes, and orientation changes (`SharedPreferences` + `localStorage`), keeping it locked until the user adjusts it again (while still restoring system brightness when exiting the player).
+  - Eliminated the async poll race between `set_brightness` and the 150ms native snapshot ticker.
+
+### Added
+- **13 Screen Size, Zoom & Aspect Ratio Presets** (`src/utils/videoResize.ts`, `VideoPlayer.tsx`, `MobileSettingsSubPages.tsx`, `AndroidNativePlayer.kt`):
+  - Added ultrawide zoom presets (`115%`, `125%`, `135%`, `150% Zoom`), fit/fill modes (`Fit`, `Crop`, `Fit Width`, `Fit Height`, `Stretch`), and aspect ratios (`18:9 Full`, `21:9 Cinema`, `16:9 Widescreen`, `4:3 Classic`) with a dedicated player **Screen Size** picker sheet, **Cycle Next** button, on-screen toast feedback, and matching Settings defaults.
+
 ## 2.4.0 — Zero-Account Cross-Device Sync, Airing Calendar & Real-Time Plugin Health
 
 ### Added

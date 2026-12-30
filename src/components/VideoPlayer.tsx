@@ -72,6 +72,18 @@ import {
   LOCK_PROMPT_MS,
   truncateTitle,
 } from '../utils/streamHelpers';
+import {
+  RESIZE_MODES,
+  RESIZE_MODE_OPTIONS,
+  getHtmlVideoResizePresentation,
+  getResizeModeLabel,
+  getResizeModeOption,
+} from '../utils/videoResize';
+import {
+  clampPlayerBrightness,
+  loadSavedPlayerBrightness,
+  savePlayerBrightness,
+} from '../utils/playerBrightness';
 
 interface VideoPlayerProps {
   session: PlaybackSession;
@@ -83,7 +95,6 @@ interface VideoPlayerProps {
 }
 
 const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2];
-const RESIZE_MODES: ResizeMode[] = ['contain', 'cover', 'fill'];
 const HUD_IDLE_MS = 10_000;
 const TIME_UPDATE_THROTTLE_MS = 250;
 const POINTER_MOVE_THROTTLE_MS = 250;
@@ -435,8 +446,10 @@ export function VideoPlayer({
   const [isPopupMode, setIsPopupMode] = useState(false);
   const [hudVisible, setHudVisible] = useState(true);
   const [activeDrawer, setActiveDrawer] = useState<
-    'playback' | 'sources' | 'audio' | 'subtitles' | 'speed' | 'party' | 'audiofx' | 'episodes' | null
+    'playback' | 'sources' | 'audio' | 'subtitles' | 'speed' | 'party' | 'audiofx' | 'episodes' | 'size' | null
   >(null);
+  const [resizeBanner, setResizeBanner] = useState<string | null>(null);
+  const resizeBannerTimerRef = useRef<number | null>(null);
   const [playerPalette, setPlayerPalette] = useState<ArtworkPalette | null>(null);
   useEffect(() => {
     if (!mobileUi || !session.posterUrl) {
@@ -590,7 +603,8 @@ export function VideoPlayer({
   const [switchingEpIndex, setSwitchingEpIndex] = useState<number | null>(null);
   const [epDrawerSeason, setEpDrawerSeason] = useState<number>(session.season ?? 1);
   const mobileVolPctRef = useRef<number>(65);
-  const mobileBrightPctRef = useRef<number>(50);
+  const mobileBrightPctRef = useRef<number>(loadSavedPlayerBrightness());
+  const lastBrightnessWriteAtRef = useRef<number>(0);
   const gestureRef = useRef<{
     startX: number;
     startY: number;
@@ -1411,6 +1425,11 @@ export function VideoPlayer({
             volumeBoostPercent: settings.volumeBoostPercent || 100,
             keepPlayingInBackground: Boolean(settings.keepPlayingInBackground),
           });
+          if (mobileUi && !cancelled) {
+            void api
+              .nativePlayerCommand('set_brightness', mobileBrightPctRef.current)
+              .catch(() => {});
+          }
         } catch (err) {
           if (cancelled) return;
           nativeActiveRef.current = false;
@@ -1847,8 +1866,12 @@ export function VideoPlayer({
         if (typeof st.systemVolume === 'number' && Number.isFinite(st.systemVolume)) {
           mobileVolPctRef.current = st.systemVolume;
         }
-        if (typeof st.screenBrightness === 'number' && Number.isFinite(st.screenBrightness)) {
-          mobileBrightPctRef.current = st.screenBrightness;
+        if (
+          typeof st.screenBrightness === 'number' &&
+          Number.isFinite(st.screenBrightness) &&
+          performance.now() - lastBrightnessWriteAtRef.current > 1500
+        ) {
+          mobileBrightPctRef.current = clampPlayerBrightness(st.screenBrightness);
         }
       }
       if (
@@ -2805,15 +2828,29 @@ export function VideoPlayer({
     }
   };
 
-  const cycleResizeMode = () => {
-    const idx = RESIZE_MODES.indexOf(resizeMode);
-    const next = RESIZE_MODES[(idx + 1) % RESIZE_MODES.length];
+  const applySelectedResizeMode = (next: ResizeMode, closeDrawer = false) => {
     resizeModeRef.current = next;
     setResizeMode(next);
     if (nativeActiveRef.current) {
       void api.nativePlayerCommand('set_resize_mode', next).catch(() => {});
     }
+    setResizeBanner(getResizeModeLabel(next));
+    if (resizeBannerTimerRef.current) {
+      window.clearTimeout(resizeBannerTimerRef.current);
+    }
+    resizeBannerTimerRef.current = window.setTimeout(() => {
+      setResizeBanner(null);
+    }, 1500);
+    if (closeDrawer) {
+      setActiveDrawer(null);
+    }
     revealHud();
+  };
+
+  const cycleResizeMode = () => {
+    const idx = RESIZE_MODES.indexOf(resizeMode);
+    const next = RESIZE_MODES[(idx + 1) % RESIZE_MODES.length];
+    applySelectedResizeMode(next);
   };
 
   const handleToggleEngine = useCallback(() => {
@@ -2885,12 +2922,7 @@ export function VideoPlayer({
     return false;
   }, [session.links, session.selectedLinkIndex]);
 
-  const objectFitClass =
-    resizeMode === 'cover'
-      ? 'object-cover'
-      : resizeMode === 'fill'
-      ? 'object-fill'
-      : 'object-contain';
+  const htmlVideoResize = getHtmlVideoResizePresentation(resizeMode);
 
   const showHud = hudVisible || !playing || activeDrawer !== null;
   const activeNativeVideoTrack = nativeActive
@@ -3449,12 +3481,16 @@ export function VideoPlayer({
       }
 
       const deltaPct = (dy / (g.rectHeight * 0.55)) * 100;
-      const nextPct = Math.min(100, Math.max(0, g.startVal + deltaPct));
+      const nextPct = clampPlayerBrightness(g.startVal + deltaPct);
       const kind: 'volume' | 'brightness' = g.side === 'left' ? 'brightness' : 'volume';
-      if (g.side === 'left') mobileBrightPctRef.current = nextPct;
-      else mobileVolPctRef.current = nextPct;
+      if (g.side === 'left') {
+        mobileBrightPctRef.current = nextPct;
+        lastBrightnessWriteAtRef.current = performance.now();
+      } else {
+        mobileVolPctRef.current = nextPct;
+      }
 
-      setGestureHud({ kind, pct: Math.round(nextPct) });
+      setGestureHud({ kind, pct: nextPct });
       if (gestureHudTimerRef.current) {
         window.clearTimeout(gestureHudTimerRef.current);
         gestureHudTimerRef.current = null;
@@ -3466,7 +3502,7 @@ export function VideoPlayer({
         void api
           .nativePlayerCommand(
             g.side === 'left' ? 'set_brightness' : 'set_system_volume',
-            Math.round(nextPct),
+            nextPct,
           )
           .catch(() => {});
       }
@@ -3502,12 +3538,19 @@ export function VideoPlayer({
         gestureSuppressClickRef.current = false;
       }, 150);
     } else if (g.mode === 'vertical') {
-      const finalPct =
-        g.side === 'left' ? mobileBrightPctRef.current : mobileVolPctRef.current;
+      const finalPct = clampPlayerBrightness(
+        g.side === 'left' ? mobileBrightPctRef.current : mobileVolPctRef.current,
+      );
+      if (g.side === 'left') {
+        mobileBrightPctRef.current = savePlayerBrightness(finalPct);
+        lastBrightnessWriteAtRef.current = performance.now();
+      } else {
+        mobileVolPctRef.current = finalPct;
+      }
       void api
         .nativePlayerCommand(
           g.side === 'left' ? 'set_brightness' : 'set_system_volume',
-          Math.round(finalPct),
+          finalPct,
         )
         .catch(() => {});
       if (gestureHudTimerRef.current) window.clearTimeout(gestureHudTimerRef.current);
@@ -3833,10 +3876,11 @@ export function VideoPlayer({
               : 'Video playback failed for this source.';
             handleSourceFailure(activeAttemptKeyRef.current, msg);
           }}
+          style={nativeActive ? undefined : htmlVideoResize.style}
           className={
             nativeActive
               ? 'hidden'
-              : `cs-theater-video h-full w-full ${objectFitClass}`
+              : `cs-theater-video h-full w-full ${htmlVideoResize.className}`
           }
         >
           {subtitleUrls.map((sub, idx) => (
@@ -4507,11 +4551,16 @@ export function VideoPlayer({
                     {(settings.showResizeButton ?? true) && (
                       <button
                         type="button"
-                        onClick={cycleResizeMode}
-                        aria-label="Resize"
-                        className="flex h-8 w-8 items-center justify-center rounded-full active:bg-white/15"
+                        onClick={() => setActiveDrawer((d) => (d === 'size' ? null : 'size'))}
+                        aria-label="Screen size"
+                        className={`inline-flex h-8 items-center justify-center gap-1 rounded-full px-2 text-[11px] font-bold active:bg-white/15 ${
+                          resizeMode !== 'contain' ? 'bg-white/16 text-[#F5B82E]' : 'text-white'
+                        }`}
                       >
                         <Maximize2 className="h-4 w-4" />
+                        {resizeMode !== 'contain' && (
+                          <span>{getResizeModeOption(resizeMode).shortLabel}</span>
+                        )}
                       </button>
                     )}
                     <button
@@ -4810,6 +4859,8 @@ export function VideoPlayer({
                   ? 'Subtitles'
                   : activeDrawer === 'speed'
                   ? 'Speed'
+                  : activeDrawer === 'size'
+                  ? 'Screen Size'
                   : activeDrawer === 'audiofx'
                   ? 'Audio FX'
                   : 'Watch Party'}
@@ -4915,6 +4966,15 @@ export function VideoPlayer({
                   <div className="grid grid-cols-2 gap-2.5">
                     <button
                       type="button"
+                      onClick={() => setActiveDrawer('size')}
+                      style={{ backgroundColor: playerPalette?.surface ?? '#28211b' }}
+                      className="flex items-center justify-center gap-2 rounded-[24px] py-3.5 text-xs font-bold text-white active:scale-[0.97]"
+                    >
+                      <Maximize2 className="h-4 w-4" />
+                      Size: {getResizeModeOption(resizeMode).shortLabel}
+                    </button>
+                    <button
+                      type="button"
                       onClick={() => setActiveDrawer('audiofx')}
                       style={{ backgroundColor: playerPalette?.surface ?? '#28211b' }}
                       className="flex items-center justify-center gap-2 rounded-[24px] py-3.5 text-xs font-bold text-white active:scale-[0.97]"
@@ -4930,7 +4990,7 @@ export function VideoPlayer({
                           onMinimize();
                         }}
                         style={{ backgroundColor: playerPalette?.surface ?? '#28211b' }}
-                        className="flex items-center justify-center gap-2 rounded-[24px] py-3.5 text-xs font-bold text-white active:scale-[0.97]"
+                        className="col-span-2 flex items-center justify-center gap-2 rounded-[24px] py-3.5 text-xs font-bold text-white active:scale-[0.97]"
                       >
                         <ChevronDown className="h-4 w-4" />
                         Mini player
@@ -5006,6 +5066,65 @@ export function VideoPlayer({
                   </div>
                 );
               })()}
+              {activeDrawer === 'size' && (
+                <div className="space-y-3">
+                  <div className="flex items-center justify-between gap-2 rounded-2xl bg-white/8 px-3 py-2">
+                    <div className="min-w-0">
+                      <p className="text-[11px] text-white/60">Current</p>
+                      <p className="truncate text-xs font-bold text-white">
+                        {getResizeModeLabel(resizeMode)}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={cycleResizeMode}
+                      className="shrink-0 rounded-full bg-white/14 px-3 py-1.5 text-[11px] font-bold text-white active:bg-white/25"
+                    >
+                      Cycle Next
+                    </button>
+                  </div>
+                  {(
+                    [
+                      { key: 'zoom', title: 'Zoom (Ultrawide Screens)' },
+                      { key: 'fit', title: 'Fit & Fill' },
+                      { key: 'aspect', title: 'Aspect Ratio' },
+                    ] as const
+                  ).map((section) => (
+                    <div key={section.key} className="space-y-1.5">
+                      <p className="px-1 text-[10.5px] font-bold tracking-wider text-white/55 uppercase">
+                        {section.title}
+                      </p>
+                      <div className="grid grid-cols-2 gap-2">
+                        {RESIZE_MODE_OPTIONS.filter((o) => o.group === section.key).map((opt) => {
+                          const selected = resizeMode === opt.id;
+                          return (
+                            <button
+                              key={opt.id}
+                              type="button"
+                              onClick={() => applySelectedResizeMode(opt.id, true)}
+                              style={{
+                                backgroundColor: selected
+                                  ? 'rgba(245, 184, 46, 0.18)'
+                                  : playerPalette?.surface ?? '#28211b',
+                              }}
+                              className={`flex flex-col items-start rounded-2xl border px-3 py-2.5 text-left transition-transform active:scale-[0.97] ${
+                                selected
+                                  ? 'border-[#F5B82E]/70 text-[#F5B82E]'
+                                  : 'border-white/8 text-white'
+                              }`}
+                            >
+                              <span className="text-xs font-bold">{opt.label}</span>
+                              <span className="mt-0.5 text-[10px] leading-tight text-white/60">
+                                {opt.description}
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
               {activeDrawer === 'speed' && (
                 <div className="space-y-1">
                   {SPEEDS.map((spd) => (
@@ -5547,16 +5666,16 @@ export function VideoPlayer({
           <div className="relative ml-auto flex flex-wrap items-center gap-1.5 sm:gap-2">
             <button
               type="button"
-              onClick={cycleResizeMode}
-              title={`Resize mode: ${resizeMode}`}
+              onClick={() => setActiveDrawer((d) => (d === 'size' ? null : 'size'))}
+              title={`Screen size: ${getResizeModeLabel(resizeMode)}`}
               className={
                 mobileUi
                   ? 'hidden'
-                  : 'inline-flex items-center gap-1 rounded-full bg-white/10 px-3 py-1.5 text-xs font-medium capitalize text-slate-100 hover:bg-white/20'
+                  : 'inline-flex items-center gap-1 rounded-full bg-white/10 px-3 py-1.5 text-xs font-medium text-slate-100 hover:bg-white/20'
               }
             >
               <Maximize2 className="h-3.5 w-3.5" />
-              {resizeMode}
+              {getResizeModeOption(resizeMode).shortLabel}
             </button>
 
             <button
@@ -5665,6 +5784,38 @@ export function VideoPlayer({
             </button>
 
             {/* Popover Drawers */}
+            {activeDrawer === 'size' && (
+              <div className="absolute right-0 bottom-12 w-72 transform-gpu rounded-2xl border border-white/10 bg-[#12151C]/95 p-2 shadow-2xl">
+                <div className="mb-1.5 flex items-center justify-between px-1">
+                  <span className="text-[11px] font-bold tracking-wider text-slate-400 uppercase">
+                    Screen Size
+                  </span>
+                  <button
+                    type="button"
+                    onClick={cycleResizeMode}
+                    className="rounded-full bg-white/10 px-2.5 py-0.5 text-[10px] font-semibold text-white hover:bg-white/20"
+                  >
+                    Cycle
+                  </button>
+                </div>
+                <div className="grid max-h-64 grid-cols-2 gap-1 overflow-y-auto">
+                  {RESIZE_MODE_OPTIONS.map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => applySelectedResizeMode(opt.id, true)}
+                      className={`flex flex-col items-start rounded-xl px-2.5 py-1.5 text-left text-xs ${
+                        resizeMode === opt.id
+                          ? 'bg-[#F5B82E]/20 font-semibold text-[#F5B82E]'
+                          : 'text-slate-200 hover:bg-white/10'
+                      }`}
+                    >
+                      <span>{opt.label}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
             {activeDrawer === 'speed' && (
               <div className="absolute right-0 bottom-12 w-36 transform-gpu rounded-2xl border border-white/10 bg-[#12151C]/95 p-1.5 shadow-2xl">
                 {SPEEDS.map((spd) => (
@@ -6277,6 +6428,12 @@ export function VideoPlayer({
       )}
 
         </>
+      )}
+
+      {resizeBanner && (
+        <div className="pointer-events-none fixed top-16 left-1/2 z-[60] -translate-x-1/2 rounded-full border border-white/15 bg-black/80 px-4 py-1.5 text-xs font-bold text-white shadow-lg backdrop-blur-md">
+          {resizeBanner}
+        </div>
       )}
 
       {castOpen && activeLink && (
