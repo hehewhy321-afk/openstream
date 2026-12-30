@@ -39,8 +39,10 @@ import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.SeekParameters
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.extractor.DefaultExtractorsFactory
+import androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import okhttp3.OkHttpClient
@@ -120,6 +122,9 @@ object AndroidNativePlayer {
     private var currentAudioDelayMs: Int = 0
     private var currentSubDelayMs: Int = 0
     private var currentNightMode: Boolean = false
+    private var currentVolumeBoostPercent: Int = 100
+    @Volatile
+    private var keepPlayingInBackground: Boolean = false
     private var currentEqBands: List<Double> = emptyList()
     private var lastVolume: Float = 1.0f
     private var currentAudioSessionId: Int = C.AUDIO_SESSION_ID_UNSET
@@ -181,6 +186,8 @@ object AndroidNativePlayer {
         val bufferRamMb = req.optInt("videoBufferRamMb", 64).coerceIn(0, 256)
         currentAudioDelayMs = req.optInt("audioDelayMs", 0)
         currentNightMode = req.optBoolean("audioNightMode", false)
+        currentVolumeBoostPercent = req.optInt("volumeBoostPercent", 100).coerceIn(100, 300)
+        keepPlayingInBackground = req.optBoolean("keepPlayingInBackground", false)
         currentEqBands = parseEqBands(req.optJSONArray("audioEqBands"))
 
         val headersMap = mutableMapOf<String, String>()
@@ -248,9 +255,15 @@ object AndroidNativePlayer {
                     okHttpFactory.setDefaultRequestProperties(currentHeaders)
                 }
                 val dsFactory = DefaultDataSource.Factory(act, okHttpFactory)
-                val extractorsFactory = DefaultExtractorsFactory()
+                val baseExtractorsFactory = DefaultExtractorsFactory()
                     .setConstantBitrateSeekingEnabled(true)
                     .setConstantBitrateSeekingAlwaysEnabled(true)
+                    .setTsExtractorTimestampSearchBytes(2_000_000)
+                    .setTsExtractorFlags(
+                        DefaultTsPayloadReaderFactory.FLAG_ALLOW_NON_IDR_KEYFRAMES or
+                            DefaultTsPayloadReaderFactory.FLAG_DETECT_ACCESS_UNITS
+                    )
+                val extractorsFactory = MatroskaSeekExtractorsFactory(dsFactory, baseExtractorsFactory)
                 val renderersFactory = DefaultRenderersFactory(act)
                     .setEnableDecoderFallback(true)
                     .setExtensionRendererMode(
@@ -276,6 +289,7 @@ object AndroidNativePlayer {
                     .build()
 
                 exoPlayer = player
+                player.setSeekParameters(SeekParameters.CLOSEST_SYNC)
                 pv.setKeepContentOnPlayerReset(false)
                 pv.setShutterBackgroundColor(Color.BLACK)
                 pv.player = player
@@ -417,11 +431,20 @@ object AndroidNativePlayer {
                 "toggle_pause" -> player.playWhenReady = !player.playWhenReady
                 "seek" -> {
                     val secs = toDouble(value) ?: return@post
-                    player.seekTo((secs.coerceAtLeast(0.0) * 1000.0).toLong())
+                    val targetMs = (secs.coerceAtLeast(0.0) * 1000.0).toLong()
+                    Log.i(
+                        "AndroidNativePlayer",
+                        "Seeking to ${targetMs}ms (isSeekable=${player.isCurrentMediaItemSeekable}, duration=${player.duration}ms, cur=${player.currentPosition}ms)"
+                    )
+                    player.seekTo(targetMs)
                 }
                 "seek_relative" -> {
                     val delta = toDouble(value) ?: return@post
                     val target = (player.currentPosition + (delta * 1000.0).toLong()).coerceAtLeast(0L)
+                    Log.i(
+                        "AndroidNativePlayer",
+                        "Relative seek delta=${delta}s -> ${target}ms (isSeekable=${player.isCurrentMediaItemSeekable}, duration=${player.duration}ms)"
+                    )
                     player.seekTo(target)
                 }
                 "set_volume" -> {
@@ -492,6 +515,14 @@ object AndroidNativePlayer {
                         applyAudioFx()
                     }
                 }
+                "set_volume_boost" -> {
+                    val pct = (toDouble(value) ?: 100.0).roundToInt().coerceIn(100, 300)
+                    currentVolumeBoostPercent = pct
+                    applyAudioFx()
+                }
+                "set_background_playback" -> {
+                    keepPlayingInBackground = (value as? Boolean) == true
+                }
                 "set_minimized" -> {
                     val mini = (value as? Boolean) == true
                     minimizedInApp = mini
@@ -504,8 +535,9 @@ object AndroidNativePlayer {
     }
 
     fun pauseIfBackgrounded() {
+        if (keepPlayingInBackground) return
         mainHandler.post {
-            if (active && !enteringPip) {
+            if (active && !enteringPip && !keepPlayingInBackground) {
                 exoPlayer?.playWhenReady = false
                 updatePipParams()
                 updateSnapshotOnMain()
@@ -675,7 +707,7 @@ object AndroidNativePlayer {
     }
 
     private fun needsAudioFx(): Boolean =
-        currentNightMode || currentEqBands.any { abs(it) >= 0.05 }
+        currentNightMode || currentVolumeBoostPercent > 100 || currentEqBands.any { abs(it) >= 0.05 }
 
     private fun releaseInternal() {
         mainHandler.removeCallbacks(snapshotTicker)
@@ -724,7 +756,7 @@ object AndroidNativePlayer {
 
     private fun attachAndApplyAudioFx(audioSessionId: Int) {
         if (audioSessionId == C.AUDIO_SESSION_ID_UNSET || audioSessionId == 0) return
-        if (currentNightMode && loudnessEnhancer == null) {
+        if ((currentNightMode || currentVolumeBoostPercent > 100) && loudnessEnhancer == null) {
             try {
                 loudnessEnhancer = LoudnessEnhancer(audioSessionId)
             } catch (_: Throwable) {
@@ -753,8 +785,11 @@ object AndroidNativePlayer {
     private fun applyAudioFxValues() {
         try {
             loudnessEnhancer?.let { le ->
-                le.setTargetGain(if (currentNightMode) 650 else 0)
-                le.enabled = currentNightMode
+                val boostMb = ((currentVolumeBoostPercent - 100) * 12).coerceIn(0, 2400)
+                val nightMb = if (currentNightMode) 650 else 0
+                val totalGain = maxOf(boostMb, nightMb)
+                le.setTargetGain(totalGain)
+                le.enabled = totalGain > 0
             }
         } catch (_: Throwable) {
         }

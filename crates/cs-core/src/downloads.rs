@@ -311,6 +311,12 @@ async fn download_direct(
         .unwrap_or(false);
     if is_hls_content_type {
         drop(resp);
+        if !task.output_path.to_ascii_lowercase().ends_with(".ts") {
+            let mut pb = PathBuf::from(&task.output_path);
+            pb.set_extension("ts");
+            task.output_path = pb.to_string_lossy().to_string();
+            let _ = db.upsert_download(task);
+        }
         return download_hls_segments(client, db, task, headers, referer, cancel).await;
     }
 

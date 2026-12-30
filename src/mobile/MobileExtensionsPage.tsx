@@ -30,6 +30,7 @@ import type {
   SuggestedRepo,
 } from '../types/cloudstream';
 import { extractErrorMessage } from '../utils/format';
+import { useChromeAutoHide } from '../utils/chromeScroll';
 
 type ExtTab = 'installed' | 'browse' | 'repos' | 'stremio';
 
@@ -48,6 +49,7 @@ export function MobileExtensionsPage({ onBack }: MobileExtensionsPageProps) {
     setPendingRepoPreviewUrl,
     notify,
   } = useApp();
+  const { onScroll: onChromeScroll } = useChromeAutoHide();
 
   const [tab, setTab] = useState<ExtTab>('installed');
   const [repos, setRepos] = useState<RepositoryConfig[]>([]);
@@ -550,7 +552,7 @@ export function MobileExtensionsPage({ onBack }: MobileExtensionsPageProps) {
       )}
 
       {/* Main Content */}
-      <div className="flex-1 overflow-y-auto px-3.5 pb-32">
+      <div onScroll={onChromeScroll} className="flex-1 overflow-y-auto px-3.5 pb-32">
         {loading ? (
           <div className="flex flex-col items-center justify-center py-20 text-[var(--text-secondary)]">
             <Loader2 className="mb-2 h-7 w-7 animate-spin text-[var(--accent-brand)]" />

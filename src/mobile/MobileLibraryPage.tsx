@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
   ArrowLeft,
+  ArrowRight,
   BarChart3,
   Bookmark,
   Calendar,
@@ -18,6 +19,7 @@ import { ScallopedBadge, WavyProgressBar } from '../components/ExpressivePrimiti
 import { ProxiedImage } from '../components/ProxiedImage';
 import { useApp } from '../context/AppContext';
 import type { CustomCollection, DownloadTask, LibraryStatus } from '../types/cloudstream';
+import { useChromeAutoHide } from '../utils/chromeScroll';
 import { extractErrorMessage } from '../utils/format';
 import { computeWatchStats, formatHoursMins } from '../utils/watchStats';
 
@@ -47,6 +49,7 @@ export function MobileLibraryPage() {
     setUpcomingOpen,
     notify,
   } = useApp();
+  const { onScroll: onChromeScroll } = useChromeAutoHide();
 
   const [subView, setSubView] = useState<SubView>('hub');
   const [statusFilter, setStatusFilter] = useState<LibraryStatus>('favorite');
@@ -320,13 +323,27 @@ export function MobileLibraryPage() {
           <p className="mt-1 text-[13px] text-[var(--text-secondary)]">
             {formatHoursMins(stats.weeklySeconds)} this week
           </p>
-          <input
-            type="search"
-            value={historyQuery}
-            onChange={(e) => setHistoryQuery(e.target.value)}
-            placeholder="Search your history"
-            className="mt-3 h-12 w-full rounded-full bg-[var(--bg-control)] px-4 text-[13.5px] placeholder:text-[var(--text-muted)] focus:outline-none focus:ring-2 focus:ring-[#a8c7fa]/60"
-          />
+          <div className="relative mt-3">
+            <input
+              type="text"
+              inputMode="search"
+              enterKeyHint="search"
+              value={historyQuery}
+              onChange={(e) => setHistoryQuery(e.target.value)}
+              placeholder="Search your history"
+              className="h-12 w-full rounded-full bg-[var(--bg-control)] pr-10 pl-4 text-[13.5px] placeholder:text-[var(--text-muted)] focus:outline-none focus:ring-2 focus:ring-[#a8c7fa]/60"
+            />
+            {historyQuery && (
+              <button
+                type="button"
+                aria-label="Clear search"
+                onClick={() => setHistoryQuery('')}
+                className="absolute top-1/2 right-2.5 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-full text-[var(--text-muted)] active:bg-white/10"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            )}
+          </div>
           <div className="no-scrollbar mt-2.5 flex gap-2 overflow-x-auto pb-1">
             {(
               [
@@ -412,7 +429,10 @@ export function MobileLibraryPage() {
 
   // Primary "Your stuff" Hub
   return (
-    <div className="h-full overflow-y-auto bg-[var(--bg-stage)] px-4 pb-32 text-[var(--text-primary)]">
+    <div
+      onScroll={onChromeScroll}
+      className="h-full overflow-y-auto bg-[var(--bg-stage)] px-4 pb-32 text-[var(--text-primary)]"
+    >
       {/* Header + Quick Action Circles */}
       <div
         style={{ paddingTop: 'calc(var(--cs-inset-top, 38px) + 12px)' }}
@@ -612,6 +632,32 @@ export function MobileLibraryPage() {
           </div>
         </section>
       )}
+
+      {/* Your stats banner card directly below Watched lately (matches library.jpg) */}
+      <section className="mt-7">
+        <button
+          type="button"
+          onClick={() => setStatsOpen(true)}
+          className="flex w-full items-center gap-4 rounded-[34px] bg-[#a8c7fa] p-4.5 text-left text-[#0c234d] shadow-xl transition-transform active:scale-[0.98]"
+        >
+          <ScallopedBadge bg="#dce8ff" color="#0c234d" size={62}>
+            <BarChart3 className="h-7 w-7" />
+          </ScallopedBadge>
+          <div className="min-w-0 flex-1">
+            <p className="font-display text-[21px] font-black leading-tight">
+              Your stats
+            </p>
+            <p className="mt-0.5 truncate text-[12.5px] font-semibold opacity-85">
+              {stats.totalSeconds > 0
+                ? `${formatHoursMins(stats.totalSeconds)} watched${
+                    stats.topTitle ? ` · Top: ${stats.topTitle}` : ''
+                  }`
+                : 'Most watched, streaks & watch habits'}
+            </p>
+          </div>
+          <ArrowRight className="h-5 w-5 shrink-0 opacity-85" />
+        </button>
+      </section>
 
       {/* New List Modal */}
       {newColOpen && (

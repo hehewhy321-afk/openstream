@@ -1,5 +1,22 @@
 # Changelog
 
+## 2.2.0 — 5-Tab Auto-Hide Navigation, 3D Tilt Hero, Offline Seek Fix, Rich Stats & Expanded Settings
+
+### Added
+- **Offline Download Seeking Fix (`MatroskaSeekRecovery.kt` & `AndroidNativePlayer.kt`)**: Added EBML `SeekHead`/`Cues` recovery for downloaded MKV files plus `LocalTsSeekMap` (188-byte MPEG-TS sync alignment), `LocalMkvClusterSeekMap`, and `ConstantBitrateSeekMap` fallbacks for local `file://` downloads, plus `SeekParameters.CLOSEST_SYNC` and HLS `.ts` extension correction in `crates/cs-core/src/downloads.rs`.
+- **Native 3D Gravity-Tilt Parallax (`MainActivity.kt` & `src/index.css`)**: Added a lifecycle-aware gravity/accelerometer listener driving `--cs-tilt-x` and `--cs-tilt-y` CSS vars for smooth 3D hero depth and glossy Stats recap cards (zero React re-renders, respects reduced motion & toggle).
+- **Scroll-Aware Auto-Hide Chrome (`src/utils/chromeScroll.ts`)**: Automatically tucks away the floating bottom navigation bar and screen-level FABs (`Source & Discover`, `Network stream`) when scrolling down and reveals them smoothly when scrolling up.
+- **Search Poster History (`src/mobile/MobileSearchPage.tsx`)**: Remembers clicked search results with poster thumbnails (up to 12, deduped, individually removable) above recent query chips.
+- **Expanded Rich Watch Stats (`src/utils/watchStats.ts` & `src/components/WatchStatsModal.tsx`)**: Added **Most watched** ranked leaderboard (clickable top 5 with posters), **Last 7 days** bar chart, **Watch habits** 2×2 bento cards (streak / best streak, avg/active day, completion rate, peak time of day), and a 4th glossy recap card.
+- **Aligned `Ivorisnoob/OpenStream` Settings (`src/mobile/MobileSettingsSubPages.tsx` & `crates/cs-core/src/models.rs`)**: Added Volume Boost (up to 300% via `LoudnessEnhancer`), Keep Playing in Background, Auto-Hide Controls delay, Hold-to-Speed rate, Navigation Bar style (`Floating pill` / `Pinned bar`), Auto-hide nav on scroll, 3D Hero Tilt toggle, Haptic feedback, Ignore safe areas, Home sections visibility (`hiddenHomeRows`), Source search order (`All at once` / `In order`), Wi-Fi-only & Charging-only downloads, Auto-delete watched mode, Warn before mobile data stream, Cache size limit, Preload artwork, Clear local cache, Pause watch history, New episode notifications, and Clear watch history.
+
+### Changed
+- **5-Tab Stacked Navigation Bar (`src/mobile/MobileBottomNav.tsx`)**: Promoted **Downloads** into its own primary tab (`Home`, `Search`, `Downloads`, `Sources`, `Your stuff`) with text labels placed neatly under every icon, balanced padding/gaps, optional pinned style, and haptic taps.
+- **Home Screen (`src/mobile/MobileHomePage.tsx` & `src/components/HomeFilterModal.tsx`)**: Removed redundant top-bar Source & Discovery pill, added minimal 3D-tilt full-bleed hero, redesigned **Pick up where you left off** into a centered 3-card left+right peek deck with live swipe drag and per-card artwork tint, and rebuilt **Source & Discover** and **Filters** popups as clean, minimal M3 Expressive bottom sheets preserving all options.
+- **Global Scrollbar Removal & Single Search Clear (`src/index.css`)**: Hidden scrollbars across every screen and removed the duplicate native `type="search"` clear `X` button across Search, History, and Settings.
+- **Your stuff (`src/mobile/MobileLibraryPage.tsx`)**: Placed a prominent **Your stats** banner card directly below **Watched lately**.
+- **Settings Sub-Screens (`src/mobile/MobileSettingsPage.tsx` & `src/mobile/MobileSettingsSubPages.tsx`)**: Removed duplicate horizontal padding and nested scroll containers, added centered responsive `max-w-[680px]` layout with generous row breathing room and category badge headers.
+
 ## 2.1.0 — Pixel-Faithful Material 3 Expressive Overhaul (All 22 Screens)
 
 ### Added

@@ -17,6 +17,7 @@ import {
 import { pickBestStreamIndexForSpeed } from '../utils/stream';
 import { buildPaletteFromRgb, getLikedTitles, setTitleLike } from '../utils/artworkColor';
 import { encodeProfileFace, parseProfileFace } from '../components/MascotAvatar';
+import { computeNextChromeHidden } from '../utils/chromeScroll';
 import {
   computeMatchPercent,
   computeWatchStats,
@@ -389,5 +390,70 @@ describe('v2.0.0 expressive helpers', () => {
     expect(getLikedTitles()).toEqual({});
     expect(setTitleLike('P1::/x', 'Sample', 'up')['P1::/x']?.value).toBe('up');
     expect(setTitleLike('P1::/x', 'Sample', null)['P1::/x']).toBeUndefined();
+  });
+});
+
+describe('v2.2.0 chrome auto-hide & rich watch stats', () => {
+  it('computeNextChromeHidden hides on scroll down and reveals on scroll up or top', () => {
+    expect(computeNextChromeHidden(false, 10, 0)).toBe(false);
+    expect(computeNextChromeHidden(true, 20, 120)).toBe(false);
+    expect(computeNextChromeHidden(false, 110, 70)).toBe(true);
+    expect(computeNextChromeHidden(false, 50, 10)).toBe(false);
+    expect(computeNextChromeHidden(true, 100, 120)).toBe(false);
+    expect(computeNextChromeHidden(true, 115, 110)).toBe(true);
+  });
+
+  it('computeWatchStats populates mostWatched, weeklyBars, counts, and completion rate', () => {
+    const now = 1_700_000_000;
+    const stats = computeWatchStats(
+      [
+        {
+          id: '1',
+          apiName: 'P1',
+          mediaUrl: '/signal',
+          episodeData: 'ep1',
+          title: 'Signal',
+          season: 1,
+          episode: 1,
+          positionSecs: 3000,
+          durationSecs: 3200,
+          updatedAt: now - 3600,
+        },
+        {
+          id: '2',
+          apiName: 'P1',
+          mediaUrl: '/signal',
+          episodeData: 'ep2',
+          title: 'Signal',
+          season: 1,
+          episode: 2,
+          positionSecs: 1800,
+          durationSecs: 3600,
+          updatedAt: now - 86_400,
+        },
+        {
+          id: '3',
+          apiName: 'P1',
+          mediaUrl: '/dune',
+          episodeData: 'movie',
+          title: 'Dune',
+          season: null,
+          episode: null,
+          positionSecs: 4000,
+          durationSecs: 9000,
+          updatedAt: now - 2 * 86_400,
+        },
+      ],
+      [],
+      now,
+    );
+    expect(stats.episodesWatched).toBe(2);
+    expect(stats.moviesWatched).toBe(1);
+    expect(stats.mostWatched[0]?.title).toBe('Signal');
+    expect(stats.mostWatched[0]?.episodesCount).toBe(2);
+    expect(stats.mostWatched[0]?.totalSeconds).toBe(5000);
+    expect(stats.weeklyBars).toHaveLength(7);
+    expect(stats.completionRatePct).toBe(33);
+    expect(stats.activeDays).toBe(3);
   });
 });

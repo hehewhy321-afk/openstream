@@ -157,6 +157,10 @@ pub struct NativePlayerOpenRequest {
     pub auto_rotate_video: Option<bool>,
     #[serde(default)]
     pub video_buffer_ram_mb: Option<u32>,
+    #[serde(default)]
+    pub volume_boost_percent: Option<u32>,
+    #[serde(default)]
+    pub keep_playing_in_background: Option<bool>,
 }
 
 struct PollSession {

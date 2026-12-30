@@ -161,6 +161,8 @@ interface AppContextValue {
   setGenreBrowse: (g: { id: string; label: string; color: string; mediaType?: 'movie' | 'series' } | null) => void;
   profileModalOpen: boolean;
   setProfileModalOpen: (open: boolean) => void;
+  mobileChromeHidden: boolean;
+  setMobileChromeHidden: (hidden: boolean) => void;
   openUnifiedItem: (item: SearchItem) => Promise<void>;
   toasts: ToastMessage[];
   notify: (message: string, tone?: 'info' | 'success' | 'error') => void;
@@ -329,6 +331,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     mediaType?: 'movie' | 'series';
   } | null>(null);
   const [profileModalOpen, setProfileModalOpen] = useState<boolean>(false);
+  const [mobileChromeHidden, setMobileChromeHidden] = useState<boolean>(false);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
 
   const startupAppliedRef = useRef(false);
@@ -626,7 +629,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
     root.style.setProperty('--accent-brand-soft', `rgba(${r}, ${g}, ${b}, 0.16)`);
     root.style.setProperty('--accent-brand-fg', getContrastTextColor(accent));
     root.dataset.glass = settings.glassStyle === 'classic' ? 'classic' : 'liquid';
-  }, [settings.accentColor, settings.glassStyle]);
+    root.dataset.tilt = settings.heroTiltEnabled === false ? 'off' : 'on';
+    root.dataset.ignoreSafe = settings.ignoreSafeAreas ? 'on' : 'off';
+  }, [settings.accentColor, settings.glassStyle, settings.heroTiltEnabled, settings.ignoreSafeAreas]);
+
+  // Reset floating bottom chrome visibility whenever tab or details overlay changes
+  useEffect(() => {
+    setMobileChromeHidden(false);
+  }, [activeTab, selectedMedia]);
 
   const uiLayout = normalizeUiLayout(settings.uiLayout);
 
@@ -1194,6 +1204,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
         setGenreBrowse,
         profileModalOpen,
         setProfileModalOpen,
+        mobileChromeHidden,
+        setMobileChromeHidden,
         openUnifiedItem,
         toasts,
         notify,

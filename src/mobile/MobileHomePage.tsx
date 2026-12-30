@@ -2,14 +2,12 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowRight,
   Check,
-  ChevronDown,
   Dices,
   Globe,
   Info,
   ListFilter,
   Loader2,
   MoreVertical,
-  Pause,
   Play,
   RefreshCw,
   Settings,
@@ -35,6 +33,7 @@ import type {
   SearchItem,
 } from '../types/cloudstream';
 import { extractArtworkPalette, getLikedTitles, type ArtworkPalette } from '../utils/artworkColor';
+import { useChromeAutoHide } from '../utils/chromeScroll';
 import { extractErrorMessage } from '../utils/format';
 import { resolveQualityBadge } from '../utils/qualityBadge';
 import { extractItemYear, getMobilePosterLayout } from '../utils/streamHelpers';
@@ -201,8 +200,11 @@ export function MobileHomePage({ isActive = true }: { isActive?: boolean }) {
     setProfileModalOpen,
     activeProfile,
     isKidsMode,
+    mobileChromeHidden,
+    setMobileChromeHidden,
     notify,
   } = useApp();
+  const { handleScrollTop: handleChromeScrollTop } = useChromeAutoHide();
 
   // Auto-use Unified Cinemeta catalog whenever user explicitly enables it OR has zero .cs3 providers yet
   const effectiveUnified = Boolean(settings.unifiedHomeEnabled) || providers.length === 0;
@@ -222,7 +224,8 @@ export function MobileHomePage({ isActive = true }: { isActive?: boolean }) {
   const [homeFilter, setHomeFilter] = useState<HomeFilterState>(DEFAULT_HOME_FILTER);
   const [heroIndex, setHeroIndex] = useState(0);
   const [continueIdx, setContinueIdx] = useState(0);
-  const continueTouchRef = useRef<number | null>(null);
+  const [continueDragX, setContinueDragX] = useState(0);
+  const continueTouchRef = useRef<{ x: number; y: number } | null>(null);
   const [heroPaused, setHeroPaused] = useState(false);
   const [pullY, setPullY] = useState(0);
   const [refreshing, setRefreshing] = useState(false);
@@ -236,6 +239,13 @@ export function MobileHomePage({ isActive = true }: { isActive?: boolean }) {
   const pullTouchRef = useRef<{ startY: number; startX: number; tracking: boolean } | null>(null);
 
   const activeFilterCount = countActiveHomeFilters(homeFilter);
+
+  useEffect(() => {
+    if (fabSheetOpen || filterOpen) {
+      setMobileChromeHidden(true);
+      return () => setMobileChromeHidden(false);
+    }
+  }, [fabSheetOpen, filterOpen, setMobileChromeHidden]);
 
   useEffect(() => {
     const win = window as unknown as {
@@ -360,7 +370,13 @@ export function MobileHomePage({ isActive = true }: { isActive?: boolean }) {
 
   const safeHeroIndex = heroItems.length > 0 ? heroIndex % heroItems.length : 0;
   const heroItem = heroItems[safeHeroIndex] ?? null;
-  const topResume = watchHistory[0] ?? null;
+  const continueDeck = watchHistory.slice(0, 6);
+  const safeContinueIdx = continueDeck.length > 0 ? continueIdx % continueDeck.length : 0;
+  const topResume = continueDeck[safeContinueIdx] ?? null;
+  const hiddenRows = useMemo(
+    () => new Set(settings.hiddenHomeRows ?? []),
+    [settings.hiddenHomeRows],
+  );
 
   // Dynamic artwork palette for Hero
   useEffect(() => {
@@ -596,7 +612,9 @@ export function MobileHomePage({ isActive = true }: { isActive?: boolean }) {
       ref={scrollRef}
       style={{ backgroundColor: heroPalette ? stageBg : undefined }}
       onScroll={(e) => {
-        const next = e.currentTarget.scrollTop > 22;
+        const st = e.currentTarget.scrollTop;
+        handleChromeScrollTop(st);
+        const next = st > 22;
         if (next !== scrolledRef.current) {
           scrolledRef.current = next;
           setScrolled(next);
@@ -646,7 +664,7 @@ export function MobileHomePage({ isActive = true }: { isActive?: boolean }) {
       }}
       className="cs-artwork-bg relative h-full w-full overflow-y-auto bg-[var(--bg-stage)] pb-32 text-white"
     >
-      {/* Floating Top Header: Brand + Source pill + Settings + Mascot Profile (matches home.jpg) */}
+      {/* Floating Top Header: Clean Brand + Settings + Mascot Profile (no Source pill) */}
       <header
         style={{
           paddingTop: 'calc(var(--cs-inset-top, 38px) + 8px)',
@@ -660,23 +678,9 @@ export function MobileHomePage({ isActive = true }: { isActive?: boolean }) {
           scrolled ? 'backdrop-blur-xl shadow-sm' : ''
         }`}
       >
-        <div className="flex min-w-0 items-center gap-2">
-          <span className="font-display text-[24px] font-black tracking-tight text-white drop-shadow">
-            OpenStream
-          </span>
-          {providers.length > 0 && (
-            <button
-              type="button"
-              onClick={() => setFabSheetOpen(true)}
-              className="inline-flex max-w-[116px] items-center gap-1 rounded-full bg-black/35 px-2.5 py-1 text-[10.5px] font-bold text-white/95 backdrop-blur-md active:scale-95"
-            >
-              <span className="truncate">
-                {effectiveUnified ? 'Discover' : activeProvider || 'Source'}
-              </span>
-              <ChevronDown className="h-3 w-3 shrink-0" />
-            </button>
-          )}
-        </div>
+        <span className="font-display text-[25px] font-black tracking-tight text-white drop-shadow">
+          OpenStream
+        </span>
         <div className="flex items-center gap-2">
           <button
             type="button"
@@ -739,16 +743,18 @@ export function MobileHomePage({ isActive = true }: { isActive?: boolean }) {
           }
           pauseHeroBriefly();
         }}
-        className="keep-dark-overlay relative min-h-[60vh] w-full overflow-hidden"
+        className="keep-dark-overlay relative min-h-[66vh] max-h-[640px] w-full overflow-hidden"
       >
         {heroItem ? (
-          <ProxiedImage
-            key={`${heroItem.apiName}::${heroItem.url}`}
-            src={heroItem.posterUrl}
-            referer={heroReferer}
-            alt={heroItem.name}
-            className="absolute inset-0 h-full w-full object-cover object-top transition-opacity duration-500"
-          />
+          <div className="cs-tilt-bg absolute inset-0">
+            <ProxiedImage
+              key={`${heroItem.apiName}::${heroItem.url}`}
+              src={heroItem.posterUrl}
+              referer={heroReferer}
+              alt={heroItem.name}
+              className="h-full w-full object-cover object-top transition-opacity duration-500"
+            />
+          </div>
         ) : (
           <div className="skeleton-shimmer absolute inset-0" />
         )}
@@ -764,7 +770,7 @@ export function MobileHomePage({ isActive = true }: { isActive?: boolean }) {
         />
 
         {heroItem && (
-          <div className="relative z-10 flex min-h-[60vh] flex-col items-center justify-end px-5 pb-5 text-center">
+          <div className="cs-tilt-fg relative z-10 flex min-h-[66vh] max-h-[640px] flex-col items-center justify-end px-5 pb-5 text-center">
             {heroMeta?.logoUrl && !logoFailed ? (
               <img
                 src={heroMeta.logoUrl}
@@ -820,23 +826,11 @@ export function MobileHomePage({ isActive = true }: { isActive?: boolean }) {
                       setHeroIndex(idx);
                       pauseHeroBriefly();
                     }}
-                    className={`h-1.5 rounded-full transition-all ${
+                    className={`h-1.5 rounded-full transition-all duration-300 ${
                       idx === safeHeroIndex ? 'w-6 bg-white' : 'w-1.5 bg-white/35'
                     }`}
                   />
                 ))}
-                <button
-                  type="button"
-                  aria-label={heroPaused ? 'Resume slideshow' : 'Pause slideshow'}
-                  onClick={() => setHeroPaused((p) => !p)}
-                  className="ml-1.5 flex h-5 w-5 items-center justify-center rounded-full bg-black/40 text-white/85"
-                >
-                  {heroPaused ? (
-                    <Play className="h-2.5 w-2.5 fill-current pl-0.5" />
-                  ) : (
-                    <Pause className="h-2.5 w-2.5 fill-current" />
-                  )}
-                </button>
               </div>
             )}
           </div>
@@ -860,13 +854,15 @@ export function MobileHomePage({ isActive = true }: { isActive?: boolean }) {
         </div>
       )}
 
-      {/* Pick up where you left off (True Stacked Peek Deck matching home-continue.jpg) */}
-      {watchHistory.length > 0 && (() => {
-        const deck = watchHistory.slice(0, 6);
-        const safeIdx = continueIdx % deck.length;
+      {/* Pick up where you left off (Centered 3-Card Left + Right Peek Deck) */}
+      {!hiddenRows.has('continue') && continueDeck.length > 0 && (() => {
+        const deck = continueDeck;
+        const safeIdx = safeContinueIdx;
         const activeWp = deck[safeIdx];
-        const peek1 = deck.length > 1 ? deck[(safeIdx + 1) % deck.length] : null;
-        const peek2 = deck.length > 2 ? deck[(safeIdx + 2) % deck.length] : null;
+        const showLeftPeek = deck.length >= 3 || (deck.length === 2 && safeIdx > 0);
+        const showRightPeek = deck.length >= 3 || (deck.length === 2 && safeIdx < deck.length - 1);
+        const prevWp = showLeftPeek ? deck[(safeIdx - 1 + deck.length) % deck.length] : null;
+        const nextWp = showRightPeek ? deck[(safeIdx + 1) % deck.length] : null;
         const pct =
           activeWp.durationSecs > 0
             ? Math.min(100, Math.round((activeWp.positionSecs / activeWp.durationSecs) * 100))
@@ -886,49 +882,79 @@ export function MobileHomePage({ isActive = true }: { isActive?: boolean }) {
         const badgeColor = continuePalette?.accent ?? '#ffc999';
         const badgeFg = continuePalette?.accentFg ?? '#3b1e08';
         return (
-          <section className="mt-2 px-4">
-            <h2 className="font-display mb-3 text-[23px] font-black tracking-tight text-white">
+          <section className="mt-2 overflow-hidden">
+            <h2 className="font-display mb-3 px-4 text-[23px] font-black tracking-tight text-white">
               Pick up where you left off
             </h2>
             <div
               onTouchStart={(e) => {
-                continueTouchRef.current = e.touches[0].clientX;
+                if (e.touches.length !== 1) return;
+                continueTouchRef.current = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+                setContinueDragX(0);
+              }}
+              onTouchMove={(e) => {
+                const start = continueTouchRef.current;
+                if (!start || deck.length <= 1 || e.touches.length !== 1) return;
+                const dx = e.touches[0].clientX - start.x;
+                const dy = e.touches[0].clientY - start.y;
+                if (Math.abs(dx) > Math.abs(dy)) {
+                  setContinueDragX(Math.max(-96, Math.min(96, dx * 0.55)));
+                }
               }}
               onTouchEnd={(e) => {
-                if (continueTouchRef.current == null || deck.length <= 1) return;
-                const dx = e.changedTouches[0].clientX - continueTouchRef.current;
+                const start = continueTouchRef.current;
                 continueTouchRef.current = null;
-                if (Math.abs(dx) > 48) {
+                setContinueDragX(0);
+                if (!start || deck.length <= 1 || e.changedTouches.length === 0) return;
+                const dx = e.changedTouches[0].clientX - start.x;
+                const dy = e.changedTouches[0].clientY - start.y;
+                if (Math.abs(dx) > 48 && Math.abs(dx) > Math.abs(dy)) {
                   setContinueIdx((prev) =>
                     dx < 0 ? (prev + 1) % deck.length : (prev - 1 + deck.length) % deck.length,
                   );
                 }
               }}
-              className="relative pr-6"
+              className="relative flex items-center justify-center py-1"
             >
-              {/* Back Peek Card 2 */}
-              {peek2 && (
-                <div
-                  aria-hidden="true"
-                  className="pointer-events-none absolute top-4 right-0 bottom-4 left-10 overflow-hidden rounded-[28px] bg-[#2a382c] opacity-65 shadow-lg"
+              {/* Left Peek Card */}
+              {prevWp && (
+                <button
+                  type="button"
+                  aria-label={`Previous: ${prevWp.title}`}
+                  onClick={() => setContinueIdx((prev) => (prev - 1 + deck.length) % deck.length)}
+                  style={{
+                    transform: `translate3d(calc(-94% + ${continueDragX * 0.45}px), 0, 0) scale(0.9)`,
+                  }}
+                  className="absolute inset-y-3 left-1/2 z-0 w-[82%] -translate-x-1/2 overflow-hidden rounded-[28px] bg-[#2a313c] opacity-72 shadow-xl transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]"
                 >
-                  <ProxiedImage src={peek2.posterUrl} alt="" className="h-full w-full object-cover opacity-50" />
-                </div>
+                  <ProxiedImage src={prevWp.posterUrl} alt="" className="h-full w-full object-cover opacity-80" />
+                  <div className="pointer-events-none absolute inset-0 bg-black/25" />
+                </button>
               )}
-              {/* Back Peek Card 1 */}
-              {peek1 && (
-                <div
-                  aria-hidden="true"
+
+              {/* Right Peek Card */}
+              {nextWp && (
+                <button
+                  type="button"
+                  aria-label={`Next: ${nextWp.title}`}
                   onClick={() => setContinueIdx((prev) => (prev + 1) % deck.length)}
-                  className="absolute top-2 right-2.5 bottom-2 left-5 overflow-hidden rounded-[28px] bg-[#364438] opacity-88 shadow-xl"
+                  style={{
+                    transform: `translate3d(calc(94% + ${continueDragX * 0.45}px), 0, 0) scale(0.9)`,
+                  }}
+                  className="absolute inset-y-3 left-1/2 z-0 w-[82%] -translate-x-1/2 overflow-hidden rounded-[28px] bg-[#313b34] opacity-72 shadow-xl transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]"
                 >
-                  <ProxiedImage src={peek1.posterUrl} alt="" className="h-full w-full object-cover opacity-65" />
-                </div>
+                  <ProxiedImage src={nextWp.posterUrl} alt="" className="h-full w-full object-cover opacity-80" />
+                  <div className="pointer-events-none absolute inset-0 bg-black/25" />
+                </button>
               )}
-              {/* Active Front Card */}
+
+              {/* Active Center Card */}
               <div
-                style={{ backgroundColor: cardBg }}
-                className="relative z-10 overflow-hidden rounded-[30px] shadow-2xl transition-colors duration-300"
+                style={{
+                  backgroundColor: cardBg,
+                  transform: `translate3d(${continueDragX}px, 0, 0)`,
+                }}
+                className="relative z-10 w-[82%] overflow-hidden rounded-[30px] shadow-2xl transition-[background-color,transform] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]"
               >
                 <button
                   type="button"
@@ -952,17 +978,17 @@ export function MobileHomePage({ isActive = true }: { isActive?: boolean }) {
                     </span>
                   )}
                   <div className="absolute inset-0 flex items-center justify-center">
-                    <ScallopedBadge bg={badgeColor} color={badgeFg} size={64}>
-                      <Play className="h-7 w-7 fill-current pl-0.5" />
+                    <ScallopedBadge bg={badgeColor} color={badgeFg} size={62}>
+                      <Play className="h-6.5 w-6.5 fill-current pl-0.5" />
                     </ScallopedBadge>
                   </div>
                 </button>
-                <div className="flex items-end justify-between gap-2 px-4 pt-1 pb-4">
+                <div className="flex items-end justify-between gap-2 px-4 pt-1 pb-3.5">
                   <div className="min-w-0 flex-1">
-                    <p className="font-display truncate text-[20px] font-black leading-tight text-white">
+                    <p className="font-display truncate text-[19px] font-black leading-tight text-white">
                       {activeWp.title}
                     </p>
-                    <p className="mt-0.5 truncate text-[12.5px] font-medium text-white/80">
+                    <p className="mt-0.5 truncate text-[12px] font-medium text-white/80">
                       {epLine || activeWp.episodeName || 'Resume watching'}
                     </p>
                   </div>
@@ -986,12 +1012,28 @@ export function MobileHomePage({ isActive = true }: { isActive?: boolean }) {
                 </div>
               </div>
             </div>
+            {deck.length > 1 && (
+              <div className="mt-2.5 flex items-center justify-center gap-1.5">
+                {deck.map((it, idx) => (
+                  <button
+                    key={`${it.id}-${idx}`}
+                    type="button"
+                    aria-label={`Continue watching item ${idx + 1}`}
+                    onClick={() => setContinueIdx(idx)}
+                    className={`h-1.5 rounded-full transition-all duration-200 ${
+                      idx === safeIdx ? 'w-5 bg-white/90' : 'w-1.5 bg-white/25'
+                    }`}
+                  />
+                ))}
+              </div>
+            )}
           </section>
         );
       })()}
 
       {/* Expressive Discovery Cards: "can't decide?" & "short on time?" */}
-      <section className="mt-5 space-y-2.5 px-4">
+      {!hiddenRows.has('discovery') && (
+        <section className="mt-5 space-y-2.5 px-4">
         {(settings.showRandomButton ?? true) && (
           <button
             type="button"
@@ -1029,10 +1071,11 @@ export function MobileHomePage({ isActive = true }: { isActive?: boolean }) {
             </p>
           </div>
         </button>
-      </section>
+        </section>
+      )}
 
       {/* "You might love these" with Match % pills (likes-aware) */}
-      {loveItems.length > 0 && (() => {
+      {!hiddenRows.has('love') && loveItems.length > 0 && (() => {
         const likedList = Object.values(getLikedTitles()).filter((l) => l.value === 'up');
         const likedReason = likedList[0]?.name ? `Because you liked ${likedList[0].name}` : null;
         return (
@@ -1062,7 +1105,7 @@ export function MobileHomePage({ isActive = true }: { isActive?: boolean }) {
       })()}
 
       {/* "Top 10 this week" with authentic Shrikhand numerals */}
-      {top10Items.length > 0 && (
+      {!hiddenRows.has('top10') && top10Items.length > 0 && (
         <section className="mt-7 px-4">
           <h2 className="font-display mb-3 text-[22px] font-black tracking-tight text-white">
             Top 10 this week
@@ -1165,12 +1208,14 @@ export function MobileHomePage({ isActive = true }: { isActive?: boolean }) {
         })}
       </div>
 
-      {/* Floating Filter / Source Switcher Button */}
+      {/* Floating Source & Discovery Button (auto-hides on scroll with dock) */}
       <button
         type="button"
         aria-label="Filter and switch source"
         onClick={() => setFabSheetOpen(true)}
-        className="liquid-glass-pill fixed right-4 bottom-[calc(92px+var(--cs-inset-bottom,18px))] z-30 flex h-12 w-12 items-center justify-center rounded-full text-white"
+        className={`liquid-glass-pill fixed right-4 bottom-[calc(92px+var(--cs-inset-bottom,18px))] z-30 flex h-12 w-12 items-center justify-center rounded-full text-white transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+          mobileChromeHidden ? 'pointer-events-none translate-y-24 opacity-0' : 'translate-y-0 opacity-100'
+        }`}
       >
         <ListFilter className="h-5 w-5" />
         {activeFilterCount > 0 && (
@@ -1180,27 +1225,86 @@ export function MobileHomePage({ isActive = true }: { isActive?: boolean }) {
         )}
       </button>
 
-      {/* Source & Discovery Sheet */}
+      {/* Minimal Source & Discover Sheet */}
       {fabSheetOpen && (
         <div
-          className="fixed inset-0 z-50 flex items-end bg-black/70 backdrop-blur-xs"
+          className="fixed inset-0 z-50 flex items-end bg-black/65 backdrop-blur-xs"
           onClick={() => setFabSheetOpen(false)}
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="liquid-glass-sheet max-h-[75vh] w-full overflow-y-auto rounded-t-[32px] px-4 pt-4 pb-8 text-[var(--text-primary)]"
+            style={{ paddingBottom: 'calc(var(--cs-inset-bottom, 18px) + 18px)' }}
+            className="cs-sheet-up max-h-[78vh] w-full overflow-y-auto rounded-t-[32px] border-t border-[var(--border-hairline)] bg-[var(--bg-elevated)] px-5 pt-2.5 text-[var(--text-primary)] shadow-2xl"
           >
-            <div className="mb-4 flex items-center justify-between">
-              <h3 className="text-base font-extrabold">Source &amp; Discovery</h3>
+            {/* Drag handle */}
+            <div className="mb-2.5 flex justify-center">
+              <span className="h-1 w-10 rounded-full bg-[var(--text-muted)]/40" />
+            </div>
+
+            <div className="mb-4 flex items-center justify-between gap-2">
+              <h3 className="font-display text-[20px] font-black tracking-tight">
+                Source &amp; Discover
+              </h3>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  aria-label="Refresh home feed"
+                  onClick={() => {
+                    setFabSheetOpen(false);
+                    void loadFeed();
+                  }}
+                  className="flex h-9 w-9 items-center justify-center rounded-full bg-[var(--bg-control)] text-[var(--text-primary)] active:scale-92"
+                >
+                  <RefreshCw className="h-4 w-4" />
+                </button>
+                <button
+                  type="button"
+                  aria-label="Close"
+                  onClick={() => setFabSheetOpen(false)}
+                  className="flex h-9 w-9 items-center justify-center rounded-full bg-[var(--bg-control)] text-[var(--text-primary)] active:scale-92"
+                >
+                  <X className="h-4.5 w-4.5" />
+                </button>
+              </div>
+            </div>
+
+            {/* Clean 2-option Segmented Toggle: Discover vs Provider Feed */}
+            <div className="mb-3 grid grid-cols-2 gap-1 rounded-full bg-[var(--bg-control)] p-1">
               <button
                 type="button"
-                onClick={() => setFabSheetOpen(false)}
-                className="flex h-8 w-8 items-center justify-center rounded-full bg-[var(--bg-control)]"
+                onClick={() => {
+                  if (!settings.unifiedHomeEnabled) {
+                    void updateSettings({ ...settings, unifiedHomeEnabled: true });
+                  }
+                }}
+                className={`inline-flex items-center justify-center gap-1.5 rounded-full py-2.5 text-[12.5px] font-bold transition-colors ${
+                  effectiveUnified
+                    ? 'bg-[var(--accent-brand)] text-[var(--accent-brand-fg,#14171C)] shadow-xs'
+                    : 'text-[var(--text-secondary)]'
+                }`}
               >
-                <X className="h-4 w-4" />
+                <Globe className="h-3.5 w-3.5" />
+                <span>Discover</span>
+              </button>
+              <button
+                type="button"
+                disabled={providers.length === 0}
+                onClick={() => {
+                  if (settings.unifiedHomeEnabled) {
+                    void updateSettings({ ...settings, unifiedHomeEnabled: false });
+                  }
+                }}
+                className={`inline-flex items-center justify-center gap-1.5 rounded-full py-2.5 text-[12.5px] font-bold transition-colors disabled:opacity-40 ${
+                  !effectiveUnified
+                    ? 'bg-[var(--accent-brand)] text-[var(--accent-brand-fg,#14171C)] shadow-xs'
+                    : 'text-[var(--text-secondary)]'
+                }`}
+              >
+                <span>Provider</span>
               </button>
             </div>
 
+            {/* Compact Quick Action Chips */}
             <div className="mb-4 grid grid-cols-3 gap-2">
               <button
                 type="button"
@@ -1208,10 +1312,10 @@ export function MobileHomePage({ isActive = true }: { isActive?: boolean }) {
                   setFabSheetOpen(false);
                   setFilterOpen(true);
                 }}
-                className="flex flex-col items-center gap-1.5 rounded-2xl bg-[var(--bg-control)] py-3 text-[11px] font-semibold"
+                className="flex items-center justify-center gap-1.5 rounded-2xl bg-[var(--bg-control)] py-3 text-[12px] font-bold text-[var(--text-primary)] active:scale-95"
               >
-                <SlidersHorizontal className="h-4 w-4 text-[var(--accent-brand)]" />
-                <span>Filter</span>
+                <SlidersHorizontal className="h-3.5 w-3.5 text-[var(--accent-brand)]" />
+                <span>Filters{activeFilterCount > 0 ? ` (${activeFilterCount})` : ''}</span>
               </button>
               <button
                 type="button"
@@ -1219,37 +1323,31 @@ export function MobileHomePage({ isActive = true }: { isActive?: boolean }) {
                   setFabSheetOpen(false);
                   setSurpriseMeOpen(true);
                 }}
-                className="flex flex-col items-center gap-1.5 rounded-2xl bg-[var(--bg-control)] py-3 text-[11px] font-semibold"
+                className="flex items-center justify-center gap-1.5 rounded-2xl bg-[var(--bg-control)] py-3 text-[12px] font-bold text-[var(--text-primary)] active:scale-95"
               >
-                <Dices className="h-4 w-4 text-[var(--accent-brand)]" />
+                <Dices className="h-3.5 w-3.5 text-[var(--accent-brand)]" />
                 <span>Pick one</span>
               </button>
               <button
                 type="button"
                 onClick={() => {
                   setFabSheetOpen(false);
-                  void updateSettings({
-                    ...settings,
-                    unifiedHomeEnabled: !settings.unifiedHomeEnabled,
-                  });
+                  setShortOnTimeOpen(true);
                 }}
-                className={`flex flex-col items-center gap-1.5 rounded-2xl py-3 text-[11px] font-semibold ${
-                  settings.unifiedHomeEnabled
-                    ? 'bg-[var(--accent-brand)] text-[#14171C]'
-                    : 'bg-[var(--bg-control)]'
-                }`}
+                className="flex items-center justify-center gap-1.5 rounded-2xl bg-[var(--bg-control)] py-3 text-[12px] font-bold text-[var(--text-primary)] active:scale-95"
               >
-                <Globe className="h-4 w-4" />
-                <span>{settings.unifiedHomeEnabled ? 'Discover On' : 'Discover'}</span>
+                <Timer className="h-3.5 w-3.5 text-[var(--accent-brand)]" />
+                <span>Quick</span>
               </button>
             </div>
 
+            {/* Compact 2-Column Provider Pill Grid */}
             {providers.length > 0 && (
               <>
-                <p className="mb-2 px-1 text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-                  Installed Providers
+                <p className="mb-2 px-1 text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
+                  Installed sources
                 </p>
-                <div className="space-y-1">
+                <div className="grid grid-cols-2 gap-2">
                   {providers.map((p) => {
                     const selected = !settings.unifiedHomeEnabled && p.name === activeProvider;
                     return (
@@ -1263,10 +1361,10 @@ export function MobileHomePage({ isActive = true }: { isActive?: boolean }) {
                           }
                           setActiveProvider(p.name);
                         }}
-                        className={`flex w-full items-center justify-between rounded-2xl px-4 py-3 text-left text-sm ${
+                        className={`flex items-center justify-between gap-2 rounded-2xl px-3.5 py-3 text-left text-[13px] transition-colors active:scale-[0.98] ${
                           selected
-                            ? 'bg-[var(--accent-brand-soft)] font-semibold text-[var(--accent-brand)]'
-                            : 'bg-[var(--bg-card)] text-[var(--text-primary)]'
+                            ? 'bg-[var(--accent-brand-soft)] font-extrabold text-[var(--accent-brand)] ring-1 ring-[var(--accent-brand)]/40'
+                            : 'bg-[var(--bg-card)] font-semibold text-[var(--text-primary)] ring-1 ring-[var(--border-hairline)]'
                         }`}
                       >
                         <span className="truncate">{p.name}</span>
@@ -1277,18 +1375,6 @@ export function MobileHomePage({ isActive = true }: { isActive?: boolean }) {
                 </div>
               </>
             )}
-
-            <button
-              type="button"
-              onClick={() => {
-                setFabSheetOpen(false);
-                void loadFeed();
-              }}
-              className="mt-4 flex w-full items-center justify-center gap-2 rounded-2xl bg-[var(--bg-control)] py-3 text-xs font-semibold text-[var(--text-primary)]"
-            >
-              <RefreshCw className="h-3.5 w-3.5" />
-              Refresh Home Feed
-            </button>
           </div>
         </div>
       )}

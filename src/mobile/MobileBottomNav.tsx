@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react';
-import { Home, Layers, Pause, Play, Puzzle, Search, X } from 'lucide-react';
+import { Download, Home, Layers, Pause, Play, Puzzle, Search, X } from 'lucide-react';
 import { ProxiedImage } from '../components/ProxiedImage';
 import { useApp } from '../context/AppContext';
 import type { NavTab } from '../types/cloudstream';
 import { extractArtworkPalette, type ArtworkPalette } from '../utils/artworkColor';
+import { triggerHaptic } from '../utils/chromeScroll';
 
 interface MobileTabDef {
   id: NavTab;
@@ -14,6 +15,7 @@ interface MobileTabDef {
 const TABS: MobileTabDef[] = [
   { id: 'home', icon: Home, label: 'Home' },
   { id: 'search', icon: Search, label: 'Search' },
+  { id: 'downloads', icon: Download, label: 'Downloads' },
   { id: 'extensions', icon: Puzzle, label: 'Sources' },
   { id: 'library', icon: Layers, label: 'Your stuff' },
 ];
@@ -64,7 +66,7 @@ export function MiniPlayerStrip({
       className={
         embedded
           ? 'px-3 pt-2.5 pb-1.5'
-          : 'cs-expressive-dock pointer-events-auto flex w-full max-w-[420px] flex-col rounded-[26px] px-3 pt-2.5 pb-2 shadow-2xl'
+          : 'cs-expressive-dock pointer-events-auto flex w-full max-w-[440px] flex-col rounded-[26px] px-3 pt-2.5 pb-2 shadow-2xl'
       }
     >
       <div className="flex items-center gap-2.5">
@@ -139,6 +141,7 @@ export function MobileBottomNav() {
     activePlayback,
     playbackMinimized,
     settings,
+    mobileChromeHidden,
   } = useApp();
 
   const [miniPalette, setMiniPalette] = useState<ArtworkPalette | null>(null);
@@ -166,12 +169,14 @@ export function MobileBottomNav() {
 
   const isLibrarySubTab =
     activeTab === 'library' ||
-    activeTab === 'downloads' ||
     activeTab === 'settings' ||
     activeTab === 'watch_together' ||
     activeTab === 'guide';
 
   const resolvedTab: NavTab = isLibrarySubTab ? 'library' : activeTab;
+
+  const isPinned = settings.navBarStyle === 'pinned';
+  const shouldHide = mobileChromeHidden && !showMini && !selectedMedia;
 
   const dockStyle =
     showMini && miniPalette
@@ -186,13 +191,32 @@ export function MobileBottomNav() {
 
   return (
     <div
-      style={{ bottom: 'calc(var(--cs-inset-bottom, 18px) + 10px)' }}
-      className="pointer-events-none fixed inset-x-0 z-40 flex justify-center px-3.5"
+      style={
+        isPinned
+          ? { bottom: 0 }
+          : { bottom: 'calc(var(--cs-inset-bottom, 18px) + 10px)' }
+      }
+      className={`pointer-events-none fixed inset-x-0 z-40 flex justify-center transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+        isPinned ? 'px-0' : 'px-3'
+      } ${
+        shouldHide ? 'translate-y-[145%] opacity-0' : 'translate-y-0 opacity-100'
+      }`}
     >
       <div
-        style={dockStyle}
-        className={`cs-expressive-dock pointer-events-auto flex w-full max-w-[420px] flex-col overflow-hidden ${
-          showMini ? 'rounded-[28px]' : 'rounded-full'
+        style={
+          isPinned
+            ? {
+                ...dockStyle,
+                paddingBottom: 'calc(var(--cs-inset-bottom, 18px) + 6px)',
+              }
+            : dockStyle
+        }
+        className={`cs-expressive-dock flex w-full flex-col overflow-hidden ${
+          shouldHide ? 'pointer-events-none' : 'pointer-events-auto'
+        } ${
+          isPinned
+            ? 'rounded-t-[26px] border-x-0 border-b-0 pt-1'
+            : 'max-w-[440px] rounded-[28px]'
         }`}
       >
         {showMini && <MiniPlayerStrip embedded palette={miniPalette} />}
@@ -200,7 +224,7 @@ export function MobileBottomNav() {
         <nav
           aria-label="Mobile navigation"
           className={`flex items-center justify-between gap-1 ${
-            showMini ? 'px-2 pt-1 pb-2' : 'p-1.5'
+            showMini ? 'px-2 pt-1.5 pb-2' : 'px-2 pt-2 pb-2'
           }`}
         >
           {TABS.map(({ id, icon: Icon, label }) => {
@@ -213,23 +237,34 @@ export function MobileBottomNav() {
                 type="button"
                 aria-label={label}
                 aria-current={active ? 'page' : undefined}
-                onClick={() => setActiveTab(id)}
-                style={active ? { backgroundColor: pillBg, color: pillFg } : undefined}
-                className={`relative flex items-center justify-center gap-1.5 rounded-full transition-all duration-200 active:scale-95 ${
-                  active
-                    ? 'flex-[1.55] px-3.5 py-2.5 shadow-sm'
-                    : 'flex-1 px-2 py-2.5 text-[var(--text-secondary)]'
-                }`}
+                onClick={() => {
+                  triggerHaptic(settings.hapticsEnabled ?? true, 8);
+                  setActiveTab(id);
+                }}
+                className="group flex flex-1 flex-col items-center justify-center gap-1 rounded-2xl py-0.5 transition-transform active:scale-92"
               >
-                <Icon
-                  className="h-[19px] w-[19px] shrink-0"
-                  strokeWidth={active ? 2.4 : 1.9}
-                />
-                {active && (
-                  <span className="truncate text-[12px] font-bold leading-none tracking-tight">
-                    {label}
-                  </span>
-                )}
+                <span
+                  style={active ? { backgroundColor: pillBg, color: pillFg } : undefined}
+                  className={`flex h-8 w-12 items-center justify-center rounded-full transition-all duration-200 ${
+                    active
+                      ? 'shadow-sm'
+                      : 'text-[var(--text-secondary)]'
+                  }`}
+                >
+                  <Icon
+                    className="h-[19px] w-[19px] shrink-0"
+                    strokeWidth={active ? 2.4 : 1.9}
+                  />
+                </span>
+                <span
+                  className={`whitespace-nowrap text-[10.5px] leading-none tracking-tight transition-colors ${
+                    active
+                      ? 'font-extrabold text-[var(--text-primary)]'
+                      : 'font-semibold text-[var(--text-secondary)]'
+                  }`}
+                >
+                  {label}
+                </span>
               </button>
             );
           })}

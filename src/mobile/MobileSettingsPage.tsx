@@ -15,6 +15,7 @@ import {
   Shield,
   Users,
   Wrench,
+  X,
 } from 'lucide-react';
 import * as api from '../api/tauri';
 import { getMascotTheme, MascotAvatar, parseProfileFace } from '../components/MascotAvatar';
@@ -60,7 +61,7 @@ export function MobileSettingsPage() {
     useApp();
   const [query, setQuery] = useState('');
   const [subView, setSubView] = useState<SettingsSubView>(null);
-  const [appVersion, setAppVersion] = useState('2.0.0');
+  const [appVersion, setAppVersion] = useState('2.2.0');
 
   useEffect(() => {
     api
@@ -98,9 +99,10 @@ export function MobileSettingsPage() {
         id: 'layout',
         title: 'Look and feel',
         subtitle: settings.dynamicArtworkColor
-          ? 'Dynamic colours from every poster'
+          ? 'Dynamic colours · 3D tilt & nav bar'
           : `${settings.theme} theme & custom accent`,
-        keywords: 'theme accent color dark amoled light glass dynamic poster size',
+        keywords:
+          'theme accent color dark amoled light glass dynamic poster size haptics vibration navbar floating pinned auto hide scroll tilt parallax 3d safe areas cutout',
         icon: Palette,
         badgeBg: '#2b4478',
         badgeFg: '#a8c7fa',
@@ -111,7 +113,8 @@ export function MobileSettingsPage() {
         id: 'general',
         title: 'Home & Network',
         subtitle: `DNS: ${settings.dnsProvider} · Opens on ${settings.startupTab}`,
-        keywords: 'general dns doh cloudflare language proxy download path battery startup',
+        keywords:
+          'general dns doh cloudflare language proxy download path battery startup home rows sections hide wifi only charging cache preload artwork source search order metered data',
         icon: Home,
         badgeBg: '#2b4478',
         badgeFg: '#a8c7fa',
@@ -121,10 +124,11 @@ export function MobileSettingsPage() {
       {
         id: 'player',
         title: 'Playback',
-        subtitle: settings.autoPlayNext
-          ? 'Next episode starts by itself'
-          : `Default speed ${settings.defaultPlaybackSpeed}×`,
-        keywords: 'player autoplay pip speed gestures seek buffer decoder',
+        subtitle: `${settings.autoPlayNext ? 'Auto-play next' : `${settings.defaultPlaybackSpeed}× speed`}${
+          settings.volumeBoostPercent > 100 ? ` · ${settings.volumeBoostPercent}% boost` : ''
+        }`,
+        keywords:
+          'player autoplay pip speed gestures seek buffer decoder volume boost background playback controls hide timer hold rate skip',
         icon: Play,
         badgeBg: '#5c335e',
         badgeFg: '#f2bdf5',
@@ -137,7 +141,7 @@ export function MobileSettingsPage() {
         subtitle: settings.autoLoadSubtitles
           ? `Auto-load ${settings.preferredSubtitleLanguage.toUpperCase()}`
           : 'No subtitles',
-        keywords: 'subtitles captions font color delay audio eq night mode',
+        keywords: 'subtitles captions font color delay audio eq night mode boost',
         icon: Captions,
         badgeBg: '#5c335e',
         badgeFg: '#f2bdf5',
@@ -148,7 +152,7 @@ export function MobileSettingsPage() {
         id: 'extensions',
         title: 'Sources',
         subtitle: '.cs3 plugins & Stremio add-ons',
-        keywords: 'extensions plugins repo stremio sources install',
+        keywords: 'extensions plugins repo stremio sources install order',
         icon: Puzzle,
         badgeBg: '#4c3857',
         badgeFg: '#e2c4f5',
@@ -158,8 +162,10 @@ export function MobileSettingsPage() {
       {
         id: 'downloads',
         title: 'Quality & offline',
-        subtitle: `Up to ${settings.preferredQuality || 1080}p · Smart downloads`,
-        keywords: 'quality 4k 1080p 720p mobile data downloads offline cleanup',
+        subtitle: `Up to ${settings.preferredQuality || 1080}p${
+          settings.wifiOnlyDownloads ? ' · Wi-Fi only' : ''
+        }`,
+        keywords: 'quality 4k 1080p 720p mobile data downloads offline cleanup wifi charging',
         icon: Gauge,
         badgeBg: '#4c3857',
         badgeFg: '#e2c4f5',
@@ -170,7 +176,7 @@ export function MobileSettingsPage() {
         id: 'updates',
         title: 'Updates & backup',
         subtitle: `v${appVersion} · ${settings.autoBackupFrequency} backup`,
-        keywords: 'updates prerelease backup export import restore logs',
+        keywords: 'updates prerelease backup export import restore logs diagnostics',
         icon: RefreshCw,
         badgeBg: '#27473c',
         badgeFg: '#9ef0ce',
@@ -179,9 +185,14 @@ export function MobileSettingsPage() {
       },
       {
         id: 'accounts',
-        title: 'Security & keys',
-        subtitle: settings.biometricLockEnabled ? 'Biometric lock on' : 'App lock & API keys',
-        keywords: 'pin biometric lock fingerprint security opensubtitles subdl',
+        title: 'Security & library',
+        subtitle: settings.biometricLockEnabled
+          ? 'Biometric lock on'
+          : settings.pauseWatchHistory
+            ? 'History paused'
+            : 'App lock, history & API keys',
+        keywords:
+          'pin biometric lock fingerprint security opensubtitles subdl pause history clear history notifications episodes kids',
         icon: Shield,
         badgeBg: '#473d24',
         badgeFg: '#ffe299',
@@ -243,7 +254,7 @@ export function MobileSettingsPage() {
             <ArrowLeft className="h-4.5 w-4.5" />
           </button>
         </div>
-        <div className="min-h-0 flex-1">
+        <div className="min-h-0 flex-1 overflow-hidden">
           <MobileDownloadsPage />
         </div>
       </div>
@@ -251,32 +262,47 @@ export function MobileSettingsPage() {
   }
 
   if (subView) {
-    const titleMap: Record<string, string> = {
-      general: 'Home & Network',
-      player: 'Playback & Audio',
-      layout: 'Look and feel',
-      updates: 'Updates & Backup',
-      accounts: 'Security & Keys',
-      watch_together: 'Watch Together',
-      guide: 'Guide & Help',
+    const metaMap: Record<
+      Exclude<SettingsSubView, null | 'extensions' | 'downloads'>,
+      { title: string; icon: typeof Wrench; badgeBg: string; badgeFg: string }
+    > = {
+      general: { title: 'Home & Network', icon: Home, badgeBg: '#2b4478', badgeFg: '#a8c7fa' },
+      player: { title: 'Playback & Audio', icon: Play, badgeBg: '#5c335e', badgeFg: '#f2bdf5' },
+      layout: { title: 'Look and feel', icon: Palette, badgeBg: '#2b4478', badgeFg: '#a8c7fa' },
+      updates: { title: 'Updates & Backup', icon: RefreshCw, badgeBg: '#27473c', badgeFg: '#9ef0ce' },
+      accounts: { title: 'Security & Library', icon: Shield, badgeBg: '#473d24', badgeFg: '#ffe299' },
+      watch_together: { title: 'Watch Together', icon: Users, badgeBg: '#2b4478', badgeFg: '#a8c7fa' },
+      guide: { title: 'Guide & Help', icon: BookOpen, badgeBg: '#363f52', badgeFg: '#cdd7f0' },
     };
+    const meta = metaMap[subView];
+    const HeaderIcon = meta.icon;
     return (
       <div className="cs-page-push-in flex h-full flex-col bg-[var(--bg-stage)] text-[var(--text-primary)]">
         <div
           style={{ paddingTop: 'calc(var(--cs-inset-top, 38px) + 10px)' }}
-          className="flex shrink-0 items-center gap-3 px-4 pb-3"
+          className="mx-auto flex w-full max-w-[680px] shrink-0 items-center justify-between gap-3 px-4 pb-3"
         >
-          <button
-            type="button"
-            onClick={() => setSubView(null)}
-            aria-label="Back"
-            className="flex h-10 w-10 items-center justify-center rounded-full bg-[var(--bg-control)] text-[var(--text-primary)] active:scale-92"
+          <div className="flex min-w-0 items-center gap-3">
+            <button
+              type="button"
+              onClick={() => setSubView(null)}
+              aria-label="Back"
+              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[var(--bg-control)] text-[var(--text-primary)] active:scale-92"
+            >
+              <ArrowLeft className="h-5 w-5" />
+            </button>
+            <h1 className="font-display truncate text-[23px] font-black tracking-tight">
+              {meta.title}
+            </h1>
+          </div>
+          <span
+            style={{ backgroundColor: meta.badgeBg, color: meta.badgeFg }}
+            className="cs-bento-icon-scallop flex h-10 w-10 shrink-0 items-center justify-center"
           >
-            <ArrowLeft className="h-5 w-5" />
-          </button>
-          <h1 className="font-display text-[22px] font-black">{titleMap[subView]}</h1>
+            <HeaderIcon className="h-4.5 w-4.5" />
+          </span>
         </div>
-        <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-32">
+        <div className="min-h-0 flex-1 overflow-hidden">
           {subView === 'general' && <MobileGeneralSettings />}
           {subView === 'player' && <MobilePlayerSettings />}
           {subView === 'layout' && <MobileLayoutSettings />}
@@ -339,80 +365,94 @@ export function MobileSettingsPage() {
 
   return (
     <div className="h-full overflow-y-auto bg-[var(--bg-stage)] px-4 pb-32 text-[var(--text-primary)]">
-      {/* Header */}
-      <div style={{ paddingTop: 'calc(var(--cs-inset-top, 38px) + 10px)' }}>
-        <button
-          type="button"
-          onClick={() => (canGoBack ? goBack() : setActiveTab('home'))}
-          aria-label="Back"
-          className="mb-3 flex h-10 w-10 items-center justify-center rounded-full bg-[var(--bg-control)] active:scale-92"
-        >
-          <ArrowLeft className="h-5 w-5" />
-        </button>
-        <h1 className="font-display text-[36px] font-black leading-none tracking-tight">
-          Settings
-        </h1>
-        <p className="mt-1.5 text-[13px] font-semibold text-[var(--text-secondary)]">
-          OpenStream {appVersion}
-        </p>
-      </div>
-
-      {/* Search Settings Pill */}
-      <div className="relative mt-4">
-        <Search className="pointer-events-none absolute top-1/2 left-4 h-4.5 w-4.5 -translate-y-1/2 text-[var(--text-muted)]" />
-        <input
-          type="search"
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          placeholder="Search settings"
-          className="h-13 w-full rounded-full bg-[var(--bg-control)] pr-4 pl-11 text-[14px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:ring-2 focus:ring-[#a8c7fa]/60"
-        />
-      </div>
-
-      {/* Vibrant Profile Hero Banner (matches settings.jpg) */}
-      <button
-        type="button"
-        onClick={() => setProfileModalOpen(true)}
-        style={{ backgroundColor: faceTheme.surfaceContainer }}
-        className="mt-4 flex w-full items-center gap-4 rounded-[30px] p-4 text-left text-white shadow-xl transition-transform active:scale-[0.98]"
-      >
-        <MascotAvatar
-          avatarEmoji={activeProfile?.avatarEmoji}
-          seed={activeProfile?.id}
-          size={64}
-        />
-        <div className="min-w-0 flex-1">
-          <p className="font-display truncate text-[21px] font-black leading-tight text-white">
-            {activeProfile?.name || 'Main'}
-          </p>
-          <p className="mt-0.5 text-[12px] font-medium text-white/85">
-            Your face, your name and who else watches
+      <div className="mx-auto w-full max-w-[680px]">
+        {/* Header */}
+        <div style={{ paddingTop: 'calc(var(--cs-inset-top, 38px) + 10px)' }}>
+          <button
+            type="button"
+            onClick={() => (canGoBack ? goBack() : setActiveTab('home'))}
+            aria-label="Back"
+            className="mb-3 flex h-10 w-10 items-center justify-center rounded-full bg-[var(--bg-control)] active:scale-92"
+          >
+            <ArrowLeft className="h-5 w-5" />
+          </button>
+          <h1 className="font-display text-[36px] font-black leading-none tracking-tight">
+            Settings
+          </h1>
+          <p className="mt-1.5 text-[13px] font-semibold text-[var(--text-secondary)]">
+            OpenStream {appVersion}
           </p>
         </div>
-        <ChevronRight className="h-5 w-5 shrink-0 text-white/80" />
-      </button>
 
-      {/* 2-Column Expressive Bento Sections */}
-      <div className="mt-6 space-y-6">
-        {renderGroup('The app', 'app')}
-        {renderGroup('Watching', 'watching')}
-        {renderGroup('More', 'more')}
-        {filteredTiles.length === 0 && (
-          <p className="py-12 text-center text-xs text-[var(--text-muted)]">
-            No settings match &quot;{query}&quot;.
-          </p>
-        )}
+        {/* Search Settings Pill (single clear button) */}
+        <div className="relative mt-4">
+          <Search className="pointer-events-none absolute top-1/2 left-4 h-4.5 w-4.5 -translate-y-1/2 text-[var(--text-muted)]" />
+          <input
+            type="text"
+            inputMode="search"
+            enterKeyHint="search"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Search settings"
+            className="h-13 w-full rounded-full bg-[var(--bg-control)] pr-11 pl-11 text-[14px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:ring-2 focus:ring-[#a8c7fa]/60"
+          />
+          {query && (
+            <button
+              type="button"
+              aria-label="Clear search"
+              onClick={() => setQuery('')}
+              className="absolute top-1/2 right-3 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-full text-[var(--text-muted)] active:bg-white/10"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          )}
+        </div>
+
+        {/* Vibrant Profile Hero Banner */}
+        <button
+          type="button"
+          onClick={() => setProfileModalOpen(true)}
+          style={{ backgroundColor: faceTheme.surfaceContainer }}
+          className="mt-4 flex w-full items-center gap-4 rounded-[30px] p-4 text-left text-white shadow-xl transition-transform active:scale-[0.98]"
+        >
+          <MascotAvatar
+            avatarEmoji={activeProfile?.avatarEmoji}
+            seed={activeProfile?.id}
+            size={64}
+          />
+          <div className="min-w-0 flex-1">
+            <p className="font-display truncate text-[21px] font-black leading-tight text-white">
+              {activeProfile?.name || 'Main'}
+            </p>
+            <p className="mt-0.5 text-[12px] font-medium text-white/85">
+              Your face, your name and who else watches
+            </p>
+          </div>
+          <ChevronRight className="h-5 w-5 shrink-0 text-white/80" />
+        </button>
+
+        {/* 2-Column Expressive Bento Sections */}
+        <div className="mt-6 space-y-6">
+          {renderGroup('The app', 'app')}
+          {renderGroup('Watching', 'watching')}
+          {renderGroup('More', 'more')}
+          {filteredTiles.length === 0 && (
+            <p className="py-12 text-center text-xs text-[var(--text-muted)]">
+              No settings match &quot;{query}&quot;.
+            </p>
+          )}
+        </div>
+
+        {/* Downloads quick note */}
+        <button
+          type="button"
+          onClick={() => setSubView('downloads')}
+          className="mt-6 flex w-full items-center justify-center gap-2 rounded-full bg-[var(--bg-control)] py-3 text-xs font-bold text-[var(--text-secondary)]"
+        >
+          <Download className="h-3.5 w-3.5" />
+          <span>Open Downloads Manager</span>
+        </button>
       </div>
-
-      {/* Downloads quick note */}
-      <button
-        type="button"
-        onClick={() => setSubView('downloads')}
-        className="mt-6 flex w-full items-center justify-center gap-2 rounded-full bg-[var(--bg-control)] py-3 text-xs font-bold text-[var(--text-secondary)]"
-      >
-        <Download className="h-3.5 w-3.5" />
-        <span>Open Downloads Manager</span>
-      </button>
     </div>
   );
 }

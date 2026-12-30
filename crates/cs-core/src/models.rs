@@ -181,6 +181,34 @@ fn default_auto_backup_frequency() -> String {
     "off".to_string()
 }
 
+fn default_nav_bar_style() -> String {
+    "floating".to_string()
+}
+
+fn default_volume_boost_percent() -> u32 {
+    100
+}
+
+fn default_controls_hide_secs() -> u32 {
+    5
+}
+
+fn default_hold_speed_rate() -> f64 {
+    2.0
+}
+
+fn default_auto_delete_watched_mode() -> String {
+    "off".to_string()
+}
+
+fn default_source_search_mode() -> String {
+    "all_at_once".to_string()
+}
+
+fn default_cache_size_limit_mb() -> u32 {
+    256
+}
+
 fn deserialize_null_default<'de, D, T>(deserializer: D) -> Result<T, D::Error>
 where
     T: Default + Deserialize<'de>,
@@ -794,6 +822,46 @@ pub struct AppSettings {
     pub opensubtitles_api_key: Option<String>,
     #[serde(default)]
     pub subdl_api_key: Option<String>,
+
+    // v2.2.0 Expressive UX & Aligned Settings
+    #[serde(default = "default_true")]
+    pub haptics_enabled: bool,
+    #[serde(default = "default_nav_bar_style")]
+    pub nav_bar_style: String,
+    #[serde(default = "default_true")]
+    pub auto_hide_nav_on_scroll: bool,
+    #[serde(default = "default_true")]
+    pub hero_tilt_enabled: bool,
+    #[serde(default)]
+    pub ignore_safe_areas: bool,
+    #[serde(default)]
+    pub hidden_home_rows: Vec<String>,
+    #[serde(default = "default_volume_boost_percent")]
+    pub volume_boost_percent: u32,
+    #[serde(default)]
+    pub keep_playing_in_background: bool,
+    #[serde(default = "default_controls_hide_secs")]
+    pub controls_hide_secs: u32,
+    #[serde(default = "default_hold_speed_rate")]
+    pub hold_speed_rate: f64,
+    #[serde(default)]
+    pub warn_before_metered_stream: bool,
+    #[serde(default)]
+    pub wifi_only_downloads: bool,
+    #[serde(default)]
+    pub charging_only_downloads: bool,
+    #[serde(default = "default_auto_delete_watched_mode")]
+    pub auto_delete_watched_mode: String,
+    #[serde(default = "default_source_search_mode")]
+    pub source_search_mode: String,
+    #[serde(default)]
+    pub pause_watch_history: bool,
+    #[serde(default = "default_true")]
+    pub episode_notifications: bool,
+    #[serde(default = "default_cache_size_limit_mb")]
+    pub cache_size_limit_mb: u32,
+    #[serde(default = "default_true")]
+    pub preload_artwork: bool,
 }
 
 impl Default for AppSettings {
@@ -931,6 +999,26 @@ impl Default for AppSettings {
             skip_startup_profile_select: true,
             opensubtitles_api_key: None,
             subdl_api_key: None,
+
+            haptics_enabled: true,
+            nav_bar_style: default_nav_bar_style(),
+            auto_hide_nav_on_scroll: true,
+            hero_tilt_enabled: true,
+            ignore_safe_areas: false,
+            hidden_home_rows: Vec::new(),
+            volume_boost_percent: default_volume_boost_percent(),
+            keep_playing_in_background: false,
+            controls_hide_secs: default_controls_hide_secs(),
+            hold_speed_rate: default_hold_speed_rate(),
+            warn_before_metered_stream: false,
+            wifi_only_downloads: false,
+            charging_only_downloads: false,
+            auto_delete_watched_mode: default_auto_delete_watched_mode(),
+            source_search_mode: default_source_search_mode(),
+            pause_watch_history: false,
+            episode_notifications: true,
+            cache_size_limit_mb: default_cache_size_limit_mb(),
+            preload_artwork: true,
         }
     }
 }

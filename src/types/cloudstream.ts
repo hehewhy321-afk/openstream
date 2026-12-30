@@ -413,6 +413,26 @@ export interface AppSettings {
   skipStartupProfileSelect: boolean;
   opensubtitlesApiKey?: string | null;
   subdlApiKey?: string | null;
+
+  hapticsEnabled: boolean;
+  navBarStyle: 'floating' | 'pinned';
+  autoHideNavOnScroll: boolean;
+  heroTiltEnabled: boolean;
+  ignoreSafeAreas: boolean;
+  hiddenHomeRows: string[];
+  volumeBoostPercent: number;
+  keepPlayingInBackground: boolean;
+  controlsHideSecs: number;
+  holdSpeedRate: number;
+  warnBeforeMeteredStream: boolean;
+  wifiOnlyDownloads: boolean;
+  chargingOnlyDownloads: boolean;
+  autoDeleteWatchedMode: 'off' | 'after_watching' | 'after_day' | 'after_week';
+  sourceSearchMode: 'all_at_once' | 'in_order';
+  pauseWatchHistory: boolean;
+  episodeNotifications: boolean;
+  cacheSizeLimitMb: number;
+  preloadArtwork: boolean;
 }
 
 export const DEFAULT_APP_SETTINGS: AppSettings = {
@@ -546,6 +566,26 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   skipStartupProfileSelect: true,
   opensubtitlesApiKey: null,
   subdlApiKey: null,
+
+  hapticsEnabled: true,
+  navBarStyle: 'floating',
+  autoHideNavOnScroll: true,
+  heroTiltEnabled: true,
+  ignoreSafeAreas: false,
+  hiddenHomeRows: [],
+  volumeBoostPercent: 100,
+  keepPlayingInBackground: false,
+  controlsHideSecs: 5,
+  holdSpeedRate: 2.0,
+  warnBeforeMeteredStream: false,
+  wifiOnlyDownloads: false,
+  chargingOnlyDownloads: false,
+  autoDeleteWatchedMode: 'off',
+  sourceSearchMode: 'all_at_once',
+  pauseWatchHistory: false,
+  episodeNotifications: true,
+  cacheSizeLimitMb: 256,
+  preloadArtwork: true,
 };
 
 export interface SuggestedRepo {
@@ -842,6 +882,8 @@ export interface NativePlayerOpenRequest {
   videoBufferLengthSecs?: number | null;
   autoRotateVideo?: boolean | null;
   videoBufferRamMb?: number | null;
+  volumeBoostPercent?: number | null;
+  keepPlayingInBackground?: boolean | null;
 }
 
 export interface UserProfile {

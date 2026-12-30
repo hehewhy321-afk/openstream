@@ -534,6 +534,7 @@ export function VideoPlayer({
   const initialSeekAppliedRef = useRef(false);
   const scrubTimeRef = useRef<number | null>(null);
   scrubTimeRef.current = scrubTime;
+  const seekHoldUntilRef = useRef<number>(0);
   const mobileSeekTrackRef = useRef<HTMLDivElement | null>(null);
   const mobileSeekingRef = useRef(false);
   const nativeActiveRef = useRef(false);
@@ -857,7 +858,7 @@ export function VideoPlayer({
 
   const persistProgress = useCallback(
     async (pos?: number, dur?: number): Promise<void> => {
-      if (!(settings.updateWatchProgress ?? true)) return;
+      if (!(settings.updateWatchProgress ?? true) || settings.pauseWatchHistory) return;
       const video = videoRef.current;
       const rawPos = video?.currentTime ?? 0;
       const computedPos = isRemuxActiveRef.current
@@ -956,6 +957,9 @@ export function VideoPlayer({
 
   const scheduleHideHud = useCallback(() => {
     if (hideTimerRef.current) window.clearTimeout(hideTimerRef.current);
+    const delayMs = mobileUi
+      ? Math.max(2, settings.controlsHideSecs || 5) * 1000
+      : HUD_IDLE_MS;
     hideTimerRef.current = window.setTimeout(() => {
       if (
         controlsHoveredRef.current ||
@@ -967,8 +971,8 @@ export function VideoPlayer({
       hudVisibleRef.current = false;
       setHudVisible(false);
       setActiveDrawer(null);
-    }, HUD_IDLE_MS);
-  }, []);
+    }, delayMs);
+  }, [mobileUi, settings.controlsHideSecs]);
 
   const revealHud = useCallback(() => {
     if (!hudVisibleRef.current) {
@@ -1402,6 +1406,8 @@ export function VideoPlayer({
             videoBufferLengthSecs: settings.videoBufferLengthSecs || 45,
             autoRotateVideo: Boolean(settings.autoRotateVideo),
             videoBufferRamMb: settings.videoBufferRamMb || 64,
+            volumeBoostPercent: settings.volumeBoostPercent || 100,
+            keepPlayingInBackground: Boolean(settings.keepPlayingInBackground),
           });
         } catch (err) {
           if (cancelled) return;
@@ -1776,7 +1782,10 @@ export function VideoPlayer({
         !initialSeekAppliedRef.current &&
         (sessionRef.current.startSecs ?? 0) > 1 &&
         st.timePos < 1;
-      if (!pendingResume) {
+      const inSeekHold =
+        performance.now() < seekHoldUntilRef.current &&
+        Math.abs(st.timePos - currentTimeRef.current) >= 4;
+      if (!pendingResume && !inSeekHold) {
         currentTimeRef.current = st.timePos;
       }
 
@@ -1800,6 +1809,7 @@ export function VideoPlayer({
 
       if (
         !pendingResume &&
+        !inSeekHold &&
         (hudVisibleRef.current ||
           !isPlaying ||
           activeDrawerRef.current !== null ||
@@ -2037,6 +2047,7 @@ export function VideoPlayer({
     (next: number) => {
       initialSeekAppliedRef.current = true;
       if (nativeActiveRef.current) {
+        seekHoldUntilRef.current = performance.now() + 550;
         lastTimeUpdateRef.current = performance.now();
         currentTimeRef.current = next;
         setCurrentTime(next);
@@ -2103,6 +2114,7 @@ export function VideoPlayer({
         const maxDur = durationRef.current;
         const maxTime = maxDur > 0 ? maxDur : curTimelinePos + Math.max(0, deltaSecs);
         const next = Math.min(maxTime, Math.max(0, curTimelinePos + deltaSecs));
+        seekHoldUntilRef.current = performance.now() + 550;
         lastTimeUpdateRef.current = performance.now();
         currentTimeRef.current = next;
         setCurrentTime(next);
@@ -3377,15 +3389,16 @@ export function VideoPlayer({
           gestureSuppressClickRef.current = true;
           holdPrevSpeedRef.current = playbackRateRef.current;
           setHoldSpeedActive(true);
+          const targetHoldRate = Math.max(1.25, Math.min(4, settings.holdSpeedRate || 2.0));
           if (nativeActiveRef.current) {
-            void api.nativePlayerCommand('set_speed', 2.0).catch(() => {});
+            void api.nativePlayerCommand('set_speed', targetHoldRate).catch(() => {});
           } else if (videoRef.current) {
-            videoRef.current.playbackRate = 2.0;
+            videoRef.current.playbackRate = targetHoldRate;
           }
         }, 380);
       }
     },
-    [activeDrawer, controlsLocked, mobileUi, settings.holdForSpeedup],
+    [activeDrawer, controlsLocked, mobileUi, settings.holdForSpeedup, settings.holdSpeedRate],
   );
 
   const handleMobileTouchMove = useCallback(
@@ -3660,7 +3673,7 @@ export function VideoPlayer({
         {holdSpeedActive && (
           <div className="liquid-glass-pill pointer-events-none absolute top-6 left-1/2 z-40 flex -translate-x-1/2 items-center gap-1.5 rounded-full bg-black/75 px-4 py-1.5 text-xs font-bold text-white shadow-xl backdrop-blur-md">
             <FastForward className="h-3.5 w-3.5 text-[var(--accent-brand,#F5B82E)]" />
-            <span>2x Speed</span>
+            <span>{settings.holdSpeedRate || 2}x Speed</span>
           </div>
         )}
 

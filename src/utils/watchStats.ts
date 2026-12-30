@@ -6,6 +6,25 @@ export interface WatchBreakdownEntry {
   pct: number;
 }
 
+export interface MostWatchedItem {
+  key: string;
+  apiName: string;
+  mediaUrl: string;
+  title: string;
+  posterUrl?: string | null;
+  totalSeconds: number;
+  episodesCount: number;
+  isSeries: boolean;
+  pct: number;
+}
+
+export interface DailyWatchBar {
+  dayLabel: string;
+  dateKey: string;
+  minutes: number;
+  pct: number;
+}
+
 export interface WatchStatsSummary {
   totalSeconds: number;
   weeklySeconds: number;
@@ -13,7 +32,16 @@ export interface WatchStatsSummary {
   completedCount: number;
   savedCount: number;
   streakDays: number;
+  longestStreakDays: number;
+  activeDays: number;
+  avgDailyMinutes: number;
+  completionRatePct: number;
+  episodesWatched: number;
+  moviesWatched: number;
+  peakTimeOfDay: 'Morning' | 'Afternoon' | 'Evening' | 'Late Night';
   topTitle: string | null;
+  mostWatched: MostWatchedItem[];
+  weeklyBars: DailyWatchBar[];
   typeBreakdown: WatchBreakdownEntry[];
 }
 
@@ -34,8 +62,17 @@ export function formatFinishTime(addMinutes: number, now = new Date()): string {
   return `${hh}:${mm}`;
 }
 
+function dayKeyFromEpoch(epochSecs: number): string {
+  const d = new Date(epochSecs * 1000);
+  return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}-${String(
+    d.getUTCDate(),
+  ).padStart(2, '0')}`;
+}
+
+const WEEKDAY_LABELS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+
 /**
- * Computes local Watch Stats from SQLite `watchHistory` and `library`.
+ * Computes rich local Watch Stats from SQLite `watchHistory` and `library`.
  */
 export function computeWatchStats(
   watchHistory: WatchProgress[],
@@ -45,39 +82,111 @@ export function computeWatchStats(
   const weekCutoff = nowEpochSecs - 7 * 86_400;
   let totalSeconds = 0;
   let weeklySeconds = 0;
-  const byTitle = new Map<string, number>();
+  let finishedRows = 0;
+  let rowsWithDuration = 0;
+  let episodesWatched = 0;
+  let moviesWatched = 0;
+
+  const daySeconds = new Map<string, number>();
   const dayKeys = new Set<string>();
   const libTypeMap = new Map<string, string>();
   for (const l of library) {
     libTypeMap.set(`${l.apiName}::${l.url}`, l.tvType || 'Movie');
   }
   const typeTotals = new Map<string, number>();
+  const titleAgg = new Map<
+    string,
+    {
+      apiName: string;
+      mediaUrl: string;
+      title: string;
+      posterUrl?: string | null;
+      totalSeconds: number;
+      episodes: Set<string>;
+      isSeries: boolean;
+      updatedAt: number;
+    }
+  >();
+  const timeBuckets: Record<'Morning' | 'Afternoon' | 'Evening' | 'Late Night', number> = {
+    Morning: 0,
+    Afternoon: 0,
+    Evening: 0,
+    'Late Night': 0,
+  };
 
   for (const wp of watchHistory) {
     const pos = Number.isFinite(wp.positionSecs) && wp.positionSecs > 0 ? wp.positionSecs : 0;
-    totalSeconds += pos;
+    const dur = Number.isFinite(wp.durationSecs) && wp.durationSecs > 0 ? wp.durationSecs : 0;
+    const isFinished = dur > 0 && pos / dur >= 0.85;
+    const effectiveSecs = isFinished ? Math.max(pos, dur) : pos;
+
+    totalSeconds += effectiveSecs;
+    if (dur > 0) {
+      rowsWithDuration += 1;
+      if (isFinished) finishedRows += 1;
+    }
+
+    const isSeries = wp.season != null || wp.episode != null;
+    if (isSeries) {
+      episodesWatched += 1;
+    } else if (effectiveSecs > 60) {
+      moviesWatched += 1;
+    }
+
     if (wp.updatedAt >= weekCutoff) {
-      weeklySeconds += pos;
+      weeklySeconds += effectiveSecs;
     }
-    if (wp.title) {
-      byTitle.set(wp.title, (byTitle.get(wp.title) ?? 0) + pos);
-    }
+
     if (wp.updatedAt > 0) {
-      const d = new Date(wp.updatedAt * 1000);
-      dayKeys.add(`${d.getUTCFullYear()}-${d.getUTCMonth()}-${d.getUTCDate()}`);
+      const dk = dayKeyFromEpoch(wp.updatedAt);
+      dayKeys.add(dk);
+      daySeconds.set(dk, (daySeconds.get(dk) ?? 0) + effectiveSecs);
+
+      const hour = new Date(wp.updatedAt * 1000).getHours();
+      if (hour >= 5 && hour < 12) timeBuckets.Morning += effectiveSecs;
+      else if (hour >= 12 && hour < 17) timeBuckets.Afternoon += effectiveSecs;
+      else if (hour >= 17 && hour < 22) timeBuckets.Evening += effectiveSecs;
+      else timeBuckets['Late Night'] += effectiveSecs;
     }
+
+    if (wp.title) {
+      const normKey = wp.title.trim().toLowerCase();
+      const prev = titleAgg.get(normKey);
+      if (prev) {
+        prev.totalSeconds += effectiveSecs;
+        if (isSeries) prev.episodes.add(wp.episodeData || `${wp.season}:${wp.episode}`);
+        if (wp.updatedAt >= prev.updatedAt) {
+          prev.updatedAt = wp.updatedAt;
+          if (wp.posterUrl) prev.posterUrl = wp.posterUrl;
+        }
+      } else {
+        const eps = new Set<string>();
+        if (isSeries) eps.add(wp.episodeData || `${wp.season}:${wp.episode}`);
+        titleAgg.set(normKey, {
+          apiName: wp.apiName,
+          mediaUrl: wp.mediaUrl,
+          title: wp.title,
+          posterUrl: wp.posterUrl,
+          totalSeconds: effectiveSecs,
+          episodes: eps,
+          isSeries,
+          updatedAt: wp.updatedAt,
+        });
+      }
+    }
+
     const inferredType =
       libTypeMap.get(`${wp.apiName}::${wp.mediaUrl}`) ||
-      (wp.season != null || wp.episode != null ? 'Series' : 'Movies');
+      (isSeries ? 'Series' : 'Movies');
     const bucket = normalizeCategory(inferredType);
-    typeTotals.set(bucket, (typeTotals.get(bucket) ?? 0) + pos);
+    typeTotals.set(bucket, (typeTotals.get(bucket) ?? 0) + effectiveSecs);
   }
 
-  // Compute consecutive watch day streak ending today or yesterday.
+  // Current streak ending today or yesterday
   let streakDays = 0;
   const cursor = new Date(nowEpochSecs * 1000);
   for (let i = 0; i < 365; i += 1) {
-    const key = `${cursor.getUTCFullYear()}-${cursor.getUTCMonth()}-${cursor.getUTCDate()}`;
+    const key = dayKeyFromEpoch(Math.floor(cursor.getTime() / 1000));
     if (dayKeys.has(key)) {
       streakDays += 1;
     } else if (i > 0) {
@@ -86,14 +195,56 @@ export function computeWatchStats(
     cursor.setUTCDate(cursor.getUTCDate() - 1);
   }
 
-  let topTitle: string | null = null;
-  let topSecs = 0;
-  for (const [t, s] of byTitle.entries()) {
-    if (s > topSecs) {
-      topSecs = s;
-      topTitle = t;
+  // Longest streak across all recorded day keys
+  const sortedDays = Array.from(dayKeys).sort();
+  let longestStreakDays = 0;
+  let run = 0;
+  let prevDayMs: number | null = null;
+  for (const dk of sortedDays) {
+    const curMs = Date.parse(`${dk}T00:00:00Z`);
+    if (prevDayMs !== null && curMs - prevDayMs === 86_400_000) {
+      run += 1;
+    } else {
+      run = 1;
     }
+    if (run > longestStreakDays) longestStreakDays = run;
+    prevDayMs = curMs;
   }
+
+  // Most Watched leaderboard (top 5)
+  const rawTop = Array.from(titleAgg.entries())
+    .map(([key, v]) => ({ key, ...v }))
+    .sort((a, b) => b.totalSeconds - a.totalSeconds)
+    .slice(0, 5);
+  const maxTitleSecs = Math.max(1, rawTop[0]?.totalSeconds ?? 0);
+  const mostWatched: MostWatchedItem[] = rawTop.map((t) => ({
+    key: t.key,
+    apiName: t.apiName,
+    mediaUrl: t.mediaUrl,
+    title: t.title,
+    posterUrl: t.posterUrl,
+    totalSeconds: t.totalSeconds,
+    episodesCount: t.episodes.size,
+    isSeries: t.isSeries,
+    pct: Math.round((t.totalSeconds / maxTitleSecs) * 100),
+  }));
+
+  // Last 7 days bar chart
+  const rawBars: Array<{ dayLabel: string; dateKey: string; minutes: number }> = [];
+  for (let offset = 6; offset >= 0; offset -= 1) {
+    const d = new Date((nowEpochSecs - offset * 86_400) * 1000);
+    const dk = dayKeyFromEpoch(Math.floor(d.getTime() / 1000));
+    rawBars.push({
+      dayLabel: WEEKDAY_LABELS[d.getUTCDay()],
+      dateKey: dk,
+      minutes: Math.round((daySeconds.get(dk) ?? 0) / 60),
+    });
+  }
+  const maxBarMins = Math.max(1, ...rawBars.map((b) => b.minutes));
+  const weeklyBars: DailyWatchBar[] = rawBars.map((b) => ({
+    ...b,
+    pct: b.minutes > 0 ? Math.max(8, Math.round((b.minutes / maxBarMins) * 100)) : 0,
+  }));
 
   const maxBucket = Math.max(1, ...Array.from(typeTotals.values()));
   const typeBreakdown: WatchBreakdownEntry[] = Array.from(typeTotals.entries())
@@ -104,7 +255,24 @@ export function computeWatchStats(
       pct: Math.round((seconds / maxBucket) * 100),
     }));
 
+  let peakTimeOfDay: WatchStatsSummary['peakTimeOfDay'] = 'Evening';
+  let peakSecs = -1;
+  (Object.entries(timeBuckets) as Array<[WatchStatsSummary['peakTimeOfDay'], number]>).forEach(
+    ([label, secs]) => {
+      if (secs > peakSecs) {
+        peakSecs = secs;
+        peakTimeOfDay = label;
+      }
+    },
+  );
+
+  const activeDays = dayKeys.size;
+  const avgDailyMinutes =
+    activeDays > 0 ? Math.round(totalSeconds / 60 / activeDays) : 0;
+  const completionRatePct =
+    rowsWithDuration > 0 ? Math.round((finishedRows / rowsWithDuration) * 100) : 0;
   const completedCount = library.filter((l) => l.status === 'completed').length;
+
   return {
     totalSeconds,
     weeklySeconds,
@@ -112,7 +280,16 @@ export function computeWatchStats(
     completedCount,
     savedCount: library.length,
     streakDays,
-    topTitle,
+    longestStreakDays,
+    activeDays,
+    avgDailyMinutes,
+    completionRatePct,
+    episodesWatched,
+    moviesWatched,
+    peakTimeOfDay,
+    topTitle: mostWatched[0]?.title ?? null,
+    mostWatched,
+    weeklyBars,
     typeBreakdown,
   };
 }
@@ -148,7 +325,6 @@ export function filterShortOnTimeItems(
     .sort((a, b) => b.remainingMins - a.remainingMins)
     .slice(0, 10);
 
-  // Heuristic runtime window when catalog doesn't embed exact runtime metadata.
   const movieMatches = catalogMovies
     .filter((it) => {
       const t = (it.tvType || '').toLowerCase();

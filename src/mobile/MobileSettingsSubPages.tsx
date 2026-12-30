@@ -50,11 +50,11 @@ function SectionCard({
   children: React.ReactNode;
 }) {
   return (
-    <section className="space-y-2">
-      <p className="px-1 text-[11px] font-bold uppercase tracking-wider text-[var(--accent-brand)]">
+    <section className="space-y-2.5">
+      <p className="px-1.5 text-[11.5px] font-bold uppercase tracking-wider text-[var(--accent-brand)]">
         {title}
       </p>
-      <div className="liquid-glass-card divide-y divide-[var(--border-hairline)] overflow-hidden rounded-3xl">
+      <div className="liquid-glass-card divide-y divide-[var(--border-hairline)] overflow-hidden rounded-[26px]">
         {children}
       </div>
     </section>
@@ -76,7 +76,7 @@ function SwitchRow({
     <button
       type="button"
       onClick={() => onChange(!checked)}
-      className="flex w-full items-center justify-between gap-3 px-4 py-3.5 text-left active:bg-[var(--bg-control)]"
+      className="flex w-full items-center justify-between gap-4 px-5 py-4 text-left active:bg-[var(--bg-control)]"
     >
       <div className="min-w-0 flex-1">
         <p className="text-[14px] font-semibold text-[var(--text-primary)]">{title}</p>
@@ -392,7 +392,8 @@ export function MobileGeneralSettings() {
   };
 
   return (
-    <div className="h-full space-y-5 overflow-y-auto bg-[var(--bg-stage)] px-4 py-4 pb-28 text-[var(--text-primary)]">
+    <div className="h-full overflow-y-auto bg-[var(--bg-stage)] px-4 sm:px-6 pt-2 pb-36 text-[var(--text-primary)]">
+      <div className="mx-auto w-full max-w-[680px] space-y-6">
       <SectionCard title="Preferences">
         <ChoicePillsRow
           title="App Interface Language"
@@ -550,6 +551,92 @@ export function MobileGeneralSettings() {
           }
           icon={BatteryCharging}
           onClick={() => void handleBatteryOptimize()}
+        />
+        <SwitchRow
+          title="Wi-Fi Only Downloads"
+          subtitle="Pause new offline downloads when on mobile data"
+          checked={Boolean(settings.wifiOnlyDownloads)}
+          onChange={(wifiOnlyDownloads) => patch({ wifiOnlyDownloads })}
+        />
+        <SwitchRow
+          title="Charging Only Downloads"
+          subtitle="Wait until your device is plugged in before downloading"
+          checked={Boolean(settings.chargingOnlyDownloads)}
+          onChange={(chargingOnlyDownloads) => patch({ chargingOnlyDownloads })}
+        />
+        <ChoicePillsRow<'off' | 'after_watching' | 'after_day' | 'after_week'>
+          title="Auto-Delete Watched Downloads"
+          subtitle="Automatically free storage after you finish a file"
+          value={settings.autoDeleteWatchedMode ?? 'off'}
+          options={[
+            { id: 'off', label: 'Off' },
+            { id: 'after_watching', label: 'After watching' },
+            { id: 'after_day', label: 'After 1 day' },
+            { id: 'after_week', label: 'After 1 week' },
+          ]}
+          onChange={(autoDeleteWatchedMode) => patch({ autoDeleteWatchedMode })}
+        />
+        <SwitchRow
+          title="Warn Before Mobile Data Stream"
+          subtitle="Confirm before playing video on a metered connection"
+          checked={Boolean(settings.warnBeforeMeteredStream)}
+          onChange={(warnBeforeMeteredStream) => patch({ warnBeforeMeteredStream })}
+        />
+      </SectionCard>
+
+      <SectionCard title="Home Rows & Sources">
+        <MultiChoiceChipsRow
+          title="Hide Home Sections"
+          subtitle="Toggle off any shelf you want to hide from Home"
+          options={[
+            { id: 'continue', label: 'Continue Watching' },
+            { id: 'discovery', label: "Can't decide / Short" },
+            { id: 'love', label: 'You might love' },
+            { id: 'top10', label: 'Top 10 this week' },
+          ]}
+          values={settings.hiddenHomeRows ?? []}
+          onChange={(hiddenHomeRows) => patch({ hiddenHomeRows })}
+        />
+        <ChoicePillsRow<'all_at_once' | 'in_order'>
+          title="Source Search Order"
+          subtitle="Ask every installed source in parallel or stop at the first match"
+          value={settings.sourceSearchMode ?? 'all_at_once'}
+          options={[
+            { id: 'all_at_once', label: 'All at once' },
+            { id: 'in_order', label: 'In order' },
+          ]}
+          onChange={(sourceSearchMode) => patch({ sourceSearchMode })}
+        />
+        <ChoicePillsRow<number>
+          title="Cache Size Limit"
+          subtitle="Space reserved for posters, metadata & stream buffers"
+          value={settings.cacheSizeLimitMb || 256}
+          options={[
+            { id: 128, label: '128 MB' },
+            { id: 256, label: '256 MB' },
+            { id: 512, label: '512 MB' },
+            { id: 1024, label: '1 GB' },
+          ]}
+          onChange={(cacheSizeLimitMb) => patch({ cacheSizeLimitMb })}
+        />
+        <SwitchRow
+          title="Preload Artwork on Wi-Fi"
+          subtitle="Warm poster cache ahead of time for smoother scrolling"
+          checked={settings.preloadArtwork ?? true}
+          onChange={(preloadArtwork) => patch({ preloadArtwork })}
+        />
+        <ActionRow
+          title="Clear Local Cache"
+          subtitle="Free cached posters & metadata without touching downloads"
+          icon={Trash2}
+          onClick={() =>
+            void api
+              .clearAppCaches()
+              .then((bytes) =>
+                notify(`Cleared ${formatBytes(bytes)} of cache`, 'success'),
+              )
+              .catch(() => notify('Could not clear cache', 'error'))
+          }
         />
       </SectionCard>
 
@@ -810,6 +897,7 @@ export function MobileGeneralSettings() {
           </div>
         </div>
       )}
+      </div>
     </div>
   );
 }
@@ -832,7 +920,8 @@ export function MobilePlayerSettings() {
   };
 
   return (
-    <div className="h-full space-y-5 overflow-y-auto bg-[var(--bg-stage)] px-4 py-4 pb-28 text-[var(--text-primary)]">
+    <div className="h-full overflow-y-auto bg-[var(--bg-stage)] px-4 sm:px-6 pt-2 pb-36 text-[var(--text-primary)]">
+      <div className="mx-auto w-full max-w-[680px] space-y-6">
       <SectionCard title="Defaults & Engine">
         <SwitchRow
           title="Update Watch Progress"
@@ -971,9 +1060,42 @@ export function MobilePlayerSettings() {
           checked={Boolean(settings.showRealTimeClock)}
           onChange={(showRealTimeClock) => patch({ showRealTimeClock })}
         />
+        <ChoicePillsRow<number>
+          title="Auto-Hide Controls After"
+          subtitle="Time before playback controls fade out while watching"
+          value={settings.controlsHideSecs || 5}
+          options={[
+            { id: 3, label: '3s' },
+            { id: 5, label: '5s' },
+            { id: 8, label: '8s' },
+            { id: 10, label: '10s' },
+          ]}
+          onChange={(controlsHideSecs) => patch({ controlsHideSecs })}
+        />
       </SectionCard>
 
       <SectionCard title="Player Features & Gestures">
+        <SwitchRow
+          title="Keep Playing in Background"
+          subtitle="Continue audio when switching away from the app"
+          checked={Boolean(settings.keepPlayingInBackground)}
+          onChange={(keepPlayingInBackground) => {
+            patch({ keepPlayingInBackground });
+            void api.nativePlayerCommand('set_background_playback', keepPlayingInBackground).catch(() => {});
+          }}
+        />
+        <ChoicePillsRow<number>
+          title="Hold-to-Speed Rate"
+          subtitle="Speed used while pressing and holding on the video"
+          value={settings.holdSpeedRate || 2}
+          options={[
+            { id: 1.5, label: '1.5×' },
+            { id: 2, label: '2×' },
+            { id: 2.5, label: '2.5×' },
+            { id: 3, label: '3×' },
+          ]}
+          onChange={(holdSpeedRate) => patch({ holdSpeedRate })}
+        />
         <SwitchRow
           title="Auto Picture-in-Picture"
           subtitle="Enter floating PiP automatically when minimizing app"
@@ -1175,6 +1297,23 @@ export function MobilePlayerSettings() {
       </SectionCard>
 
       <SectionCard title="Audio">
+        <ChoicePillsRow<number>
+          title="Volume Boost"
+          subtitle="Amplify quiet movies up to 300% using Android LoudnessEnhancer"
+          value={settings.volumeBoostPercent || 100}
+          options={[
+            { id: 100, label: 'Normal' },
+            { id: 125, label: '125%' },
+            { id: 150, label: '150%' },
+            { id: 200, label: '200%' },
+            { id: 250, label: '250%' },
+            { id: 300, label: '300%' },
+          ]}
+          onChange={(volumeBoostPercent) => {
+            patch({ volumeBoostPercent });
+            void api.nativePlayerCommand('set_volume_boost', volumeBoostPercent).catch(() => {});
+          }}
+        />
         <SwitchRow
           title="Dynamic Range Compressor (Night Mode)"
           subtitle="Boost quiet dialogue and balance loud sound effects"
@@ -1238,6 +1377,7 @@ export function MobilePlayerSettings() {
           onClick={() => void handleClearCaches()}
         />
       </SectionCard>
+      </div>
     </div>
   );
 }
@@ -1275,7 +1415,8 @@ export function MobileLayoutSettings() {
   };
 
   return (
-    <div className="h-full space-y-5 overflow-y-auto bg-[var(--bg-stage)] px-4 py-4 pb-28 text-[var(--text-primary)]">
+    <div className="h-full overflow-y-auto bg-[var(--bg-stage)] px-4 sm:px-6 pt-2 pb-36 text-[var(--text-primary)]">
+      <div className="mx-auto w-full max-w-[680px] space-y-6">
       <SectionCard title="Looks & Theme">
         <ChoicePillsRow<ThemeName>
           title="App Theme"
@@ -1470,6 +1611,44 @@ export function MobileLayoutSettings() {
           onChange={(enableNsfw) => patch({ enableNsfw })}
         />
       </SectionCard>
+
+      <SectionCard title="Motion & Navigation">
+        <ChoicePillsRow<'floating' | 'pinned'>
+          title="Navigation Bar Style"
+          subtitle="Floating capsule dock or edge-to-edge pinned bottom bar"
+          value={settings.navBarStyle ?? 'floating'}
+          options={[
+            { id: 'floating', label: 'Floating pill' },
+            { id: 'pinned', label: 'Pinned bar' },
+          ]}
+          onChange={(navBarStyle) => patch({ navBarStyle })}
+        />
+        <SwitchRow
+          title="Auto-Hide Navigation on Scroll"
+          subtitle="Smoothly tuck away the nav bar & floating pills while scrolling down"
+          checked={settings.autoHideNavOnScroll ?? true}
+          onChange={(autoHideNavOnScroll) => patch({ autoHideNavOnScroll })}
+        />
+        <SwitchRow
+          title="3D Hero Tilt Parallax"
+          subtitle="Move hero artwork and recap cards subtly as you tilt your phone"
+          checked={settings.heroTiltEnabled ?? true}
+          onChange={(heroTiltEnabled) => patch({ heroTiltEnabled })}
+        />
+        <SwitchRow
+          title="Haptic Feedback"
+          subtitle="Subtle vibration when switching tabs and controls"
+          checked={settings.hapticsEnabled ?? true}
+          onChange={(hapticsEnabled) => patch({ hapticsEnabled })}
+        />
+        <SwitchRow
+          title="Ignore Safe Areas"
+          subtitle="Expand banners closer to the top camera cutout"
+          checked={Boolean(settings.ignoreSafeAreas)}
+          onChange={(ignoreSafeAreas) => patch({ ignoreSafeAreas })}
+        />
+      </SectionCard>
+    </div>
     </div>
   );
 }
@@ -1588,7 +1767,8 @@ export function MobileUpdatesBackupSettings() {
   };
 
   return (
-    <div className="h-full space-y-5 overflow-y-auto bg-[var(--bg-stage)] px-4 py-4 pb-28 text-[var(--text-primary)]">
+    <div className="h-full overflow-y-auto bg-[var(--bg-stage)] px-4 sm:px-6 pt-2 pb-36 text-[var(--text-primary)]">
+      <div className="mx-auto w-full max-w-[680px] space-y-6">
       <SectionCard title="App Updates">
         <ActionRow
           title="Check for App Updates"
@@ -1738,12 +1918,20 @@ export function MobileUpdatesBackupSettings() {
           </div>
         </div>
       )}
+      </div>
     </div>
   );
 }
 
 export function MobileAccountsSettings() {
-  const { profiles, activeProfile, switchProfile, setProfileModalOpen, notify } = useApp();
+  const {
+    profiles,
+    activeProfile,
+    switchProfile,
+    setProfileModalOpen,
+    refreshWatchHistory,
+    notify,
+  } = useApp();
   const { settings, patch } = usePatchSettings();
   const [bioStatus, setBioStatus] = useState<{ available: boolean; reason: string } | null>(null);
   const [pinDraft, setPinDraft] = useState('');
@@ -1780,7 +1968,8 @@ export function MobileAccountsSettings() {
   };
 
   return (
-    <div className="h-full space-y-5 overflow-y-auto bg-[var(--bg-stage)] px-4 py-4 pb-28 text-[var(--text-primary)]">
+    <div className="h-full overflow-y-auto bg-[var(--bg-stage)] px-4 sm:px-6 pt-2 pb-36 text-[var(--text-primary)]">
+      <div className="mx-auto w-full max-w-[680px] space-y-6">
       <div className="liquid-glass-card flex items-center gap-4 rounded-3xl p-4">
         <div
           style={{ backgroundColor: activeProfile?.avatarColor || '#F5B82E' }}
@@ -1908,6 +2097,37 @@ export function MobileAccountsSettings() {
         </div>
       </SectionCard>
 
+      <SectionCard title="History & Notifications">
+        <SwitchRow
+          title="Pause Watch History"
+          subtitle="Stop recording new episodes and progress on this profile"
+          checked={Boolean(settings.pauseWatchHistory)}
+          onChange={(pauseWatchHistory) => patch({ pauseWatchHistory })}
+        />
+        <SwitchRow
+          title="New Episode Notifications"
+          subtitle="Alert when followed shows release a new episode"
+          checked={settings.episodeNotifications ?? true}
+          onChange={(episodeNotifications) => patch({ episodeNotifications })}
+        />
+        <ActionRow
+          title="Clear Watch History"
+          subtitle="Remove all saved progress and reset stats for this profile"
+          icon={Trash2}
+          danger
+          onClick={() => {
+            if (!window.confirm('Clear all watch history for this profile?')) return;
+            void api
+              .clearWatchHistory()
+              .then(async () => {
+                await refreshWatchHistory();
+                notify('Watch history cleared', 'success');
+              })
+              .catch(() => notify('Could not clear history', 'error'));
+          }}
+        />
+      </SectionCard>
+
       <SectionCard title="External Services & API Keys">
         <SwitchRow
           title="AnimeSkip / IntroDB Skip Markers"
@@ -1976,6 +2196,7 @@ export function MobileAccountsSettings() {
           </p>
         </div>
       </SectionCard>
+      </div>
     </div>
   );
 }

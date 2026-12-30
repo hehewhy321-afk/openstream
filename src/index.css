@@ -268,23 +268,23 @@ html[data-theme="light"] .keep-dark-overlay .text-slate-300 {
   color: #e5e7eb;
 }
 
-/* Custom sleek dark scrollbars */
-::-webkit-scrollbar {
-  width: 7px;
-  height: 7px;
+/* Globally hide scrollbars across every screen while keeping scroll smooth */
+* {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
 }
 
-::-webkit-scrollbar-track {
-  background: transparent;
+*::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
 }
 
-::-webkit-scrollbar-thumb {
-  background: rgba(156, 163, 175, 0.2);
-  border-radius: 9999px;
-}
-
-::-webkit-scrollbar-thumb:hover {
-  background: rgba(156, 163, 175, 0.36);
+input[type="search"]::-webkit-search-cancel-button,
+input[type="search"]::-webkit-search-decoration {
+  -webkit-appearance: none;
+  appearance: none;
+  display: none;
 }
 
 .no-scrollbar::-webkit-scrollbar {
@@ -294,6 +294,50 @@ html[data-theme="light"] .keep-dark-overlay .text-slate-300 {
 .no-scrollbar {
   -ms-overflow-style: none;
   scrollbar-width: none;
+}
+
+/* Native 3D Gravity-Tilt parallax (CSS vars driven by MainActivity.kt, zero React re-renders) */
+html[data-tilt="off"] {
+  --cs-tilt-x: 0;
+  --cs-tilt-y: 0;
+}
+
+html[data-ignore-safe="on"] {
+  --cs-inset-top: 10px !important;
+}
+
+.cs-tilt-bg {
+  transform: scale(1.11)
+    translate3d(
+      calc(var(--cs-tilt-x, 0) * -16px),
+      calc(var(--cs-tilt-y, 0) * -14px),
+      0
+    );
+  will-change: transform;
+}
+
+.cs-tilt-fg {
+  transform: translate3d(
+    calc(var(--cs-tilt-x, 0) * 6px),
+    calc(var(--cs-tilt-y, 0) * 4px),
+    0
+  );
+  will-change: transform;
+}
+
+.cs-tilt-glossy {
+  transform: perspective(900px)
+    rotateY(calc(var(--cs-tilt-x, 0) * 7deg))
+    rotateX(calc(var(--cs-tilt-y, 0) * -6deg));
+  will-change: transform;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cs-tilt-bg,
+  .cs-tilt-fg,
+  .cs-tilt-glossy {
+    transform: none !important;
+  }
 }
 
 /* Smooth theme-aware card shimmer skeleton */

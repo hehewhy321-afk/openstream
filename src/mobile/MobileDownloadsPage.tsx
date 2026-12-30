@@ -15,12 +15,14 @@ import { ScallopedBadge } from '../components/ExpressivePrimitives';
 import { CastSheetModal, type CastMediaPayload } from '../components/CastSheetModal';
 import { useApp } from '../context/AppContext';
 import type { DownloadTask, StorageStats } from '../types/cloudstream';
+import { useChromeAutoHide } from '../utils/chromeScroll';
 import { extractErrorMessage, formatBytes } from '../utils/format';
 
 type DownloadFilter = 'all' | 'active' | 'completed' | 'failed';
 
 export function MobileDownloadsPage() {
-  const { startPlayback, notify } = useApp();
+  const { startPlayback, notify, mobileChromeHidden } = useApp();
+  const { onScroll: onChromeScroll } = useChromeAutoHide();
   const [tasks, setTasks] = useState<DownloadTask[]>([]);
   const [stats, setStats] = useState<StorageStats | null>(null);
   const [loading, setLoading] = useState(true);
@@ -278,7 +280,7 @@ export function MobileDownloadsPage() {
       </div>
 
       {/* Main Downloads List */}
-      <div className="flex-1 overflow-y-auto px-4 pb-28">
+      <div onScroll={onChromeScroll} className="flex-1 overflow-y-auto px-4 pb-28">
         {loading ? (
           <div className="flex flex-col items-center justify-center py-20 text-[var(--text-secondary)]">
             <Loader2 className="mb-2 h-6 w-6 animate-spin text-[var(--accent-brand)]" />
@@ -453,7 +455,11 @@ export function MobileDownloadsPage() {
       </div>
 
       {/* Floating Network Stream pill */}
-      <div className="fixed right-4 bottom-[calc(92px+var(--cs-inset-bottom,18px))] z-20 flex flex-col items-end gap-2.5">
+      <div
+        className={`fixed right-4 bottom-[calc(92px+var(--cs-inset-bottom,18px))] z-20 flex flex-col items-end gap-2.5 transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+          mobileChromeHidden ? 'pointer-events-none translate-y-24 opacity-0' : 'translate-y-0 opacity-100'
+        }`}
+      >
         <button
           type="button"
           onClick={() => setNetworkOpen(true)}

@@ -7,8 +7,15 @@ import android.content.IntentFilter
 import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
+import android.hardware.Sensor
+import android.hardware.SensorEvent
+import android.hardware.SensorEventListener
+import android.hardware.SensorManager
+import android.hardware.display.DisplayManager
 import android.os.Bundle
 import android.util.Log
+import android.view.Display
+import android.view.Surface
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.WebView
@@ -22,13 +29,23 @@ import androidx.media3.ui.PlayerView
 import com.lagradost.cloudstream3.CommonActivity
 
 @UnstableApi
-class MainActivity : TauriActivity() {
+class MainActivity : TauriActivity(), SensorEventListener {
     private var attachedPlayerView: PlayerView? = null
     private var trackedWebView: WebView? = null
     private var portraitInsetTopDp: Int = 38
     private var portraitInsetBottomDp: Int = 18
     private var insetsBoundFor: WebView? = null
     private var pipReceiverRegistered = false
+
+    // Lightweight native gravity-tilt sensor driving CSS vars (--cs-tilt-x, --cs-tilt-y)
+    private var sensorManager: SensorManager? = null
+    private var tiltSensor: Sensor? = null
+    private var tiltResting = false
+    private var restTiltX = 0f
+    private var restTiltY = 0f
+    private var tiltX = 0f
+    private var tiltY = 0f
+    private var lastTiltPushMs = 0L
 
     private val pipControlReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -47,6 +64,10 @@ class MainActivity : TauriActivity() {
         CommonActivity.activity = this
         window.setBackgroundDrawable(ColorDrawable(Color.BLACK))
         captureDeepLink(intent)
+
+        sensorManager = getSystemService(Context.SENSOR_SERVICE) as? SensorManager
+        tiltSensor = sensorManager?.getDefaultSensor(Sensor.TYPE_GRAVITY)
+            ?: sensorManager?.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
 
         if (!pipReceiverRegistered) {
             ContextCompat.registerReceiver(
@@ -133,7 +154,73 @@ class MainActivity : TauriActivity() {
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        tiltSensor?.let { sensor ->
+            tiltResting = false
+            sensorManager?.registerListener(this, sensor, SensorManager.SENSOR_DELAY_GAME)
+        }
+    }
+
+    override fun onPause() {
+        sensorManager?.unregisterListener(this)
+        tiltResting = false
+        tiltX = 0f
+        tiltY = 0f
+        pushTiltToWebView(0f, 0f)
+        super.onPause()
+    }
+
+    override fun onSensorChanged(event: SensorEvent) {
+        val wv = trackedWebView ?: return
+        val now = System.currentTimeMillis()
+        val sideways = event.values[0] / SensorManager.GRAVITY_EARTH
+        val upright = event.values[1] / SensorManager.GRAVITY_EARTH
+        val display = (getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager)?.getDisplay(Display.DEFAULT_DISPLAY)
+        val (across, down) = when (display?.rotation) {
+            Surface.ROTATION_90 -> upright to -sideways
+            Surface.ROTATION_180 -> sideways to upright
+            Surface.ROTATION_270 -> -upright to sideways
+            else -> -sideways to -upright
+        }
+        if (!tiltResting) {
+            tiltResting = true
+            restTiltX = across
+            restTiltY = down
+        }
+        restTiltX += (across - restTiltX) * 0.02f
+        restTiltY += (down - restTiltY) * 0.02f
+        val nextX = ((across - restTiltX) * 3f).coerceIn(-1f, 1f)
+        val nextY = ((down - restTiltY) * 3f).coerceIn(-1f, 1f)
+        if (kotlin.math.abs(nextX - tiltX) < 0.012f && kotlin.math.abs(nextY - tiltY) < 0.012f) return
+        tiltX += (nextX - tiltX) * 0.16f
+        tiltY += (nextY - tiltY) * 0.16f
+        if (now - lastTiltPushMs < 32L) return
+        lastTiltPushMs = now
+        val sx = String.format(java.util.Locale.US, "%.3f", tiltX)
+        val sy = String.format(java.util.Locale.US, "%.3f", tiltY)
+        wv.evaluateJavascript(
+            "document.documentElement.style.setProperty('--cs-tilt-x','$sx');" +
+                "document.documentElement.style.setProperty('--cs-tilt-y','$sy');",
+            null
+        )
+    }
+
+    override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
+
+    private fun pushTiltToWebView(x: Float, y: Float) {
+        val wv = trackedWebView ?: return
+        val sx = String.format(java.util.Locale.US, "%.3f", x)
+        val sy = String.format(java.util.Locale.US, "%.3f", y)
+        wv.evaluateJavascript(
+            "document.documentElement.style.setProperty('--cs-tilt-x','$sx');" +
+                "document.documentElement.style.setProperty('--cs-tilt-y','$sy');",
+            null
+        )
+    }
+
     override fun onDestroy() {
+        sensorManager?.unregisterListener(this)
         if (pipReceiverRegistered) {
             try {
                 unregisterReceiver(pipControlReceiver)
