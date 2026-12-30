@@ -16,6 +16,12 @@
 - **Faster Streaming Startup (`AndroidNativePlayer.kt`, `StreamExtractorModal.tsx`)**: Scoped heavy `MatroskaSeekExtractorsFactory` and 2 MB MPEG-TS timestamp search strictly to local downloaded files (`/` and `file://`), using fast `DefaultExtractorsFactory` for HTTP proxy streams; lowered `DefaultLoadControl` playback thresholds (`bufferForPlaybackMs = 250`, `bufferForPlaybackAfterRebufferMs = 900`) and reduced auto-play fallback delay from `750ms` to `300ms`.
 - **Smooth Details Opening & Reduced IPC Load (`MainActivity.kt`, `AppContext.tsx`, `MobileDetailsPage.tsx`)**: Switched the tilt sensor to `SENSOR_DELAY_UI`, paused sensor IPC completely while video playback is active, raced up to 6 providers in `openUnifiedItem` with a 10-minute match cache and `3200ms` deadline, added 5-minute LRU caches + frame-1 hero preview rendering on Details, and deferred smart recommendation fetches by `500ms`.
 
+### Highlights Included Since v1.1.0
+This is the first tagged GitHub release since `v1.1.0` and also ships everything from `v2.0.0`–`v2.2.0`:
+- **`v2.2.0` — 5-Tab Auto-Hide Navigation, 3D Tilt & Offline Seek Fix**: Promoted **Downloads** to its own primary tab with scroll-aware auto-hide chrome, added native 3D gravity-tilt parallax on Home & Stats, fixed offline MKV/TS download seeking (`MatroskaSeekRecovery.kt`), added search poster history, expanded Watch Stats (Most watched, 7-day chart, habits), and aligned 19+ Settings options.
+- **`v2.1.0` — Material 3 Expressive Overhaul (All 22 Screens)**: Bundled 15 OFL/Apache expressive fonts (`public/fonts/`), introduced Mascot Character Avatars & Face Maker, redesigned the 4-step Welcome flow & full-screen `"Who's watching?"` picker, added persistent artwork palettes, likes-aware recommendations, mood cards with blended poster art, and Bento Settings.
+- **`v2.0.0` — Expressive Redesign, APK Shrink & Stremio Add-ons**: Shrunk release APK from `37.69 MB` → `~16 MB`, added dynamic artwork color tinting, floating mini-player strip, Watch Stats & Surprise Me / Short on Time tools, Smart Auto-Downloads, and Stremio add-ons support.
+
 ## 2.2.0 — 5-Tab Auto-Hide Navigation, 3D Tilt Hero, Offline Seek Fix, Rich Stats & Expanded Settings
 
 ### Added

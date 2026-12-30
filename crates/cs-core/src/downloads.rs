@@ -81,6 +81,7 @@ impl DownloadManager {
         Ok(())
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub async fn start_download(
         &self,
         title: String,
