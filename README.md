@@ -1,7 +1,7 @@
 <div align="center">
   <img src="src-tauri/icons/128x128@2x.png" alt="OpenStream Logo — Open-Source Android Streaming Client" width="104" height="104" />
   <h1>OpenStream</h1>
-  <p><strong>Next-generation open-source Android streaming app for CloudStream <code>.cs3</code> extensions — powered by Rust, Tauri v2, Kotlin &amp; Media3 ExoPlayer with Apple Liquid Glass UI, stretchy lava navigation, 6× parallel streaming proxy, Universal Cast (Chromecast + DLNA), chained MKV instant seek, offline downloads with native folder picker, Biometric App Lock, and Watch Together.</strong></p>
+  <p><strong>Next-generation open-source Android streaming app for CloudStream <code>.cs3</code> extensions &amp; Stremio add-ons — powered by Rust, Tauri v2, Kotlin &amp; Media3 ExoPlayer with Apple Liquid Glass 5-tab auto-hide navigation, 3D gravity-tilt hero, grouped offline downloads, Mascot profiles, Watch Stats, 6× parallel streaming proxy, Universal Cast (Chromecast + DLNA), instant MKV/TS seeking, Biometric App Lock, and Watch Together (~16&nbsp;MB ARM64 APK).</strong></p>
 
   <p>
     <a href="https://github.com/hehewhy321-afk/openstream/actions/workflows/build.yml">
@@ -40,12 +40,21 @@
 <div align="center">
   <table>
     <tr>
-      <td align="center"><img src="docs/screenshots/mobile-home.png" alt="OpenStream Home Screen with Auto-Sliding Hero" width="205" /><br /><sub><strong>Home &amp; Liquid Glass UI</strong></sub></td>
-      <td align="center"><img src="docs/screenshots/mobile-details.png" alt="OpenStream Details Screen with Cast &amp; Episodes" width="205" /><br /><sub><strong>Details, Cast &amp; Episodes</strong></sub></td>
-      <td align="center"><img src="docs/screenshots/mobile-extensions.png" alt="OpenStream Extensions Manager" width="205" /><br /><sub><strong>Extensions Manager</strong></sub></td>
-      <td align="center"><img src="docs/screenshots/mobile-watch-together.png" alt="OpenStream Watch Together Party" width="205" /><br /><sub><strong>Watch Together</strong></sub></td>
+      <td align="center"><img src="docs/screenshots/mobile-home.png" alt="OpenStream Home &amp; 3D Tilt Hero" width="195" /><br /><sub><strong>Home &amp; 3D Tilt Hero</strong></sub></td>
+      <td align="center"><img src="docs/screenshots/mobile-discover.png" alt="OpenStream Continue Watching &amp; Discovery" width="195" /><br /><sub><strong>Continue Watching &amp; Discovery</strong></sub></td>
+      <td align="center"><img src="docs/screenshots/mobile-search.png" alt="OpenStream Search &amp; Pick a Mood" width="195" /><br /><sub><strong>Search &amp; Pick a Mood</strong></sub></td>
+      <td align="center"><img src="docs/screenshots/mobile-stats.png" alt="OpenStream Watch Stats &amp; Most Watched" width="195" /><br /><sub><strong>Watch Stats &amp; Most Watched</strong></sub></td>
+    </tr>
+    <tr>
+      <td align="center"><img src="docs/screenshots/mobile-sources.png" alt="OpenStream Source &amp; Discover Sheet" width="195" /><br /><sub><strong>Source &amp; Discover Sheet</strong></sub></td>
+      <td align="center"><img src="docs/screenshots/mobile-filters.png" alt="OpenStream Smart Filters" width="195" /><br /><sub><strong>Smart Filters</strong></sub></td>
+      <td align="center"><img src="docs/screenshots/mobile-settings.png" alt="OpenStream Look &amp; Feel Settings" width="195" /><br /><sub><strong>Look &amp; Feel Settings</strong></sub></td>
+      <td align="center"><img src="docs/screenshots/mobile-profiles.png" alt="OpenStream Mascot Profiles" width="195" /><br /><sub><strong>Mascot Profiles</strong></sub></td>
     </tr>
   </table>
+  <br />
+  <img src="docs/screenshots/mobile-player.png" alt="OpenStream Native Media3 ExoPlayer with Offline Seeking" width="680" /><br />
+  <sub><strong>Native Media3 ExoPlayer — 4K, Offline Seeking, Cast &amp; PiP</strong></sub>
 </div>
 
 ---
@@ -81,15 +90,14 @@ If you already love the `.cs3` extension ecosystem, **OpenStream gives you every
 
 ## Key Features
 
-- **In-Process Android ART `.cs3` Runtime** — Loads `.cs3` plugins, `repo.json`, `plugins.json`, and `openstreamrepo://` / `cloudstreamrepo://` / `cs3repo://` deep links natively with zero Termux or external JVM required.
-- **Native Media3 ExoPlayer (4K / HDR / HLS / DASH / MKV)** — Hardware-accelerated playback, decoder fallback, software decoding toggle, configurable RAM/disk buffers, and chained MKV `SeekHead → Cues` instant seeking.
-- **Apple Liquid Glass Design & Stretchy Lava Dock** — Frosted translucent surfaces (`OLED Black`, `Dark`, `Slate`, `System`, `Light` + `Classic Solid` fallback), dynamic accent colors, smooth compositor-only crossfades, stretchy lava morphing bottom navigation pill, and scroll-aware top status-bar blur.
-- **Auto Picture-in-Picture (PiP) & Cinema Gestures** — Automatic PiP on direct minimize with native `Rewind 10s`, `Play/Pause`, and `Forward 10s` RemoteActions; left/right vertical swipes for brightness/volume, horizontal swipe-to-seek, double-tap seek/pause, hold-for-2× speed, sleep timer, and 2-second auto-hiding lock prompt.
+- **In-Process Android ART `.cs3` Runtime & Stremio Add-ons** — Loads `.cs3` plugins, `repo.json`, `plugins.json`, Stremio add-ons, and `openstreamrepo://` / `cloudstreamrepo://` / `cs3repo://` deep links natively with zero Termux or external JVM required.
+- **Native Media3 ExoPlayer (4K / HDR / HLS / DASH / MKV)** — Hardware-accelerated playback, fast stream startup, decoder fallback, software decoding toggle, configurable RAM/disk buffers, and chained MKV + local `.mp4`/`.ts` instant seeking.
+- **Apple Liquid Glass 5-Tab Dock & 3D Tilt Hero** — Frosted translucent Apple Liquid Glass navigation (`Home`, `Search`, `Downloads`, `Sources`, `Your stuff`) with scroll-aware auto-hide, dynamic artwork palettes, native 3D gravity-tilt hero parallax, custom accent color picker, and 5 themes (`OLED Black`, `Dark`, `Slate`, `System`, `Light`).
+- **Auto Picture-in-Picture (PiP), Mini-Player & Cinema Gestures** — Automatic PiP on direct minimize with native `Rewind 10s`, `Play/Pause`, and `Forward 10s` RemoteActions; floating mini-player strip; left/right brightness/volume swipes, horizontal swipe-to-seek, double-tap seek/pause, hold-for-2× speed, sleep timer, and 2-second auto-hiding lock prompt.
+- **Grouped Offline Downloads & Smart Auto-Downloads** — Single poster card per movie/series with a clean **Series Episodes bottom sheet**, active progress rows, `All / Active / Ready / Failed` filters, retry/cancel/play offline/cast, **native Android SAF folder picker**, Quick Presets, and optional auto-download of next episodes.
+- **Mascot Profiles, Mood Search & Watch Stats** — Expressive Face Maker avatars with `"Who's watching?"` switcher & Kids Mode, poster-blended **Pick a mood** search cards, **Surprise Me** & **Short on Time** discovery tools, **Most watched** leaderboard, 7-day watch chart, and habits dashboard.
 - **Universal Cast (Chromecast, DLNA & Offline Files)** — Stream online links or downloaded local videos with HTTP `206` Range seeking and LAN WebVTT subtitles to Chromecasts, Smart TVs, or external cast apps.
-- **Offline Downloads + Native Folder Picker** — Dedicated download mode, `All / Active / Completed / Failed` filters, retry/cancel/play offline/cast, **native Android SAF folder browser**, Quick Presets (`App External`, `Public Download/OpenStream`, `Internal`), custom path input, and Android 11+ All Files Access prompt.
-- **Full Official Settings Parity & Security** — 30+ settings across General, Player, Layout & Look, Updates & Backup, and Accounts & Security — including **BiometricPrompt + 4-digit PIN App Lock**, **GitHub jsDelivr Proxy**, **Battery Optimization Exemption**, **Scheduled Auto-Backup**, **OpenSubtitles/SubDL API keys**, and **Multi-Profile Kids Mode**.
-- **Watch Together (P2P & LAN)** — Host or join synchronized watch parties (`CS-XXXXXX`) with live chat and quick emoji reactions.
-- **In-App APK Updater** — Checks [OpenStream GitHub Releases](https://github.com/hehewhy321-afk/openstream/releases) for new signed ARM64 builds with one-tap download & install.
+- **Full Settings Parity, Security & Watch Together** — 40+ settings including **BiometricPrompt + 4-digit PIN App Lock**, **GitHub jsDelivr Proxy**, **DoH ISP Bypass**, **Battery Optimization Exemption**, **Auto-Backup**, **OpenSubtitles/SubDL API keys**, **P2P/LAN Watch Together** (`CS-XXXXXX`), and an **in-app signed APK updater** (`~16 MB` ARM64 build).
 
 ---
 
