@@ -18,6 +18,7 @@ import {
   type LibraryItem,
   type LoadLinksResult,
   type NavTab,
+  type PluginHealthInfo,
   type ProviderInfo,
   type RuntimeBootState,
   type RuntimeStatus,
@@ -157,6 +158,10 @@ interface AppContextValue {
   setStatsOpen: (open: boolean) => void;
   upcomingOpen: boolean;
   setUpcomingOpen: (open: boolean) => void;
+  newEpisodesCount: number;
+  refreshAiringBadge: () => Promise<void>;
+  pluginStatuses: PluginHealthInfo[];
+  refreshPluginStatuses: () => Promise<void>;
   genreBrowse: { id: string; label: string; color: string; mediaType?: 'movie' | 'series' } | null;
   setGenreBrowse: (g: { id: string; label: string; color: string; mediaType?: 'movie' | 'series' } | null) => void;
   profileModalOpen: boolean;
@@ -324,6 +329,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [shortOnTimeOpen, setShortOnTimeOpen] = useState<boolean>(false);
   const [statsOpen, setStatsOpen] = useState<boolean>(false);
   const [upcomingOpen, setUpcomingOpen] = useState<boolean>(false);
+  const [newEpisodesCount, setNewEpisodesCount] = useState<number>(0);
+  const [pluginStatuses, setPluginStatuses] = useState<PluginHealthInfo[]>([]);
   const [genreBrowse, setGenreBrowse] = useState<{
     id: string;
     label: string;
@@ -409,16 +416,37 @@ export function AppProvider({ children }: { children: ReactNode }) {
     });
   }, []);
 
+  const refreshPluginStatuses = useCallback(async () => {
+    try {
+      const statuses = await api.listPluginStatuses();
+      setPluginStatuses(statuses);
+    } catch {
+      // ignore in preview
+    }
+  }, []);
+
+  const refreshAiringBadge = useCallback(async () => {
+    try {
+      const items = await api.getAiringCalendar();
+      const count = items.filter((it) => it.isNewRecent).length;
+      setNewEpisodesCount(count);
+    } catch {
+      // fail-soft background check
+    }
+  }, []);
+
   const refreshRuntimeAndProviders = useCallback(async () => {
     const versionAtCall = bootVersionRef.current;
     try {
-      const [status, provs, boot] = await Promise.all([
+      const [status, provs, boot, pStatuses] = await Promise.all([
         api.getRuntimeStatus(),
         api.listProviders(),
         api.getRuntimeBootState().catch(() => null),
+        api.listPluginStatuses().catch(() => [] as PluginHealthInfo[]),
       ]);
       setRuntimeStatus(status);
       applyProviderList(provs);
+      setPluginStatuses(pStatuses);
       if (status.running) {
         bootVersionRef.current += 1;
         setRuntimeBootState({ phase: 'ready', message: 'Ready', percent: 100 });
@@ -810,14 +838,47 @@ export function AppProvider({ children }: { children: ReactNode }) {
       .finally(() => {
         setSettingsLoaded(true);
       });
+
+    // Fail-soft background Airing Calendar badge check 4s after launch
+    const airingTimer = window.setTimeout(() => {
+      void refreshAiringBadge();
+    }, 4000);
+    return () => {
+      window.clearTimeout(airingTimer);
+    };
   }, [
     openRepoPreview,
+    refreshAiringBadge,
     refreshCollections,
     refreshLibrary,
     refreshProfiles,
     refreshRuntimeAndProviders,
     refreshWatchHistory,
   ]);
+
+  // Auto-sync shared folder when app moves to background / closes
+  const lastFolderAutoSyncRef = useRef<number>(0);
+  useEffect(() => {
+    if (!api.isTauriEnv()) return;
+    const triggerAutoSync = () => {
+      const s = settingsRef.current;
+      const folder = s.syncFolderPath?.trim();
+      if (!s.autoSyncFolder || !folder) return;
+      const now = Date.now();
+      if (now - lastFolderAutoSyncRef.current < 30_000) return;
+      lastFolderAutoSyncRef.current = now;
+      void api.syncWithFolder(folder).catch(() => {});
+    };
+    const onVis = () => {
+      if (document.visibilityState === 'hidden') triggerAutoSync();
+    };
+    document.addEventListener('visibilitychange', onVis);
+    window.addEventListener('pagehide', triggerAutoSync);
+    return () => {
+      document.removeEventListener('visibilitychange', onVis);
+      window.removeEventListener('pagehide', triggerAutoSync);
+    };
+  }, []);
 
   // Listen to Tauri events ("runtime-status", "plugins-loaded", and "deep-link-repo")
   useEffect(() => {
@@ -860,6 +921,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
         .getRuntimeStatus()
         .then((status) => {
           if (!disposed) setRuntimeStatus(status);
+        })
+        .catch(() => {});
+      api
+        .listPluginStatuses()
+        .then((statuses) => {
+          if (!disposed) setPluginStatuses(statuses);
         })
         .catch(() => {});
       // Do not restart an active home feed fetch when background secondary plugins finish loading.
@@ -1250,6 +1317,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
         setStatsOpen,
         upcomingOpen,
         setUpcomingOpen,
+        newEpisodesCount,
+        refreshAiringBadge,
+        pluginStatuses,
+        refreshPluginStatuses,
         genreBrowse,
         setGenreBrowse,
         profileModalOpen,

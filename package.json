@@ -1,7 +1,7 @@
 {
   "name": "openstream",
   "private": true,
-  "version": "2.3.0",
+  "version": "2.4.0",
   "type": "module",
   "scripts": {
     "dev": "vite --port 1420 --strictPort",
@@ -15,9 +15,11 @@
   "dependencies": {
     "@tauri-apps/api": "2.12",
     "@tauri-apps/plugin-dialog": "2.6",
+    "@types/qrcode": "^1.5.6",
     "hls.js": "^1.5.20",
     "lucide-react": "^0.487.0",
     "peerjs": "^1.5.5",
+    "qrcode": "^1.5.4",
     "react": "^19.1.0",
     "react-dom": "^19.1.0"
   },

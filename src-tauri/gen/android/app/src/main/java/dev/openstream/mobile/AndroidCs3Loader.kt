@@ -6,6 +6,7 @@ import com.fasterxml.jackson.databind.DeserializationFeature
 import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import com.lagradost.cloudstream3.APIHolder
 import com.lagradost.cloudstream3.CloudStreamApp
+import com.lagradost.cloudstream3.CommonActivity
 import com.lagradost.cloudstream3.MainAPI
 import com.lagradost.cloudstream3.plugins.BasePlugin
 import com.lagradost.cloudstream3.plugins.CloudstreamPlugin
@@ -21,6 +22,8 @@ import dev.cloudstream.desktop.runtime.PluginProviderDomainDto
 import dev.cloudstream.desktop.runtime.ProviderInfoDto
 import dev.cloudstream.desktop.runtime.toProviderInfo
 import java.io.File
+import java.lang.reflect.InvocationTargetException
+import java.lang.reflect.Modifier
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.StandardCopyOption
@@ -153,10 +156,19 @@ class AndroidCs3Loader(
 
             val beforeProviders = APIHolder.allProviders.toSet()
             val beforeExtractors = APIHolder.allExtractors.toSet()
+            val pluginCtx: Context = CommonActivity.activity ?: appContext
+            var loadError: Throwable? = null
 
             APIHolder.currentPluginScope.set(id)
             try {
-                invokePluginLoad(pluginClass, instance, appContext)
+                invokePluginLoad(pluginClass, instance, pluginCtx)
+            } catch (t: Throwable) {
+                loadError = unwrapException(t)
+                Log.w(
+                    "AndroidCs3Loader",
+                    "Plugin '$id' load() threw ${loadError::class.java.simpleName}: ${loadError.message}",
+                    loadError
+                )
             } finally {
                 APIHolder.currentPluginScope.remove()
             }
@@ -174,6 +186,19 @@ class AndroidCs3Loader(
                 }
             }
 
+            if (loadError != null && trackedProviders.isEmpty() && trackedExtractors.isEmpty()) {
+                val fallbackProviders = discoverAndRegisterFallbackProviders(stagedDexZip, classLoader, id)
+                for (api in fallbackProviders) {
+                    trackedProviders.add(api)
+                    defaultMainUrls[api.name] = api.mainUrl
+                }
+                if (trackedProviders.isEmpty() && trackedExtractors.isEmpty()) {
+                    val rootMsg = loadError.message?.takeIf { it.isNotBlank() }
+                        ?: loadError::class.java.simpleName
+                    throw IllegalStateException("Failed to initialize plugin '$id': $rootMsg", loadError)
+                }
+            }
+
             applyStoredPluginSettings(id, trackedProviders)
 
             val pluginName = manifest?.name?.takeIf { it.isNotBlank() } ?: id
@@ -188,7 +213,14 @@ class AndroidCs3Loader(
             )
             initialized = true
 
-            Log.i("AndroidCs3Loader", "Loaded plugin '$pluginName' ($id) with ${trackedProviders.size} providers")
+            if (loadError != null) {
+                Log.w(
+                    "AndroidCs3Loader",
+                    "Loaded plugin '$pluginName' ($id) with ${trackedProviders.size} providers (recovered after ${loadError::class.java.simpleName})"
+                )
+            } else {
+                Log.i("AndroidCs3Loader", "Loaded plugin '$pluginName' ($id) with ${trackedProviders.size} providers")
+            }
             return LoadPluginResultDto(
                 pluginName = pluginName,
                 providers = trackedProviders.map { it.toProviderInfo(id) },
@@ -335,6 +367,51 @@ class AndroidCs3Loader(
         }
 
         return getPluginSettings(pluginId)
+    }
+
+    private fun unwrapException(t: Throwable): Throwable {
+        var cur: Throwable = t
+        var depth = 0
+        while (cur is InvocationTargetException && depth < 6) {
+            val target = cur.targetException ?: cur.cause ?: break
+            cur = target
+            depth++
+        }
+        return cur
+    }
+
+    @Suppress("DEPRECATION")
+    private fun discoverAndRegisterFallbackProviders(
+        cs3File: File,
+        classLoader: PathClassLoader,
+        pluginId: String
+    ): List<MainAPI> {
+        val registered = mutableListOf<MainAPI>()
+        try {
+            val dex = DexFile(cs3File)
+            val entries = dex.entries()
+            while (entries.hasMoreElements()) {
+                val clsName = entries.nextElement()
+                if (clsName.contains('$')) continue
+                try {
+                    val cls = Class.forName(clsName, false, classLoader)
+                    if (!MainAPI::class.java.isAssignableFrom(cls)) continue
+                    if (cls.isInterface || Modifier.isAbstract(cls.modifiers)) continue
+                    val ctor = try {
+                        cls.getConstructor()
+                    } catch (_: NoSuchMethodException) {
+                        continue
+                    }
+                    val api = ctor.newInstance() as? MainAPI ?: continue
+                    if (api.name.isBlank()) continue
+                    APIHolder.registerProvider(api, pluginId)
+                    registered.add(api)
+                } catch (_: Throwable) {
+                }
+            }
+        } catch (_: Throwable) {
+        }
+        return registered
     }
 
     private fun invokePluginLoad(pluginClass: Class<*>, instance: Any, context: Context) {

@@ -24,6 +24,7 @@ import {
   X,
 } from 'lucide-react';
 import * as api from '../api/tauri';
+import { SyncSettingsSection } from '../components/SyncSettingsSection';
 import { CHECK_UPDATE_EVENT } from '../components/UpdateModal';
 import { useApp } from '../context/AppContext';
 import type {
@@ -2031,6 +2032,8 @@ export function MobileAccountsSettings() {
           onChange={(skipStartupProfileSelect) => patch({ skipStartupProfileSelect })}
         />
       </SectionCard>
+
+      <SyncSettingsSection settings={settings} patch={patch} />
 
       <SectionCard title="Security & App Lock">
         <SwitchRow

@@ -189,6 +189,7 @@ function MobilePosterCard({
 export function MobileHomePage({ isActive = true }: { isActive?: boolean }) {
   const {
     providers,
+    pluginStatuses,
     activeProvider,
     setActiveProvider,
     settings,
@@ -1353,18 +1354,30 @@ export function MobileHomePage({ isActive = true }: { isActive?: boolean }) {
               </button>
             </div>
 
-            {/* Compact 2-Column Provider Pill Grid */}
-            {providers.length > 0 && (
+            {/* Compact 2-Column Provider Pill Grid — shows ALL loaded providers + errored plugins */}
+            {(providers.length > 0 || pluginStatuses.some((s) => s.status === 'error')) && (
               <>
-                <p className="mb-2 px-1 text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
-                  Installed sources
-                </p>
+                <div className="mb-2 flex items-center justify-between px-1">
+                  <p className="text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
+                    Installed sources ({providers.length})
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setFabSheetOpen(false);
+                      setActiveTab('extensions');
+                    }}
+                    className="text-[11px] font-bold text-[var(--accent-brand)]"
+                  >
+                    Manage
+                  </button>
+                </div>
                 <div className="grid grid-cols-2 gap-2">
                   {providers.map((p) => {
                     const selected = !settings.unifiedHomeEnabled && p.name === activeProvider;
                     return (
                       <button
-                        key={p.name}
+                        key={`${p.sourcePlugin}::${p.name}`}
                         type="button"
                         onClick={() => {
                           setFabSheetOpen(false);
@@ -1373,17 +1386,52 @@ export function MobileHomePage({ isActive = true }: { isActive?: boolean }) {
                           }
                           setActiveProvider(p.name);
                         }}
-                        className={`flex items-center justify-between gap-2 rounded-2xl px-3.5 py-3 text-left text-[13px] transition-colors active:scale-[0.98] ${
+                        className={`flex flex-col gap-1 rounded-2xl px-3.5 py-2.5 text-left text-[13px] transition-colors active:scale-[0.98] ${
                           selected
                             ? 'bg-[var(--accent-brand-soft)] font-extrabold text-[var(--accent-brand)] ring-1 ring-[var(--accent-brand)]/40'
                             : 'bg-[var(--bg-card)] font-semibold text-[var(--text-primary)] ring-1 ring-[var(--border-hairline)]'
                         }`}
                       >
-                        <span className="truncate">{p.name}</span>
-                        {selected && <Check className="h-4 w-4 shrink-0" />}
+                        <div className="flex w-full items-center justify-between gap-1.5">
+                          <span className="truncate">{p.name}</span>
+                          {selected && <Check className="h-3.5 w-3.5 shrink-0" />}
+                        </div>
+                        <span
+                          className={`inline-flex w-fit items-center gap-1 rounded-full px-1.5 py-0.5 text-[9px] font-bold ${
+                            p.hasMainPage
+                              ? 'bg-emerald-500/15 text-emerald-400'
+                              : 'bg-sky-500/15 text-sky-400'
+                          }`}
+                        >
+                          <span
+                            className={`h-1.5 w-1.5 rounded-full ${
+                              p.hasMainPage ? 'bg-emerald-400' : 'bg-sky-400'
+                            }`}
+                          />
+                          {p.hasMainPage ? 'Working' : 'Search only'}
+                        </span>
                       </button>
                     );
                   })}
+                  {pluginStatuses
+                    .filter((s) => s.status === 'error')
+                    .map((s) => (
+                      <button
+                        key={`err::${s.internalName}`}
+                        type="button"
+                        onClick={() => {
+                          setFabSheetOpen(false);
+                          setActiveTab('extensions');
+                        }}
+                        className="flex flex-col gap-1 rounded-2xl bg-[var(--bg-card)] px-3.5 py-2.5 text-left text-[13px] font-semibold text-[var(--text-primary)] ring-1 ring-rose-500/35 active:scale-[0.98]"
+                      >
+                        <span className="w-full truncate">{s.internalName}</span>
+                        <span className="inline-flex w-fit items-center gap-1 rounded-full bg-rose-500/15 px-1.5 py-0.5 text-[9px] font-bold text-rose-400">
+                          <span className="h-1.5 w-1.5 rounded-full bg-rose-400" />
+                          Error · Tap to fix
+                        </span>
+                      </button>
+                    ))}
                 </div>
               </>
             )}

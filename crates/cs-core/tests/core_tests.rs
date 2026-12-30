@@ -963,7 +963,7 @@ fn test_meta_table_and_backup_bundle_roundtrip() {
 
     // Export and serialize/deserialize JSON
     let bundle = db1.export_backup().unwrap();
-    assert_eq!(bundle.version, 1);
+    assert_eq!(bundle.version, 2);
     let json = serde_json::to_string(&bundle).unwrap();
     let parsed_bundle: BackupBundle = serde_json::from_str(&json).unwrap();
 
@@ -1330,4 +1330,348 @@ fn test_delete_watch_progress_and_download_poster_url() {
         db.list_downloads().unwrap()[0].poster_url.as_deref(),
         Some("https://cdn/poster.jpg")
     );
+}
+
+#[test]
+fn test_merge_sync_bundle_latest_updated_at_wins() {
+    let db = Database::open_in_memory().unwrap();
+    let local_settings = AppSettings {
+        theme: "amoled".into(),
+        sync_folder_path: Some("/local/sync".into()),
+        auto_sync_folder: true,
+        ..Default::default()
+    };
+    db.save_settings(&local_settings).unwrap();
+
+    // Seed local profile, repo, library, watch history, and collection
+    db.upsert_profile(&UserProfile {
+        id: "kids".into(),
+        name: "Local Kids".into(),
+        avatar_color: "#22C55E".into(),
+        avatar_emoji: "🐻".into(),
+        is_kids: true,
+        pin: None,
+        created_at: 100,
+    })
+    .unwrap();
+    db.upsert_repo(&RepositoryConfig {
+        id: "r-local".into(),
+        name: "Local Repo".into(),
+        url: "https://local.example/repo.json".into(),
+        description: None,
+        icon_url: None,
+        plugin_lists: vec![],
+        enabled: true,
+        added_at: 100,
+    })
+    .unwrap();
+    // Library: item1 local is NEWER (200 vs 150), item2 local is OLDER (100 vs 300), local-only stays
+    db.upsert_library_item(&LibraryItem {
+        id: "lib-1".into(),
+        api_name: "P".into(),
+        url: "/1".into(),
+        name: "Local Newer".into(),
+        poster_url: None,
+        tv_type: Some("TvSeries".into()),
+        status: "watching".into(),
+        updated_at: 200,
+        profile_id: "default".into(),
+    })
+    .unwrap();
+    db.upsert_library_item(&LibraryItem {
+        id: "lib-2".into(),
+        api_name: "P".into(),
+        url: "/2".into(),
+        name: "Local Older".into(),
+        poster_url: None,
+        tv_type: Some("Movie".into()),
+        status: "plan_to_watch".into(),
+        updated_at: 100,
+        profile_id: "default".into(),
+    })
+    .unwrap();
+    db.upsert_library_item(&LibraryItem {
+        id: "lib-local-only".into(),
+        api_name: "P".into(),
+        url: "/local".into(),
+        name: "Keep Me".into(),
+        poster_url: None,
+        tv_type: Some("Movie".into()),
+        status: "favorite".into(),
+        updated_at: 50,
+        profile_id: "default".into(),
+    })
+    .unwrap();
+    // History: h1 local is newer (500 vs 200), h2 local is older (100 vs 400)
+    db.upsert_watch_progress(&WatchProgress {
+        id: "h-1".into(),
+        api_name: "P".into(),
+        media_url: "/1".into(),
+        episode_data: "e1".into(),
+        title: "Show 1".into(),
+        episode_name: Some("Ep 1".into()),
+        season: Some(1),
+        episode: Some(1),
+        poster_url: None,
+        position_secs: 900.0,
+        duration_secs: 1800.0,
+        updated_at: 500,
+        profile_id: "default".into(),
+    })
+    .unwrap();
+    db.upsert_watch_progress(&WatchProgress {
+        id: "h-2".into(),
+        api_name: "P".into(),
+        media_url: "/2".into(),
+        episode_data: "e2".into(),
+        title: "Show 2".into(),
+        episode_name: None,
+        season: None,
+        episode: None,
+        poster_url: None,
+        position_secs: 120.0,
+        duration_secs: 3600.0,
+        updated_at: 100,
+        profile_id: "default".into(),
+    })
+    .unwrap();
+    // Collection: c1 local is older (100 vs 250), c2 local is newer (400 vs 150)
+    db.upsert_collection(&CustomCollection {
+        id: "col-1".into(),
+        profile_id: "default".into(),
+        name: "Old Name".into(),
+        description: None,
+        emoji: "📁".into(),
+        items: vec![],
+        created_at: 100,
+        updated_at: 100,
+    })
+    .unwrap();
+    db.upsert_collection(&CustomCollection {
+        id: "col-2".into(),
+        profile_id: "default".into(),
+        name: "Keep Newer".into(),
+        description: None,
+        emoji: "⭐".into(),
+        items: vec![],
+        created_at: 100,
+        updated_at: 400,
+    })
+    .unwrap();
+
+    let incoming = BackupBundle {
+        version: 2,
+        exported_at: 999,
+        profiles: vec![
+            UserProfile {
+                id: "kids".into(),
+                name: "Should Not Overwrite".into(),
+                avatar_color: "#000".into(),
+                avatar_emoji: "X".into(),
+                is_kids: false,
+                pin: None,
+                created_at: 1,
+            },
+            UserProfile {
+                id: "pc-user".into(),
+                name: "Desktop".into(),
+                avatar_color: "#3B82F6".into(),
+                avatar_emoji: "🎬".into(),
+                is_kids: false,
+                pin: None,
+                created_at: 200,
+            },
+        ],
+        repos: vec![
+            RepositoryConfig {
+                id: "r-dup".into(),
+                name: "Dup URL".into(),
+                url: "https://local.example/repo.json".into(),
+                description: None,
+                icon_url: None,
+                plugin_lists: vec![],
+                enabled: false,
+                added_at: 200,
+            },
+            RepositoryConfig {
+                id: "r-new".into(),
+                name: "Peer Repo".into(),
+                url: "https://peer.example/repo.json".into(),
+                description: None,
+                icon_url: None,
+                plugin_lists: vec![],
+                enabled: true,
+                added_at: 300,
+            },
+        ],
+        installed_plugins: vec![],
+        library: vec![
+            LibraryItem {
+                id: "lib-1".into(),
+                api_name: "P".into(),
+                url: "/1".into(),
+                name: "Incoming Stale".into(),
+                poster_url: None,
+                tv_type: Some("TvSeries".into()),
+                status: "dropped".into(),
+                updated_at: 150,
+                profile_id: "default".into(),
+            },
+            LibraryItem {
+                id: "lib-2".into(),
+                api_name: "P".into(),
+                url: "/2".into(),
+                name: "Incoming Newer".into(),
+                poster_url: None,
+                tv_type: Some("Movie".into()),
+                status: "completed".into(),
+                updated_at: 300,
+                profile_id: "default".into(),
+            },
+            LibraryItem {
+                id: "lib-3".into(),
+                api_name: "P".into(),
+                url: "/3".into(),
+                name: "Brand New".into(),
+                poster_url: None,
+                tv_type: Some("Anime".into()),
+                status: "watching".into(),
+                updated_at: 250,
+                profile_id: "pc-user".into(),
+            },
+        ],
+        watch_history: vec![
+            WatchProgress {
+                id: "h-1".into(),
+                api_name: "P".into(),
+                media_url: "/1".into(),
+                episode_data: "e1".into(),
+                title: "Show 1".into(),
+                episode_name: Some("Ep 1".into()),
+                season: Some(1),
+                episode: Some(1),
+                poster_url: None,
+                position_secs: 50.0,
+                duration_secs: 1800.0,
+                updated_at: 200,
+                profile_id: "default".into(),
+            },
+            WatchProgress {
+                id: "h-2".into(),
+                api_name: "P".into(),
+                media_url: "/2".into(),
+                episode_data: "e2".into(),
+                title: "Show 2".into(),
+                episode_name: None,
+                season: None,
+                episode: None,
+                poster_url: None,
+                position_secs: 2400.0,
+                duration_secs: 3600.0,
+                updated_at: 400,
+                profile_id: "default".into(),
+            },
+            WatchProgress {
+                id: "h-3".into(),
+                api_name: "P".into(),
+                media_url: "/3".into(),
+                episode_data: "e3".into(),
+                title: "Show 3".into(),
+                episode_name: Some("Ep 3".into()),
+                season: Some(1),
+                episode: Some(3),
+                poster_url: None,
+                position_secs: 300.0,
+                duration_secs: 1500.0,
+                updated_at: 350,
+                profile_id: "pc-user".into(),
+            },
+        ],
+        collections: vec![
+            CustomCollection {
+                id: "col-1".into(),
+                profile_id: "default".into(),
+                name: "Updated Name".into(),
+                description: None,
+                emoji: "🔥".into(),
+                items: vec![CollectionEntry {
+                    api_name: "P".into(),
+                    url: "/2".into(),
+                    name: "Movie".into(),
+                    poster_url: None,
+                    tv_type: Some("Movie".into()),
+                    year: None,
+                    quality: None,
+                    added_at: 250,
+                }],
+                created_at: 100,
+                updated_at: 250,
+            },
+            CustomCollection {
+                id: "col-2".into(),
+                profile_id: "default".into(),
+                name: "Stale Name".into(),
+                description: None,
+                emoji: "💤".into(),
+                items: vec![],
+                created_at: 100,
+                updated_at: 150,
+            },
+            CustomCollection {
+                id: "col-3".into(),
+                profile_id: "pc-user".into(),
+                name: "From PC".into(),
+                description: None,
+                emoji: "💻".into(),
+                items: vec![],
+                created_at: 300,
+                updated_at: 300,
+            },
+        ],
+        settings: AppSettings {
+            theme: "light".into(),
+            sync_folder_path: Some("/remote/should-not-overwrite".into()),
+            auto_sync_folder: false,
+            ..Default::default()
+        },
+    };
+
+    let report = db.merge_sync_bundle(&incoming).unwrap();
+    assert_eq!(report.profiles_merged, 1);
+    assert_eq!(report.repos_merged, 1);
+    assert_eq!(report.library_merged, 2);
+    assert_eq!(report.history_merged, 2);
+    assert_eq!(report.collections_merged, 2);
+
+    // Local profile & repo preserved, incoming added
+    let profiles = db.list_profiles().unwrap();
+    assert_eq!(profiles.iter().find(|p| p.id == "kids").unwrap().name, "Local Kids");
+    assert!(profiles.iter().any(|p| p.id == "pc-user"));
+    assert_eq!(db.list_repos().unwrap().len(), 2);
+
+    // Library latest-updated_at wins + local-only preserved
+    let lib = db.list_library().unwrap();
+    assert_eq!(lib.len(), 4);
+    assert_eq!(lib.iter().find(|l| l.id == "lib-1").unwrap().status, "watching");
+    assert_eq!(lib.iter().find(|l| l.id == "lib-2").unwrap().status, "completed");
+    assert!(lib.iter().any(|l| l.id == "lib-local-only"));
+    assert!(lib.iter().any(|l| l.id == "lib-3"));
+
+    // Watch history latest-updated_at wins
+    let hist = db.list_watch_history().unwrap();
+    assert_eq!(hist.len(), 3);
+    assert_eq!(hist.iter().find(|h| h.id == "h-1").unwrap().position_secs, 900.0);
+    assert_eq!(hist.iter().find(|h| h.id == "h-2").unwrap().position_secs, 2400.0);
+
+    // Collections latest-updated_at wins
+    let cols = db.list_all_collections().unwrap();
+    assert_eq!(cols.len(), 3);
+    assert_eq!(cols.iter().find(|c| c.id == "col-1").unwrap().name, "Updated Name");
+    assert_eq!(cols.iter().find(|c| c.id == "col-2").unwrap().name, "Keep Newer");
+
+    // Local device-specific settings untouched
+    let after_settings = db.get_settings().unwrap();
+    assert_eq!(after_settings.theme, "amoled");
+    assert_eq!(after_settings.sync_folder_path.as_deref(), Some("/local/sync"));
+    assert!(after_settings.auto_sync_folder);
 }

@@ -1,6 +1,7 @@
 use crate::models::{
     AppSettings, BackupBundle, CollectionEntry, CustomCollection, DownloadTask, EpisodeReminder,
-    InstalledPlugin, LibraryItem, RepositoryConfig, StremioAddon, UserProfile, WatchProgress,
+    InstalledPlugin, LibraryItem, RepositoryConfig, StremioAddon, SyncMergeReport, UserProfile,
+    WatchProgress,
 };
 pub use crate::paths::{clear_dex_cache, compute_storage_stats};
 use anyhow::{anyhow, Context, Result};
@@ -704,6 +705,37 @@ impl Database {
         Ok(out)
     }
 
+    pub fn list_all_collections(&self) -> Result<Vec<CustomCollection>> {
+        let conn = self
+            .conn
+            .lock()
+            .map_err(|e| anyhow!("DB lock poisoned: {e}"))?;
+        let mut stmt = conn.prepare(
+            "SELECT id, profile_id, name, description, emoji, items_json, created_at, updated_at
+             FROM collections ORDER BY updated_at DESC, name ASC",
+        )?;
+        let rows = stmt.query_map([], |row| {
+            let items_json: String = row.get(5)?;
+            let items: Vec<CollectionEntry> =
+                serde_json::from_str(&items_json).unwrap_or_default();
+            Ok(CustomCollection {
+                id: row.get(0)?,
+                profile_id: row.get(1)?,
+                name: row.get(2)?,
+                description: row.get(3)?,
+                emoji: row.get(4)?,
+                items,
+                created_at: row.get(6)?,
+                updated_at: row.get(7)?,
+            })
+        })?;
+        let mut out = Vec::new();
+        for r in rows {
+            out.push(r?);
+        }
+        Ok(out)
+    }
+
     pub fn upsert_collection(&self, col: &CustomCollection) -> Result<()> {
         let pid = normalize_profile_id(&col.profile_id);
         let conn = self
@@ -1106,17 +1138,22 @@ impl Database {
 
     pub fn export_backup(&self) -> Result<BackupBundle> {
         Ok(BackupBundle {
-            version: 1,
+            version: 2,
             exported_at: chrono::Utc::now().timestamp(),
             repos: self.list_repos()?,
             installed_plugins: self.list_installed_plugins()?,
             library: self.list_library()?,
             watch_history: self.list_watch_history()?,
             settings: self.get_settings()?,
+            profiles: self.list_profiles()?,
+            collections: self.list_all_collections()?,
         })
     }
 
     pub fn import_backup(&self, bundle: &BackupBundle) -> Result<()> {
+        for profile in &bundle.profiles {
+            self.upsert_profile(profile)?;
+        }
         for repo in &bundle.repos {
             self.upsert_repo(repo)?;
         }
@@ -1126,8 +1163,105 @@ impl Database {
         for wp in &bundle.watch_history {
             self.upsert_watch_progress(wp)?;
         }
+        for col in &bundle.collections {
+            self.upsert_collection(col)?;
+        }
         self.save_settings(&bundle.settings)?;
         Ok(())
+    }
+
+    /// Non-destructive latest-`updated_at`-wins sync merge (Desktop v0.3.0 wire-compatible).
+    /// Never deletes local records or overwrites local device-specific settings.
+    pub fn merge_sync_bundle(&self, incoming: &BackupBundle) -> Result<SyncMergeReport> {
+        let mut profiles_merged = 0usize;
+        let existing_profile_ids: std::collections::HashSet<String> = self
+            .list_profiles()?
+            .into_iter()
+            .map(|p| p.id)
+            .collect();
+        for profile in &incoming.profiles {
+            let pid = normalize_profile_id(&profile.id);
+            if !existing_profile_ids.contains(pid) {
+                self.upsert_profile(profile)?;
+                profiles_merged += 1;
+            }
+        }
+
+        let mut repos_merged = 0usize;
+        let local_repos = self.list_repos()?;
+        let existing_repo_urls: std::collections::HashSet<String> =
+            local_repos.iter().map(|r| r.url.clone()).collect();
+        let existing_repo_ids: std::collections::HashSet<String> =
+            local_repos.iter().map(|r| r.id.clone()).collect();
+        for repo in &incoming.repos {
+            if !existing_repo_urls.contains(&repo.url) && !existing_repo_ids.contains(&repo.id) {
+                self.upsert_repo(repo)?;
+                repos_merged += 1;
+            }
+        }
+
+        let mut library_merged = 0usize;
+        let mut existing_lib: std::collections::HashMap<String, i64> = self
+            .list_library()?
+            .into_iter()
+            .map(|item| (item.id, item.updated_at))
+            .collect();
+        for item in &incoming.library {
+            let should_write = match existing_lib.get(&item.id) {
+                None => true,
+                Some(&local_ts) => item.updated_at > local_ts,
+            };
+            if should_write {
+                self.upsert_library_item(item)?;
+                existing_lib.insert(item.id.clone(), item.updated_at);
+                library_merged += 1;
+            }
+        }
+
+        let mut history_merged = 0usize;
+        let mut existing_hist: std::collections::HashMap<String, i64> = self
+            .list_watch_history()?
+            .into_iter()
+            .map(|wp| (wp.id, wp.updated_at))
+            .collect();
+        for wp in &incoming.watch_history {
+            let should_write = match existing_hist.get(&wp.id) {
+                None => true,
+                Some(&local_ts) => wp.updated_at > local_ts,
+            };
+            if should_write {
+                self.upsert_watch_progress(wp)?;
+                existing_hist.insert(wp.id.clone(), wp.updated_at);
+                history_merged += 1;
+            }
+        }
+
+        let mut collections_merged = 0usize;
+        let mut existing_cols: std::collections::HashMap<String, i64> = self
+            .list_all_collections()?
+            .into_iter()
+            .map(|c| (c.id, c.updated_at))
+            .collect();
+        for col in &incoming.collections {
+            let should_write = match existing_cols.get(&col.id) {
+                None => true,
+                Some(&local_ts) => col.updated_at > local_ts,
+            };
+            if should_write {
+                self.upsert_collection(col)?;
+                existing_cols.insert(col.id.clone(), col.updated_at);
+                collections_merged += 1;
+            }
+        }
+
+        Ok(SyncMergeReport {
+            profiles_merged,
+            repos_merged,
+            library_merged,
+            history_merged,
+            collections_merged,
+            synced_at: chrono::Utc::now().timestamp(),
+        })
     }
 }
 

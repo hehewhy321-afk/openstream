@@ -2,6 +2,7 @@ import { invoke } from '@tauri-apps/api/core';
 import {
   DEFAULT_APP_SETTINGS,
   type ActorBioResult,
+  type AiringCalendarItem,
   type AppSettings,
   type BackupBundle,
   type CastDiscoveryResult,
@@ -15,11 +16,13 @@ import {
   type EpisodeReminder,
   type HomePageResponse,
   type InstalledPlugin,
+  type LanSyncHostInfo,
   type LibraryItem,
   type LoadLinksResult,
   type MediaDetails,
   type NativePlayerAvailability,
   type NativePlayerOpenRequest,
+  type PluginHealthInfo,
   type PluginSettings,
   type ProviderInfo,
   type RecommendationShelf,
@@ -35,6 +38,7 @@ import {
   type StreamMediaInfo,
   type StremioAddon,
   type SuggestedRepo,
+  type SyncMergeReport,
   type UpcomingRelease,
   type UpdateCheckResult,
   type UserProfile,
@@ -931,6 +935,45 @@ export async function getGenreCatalog(
 export async function getUpcomingReleases(): Promise<UpcomingRelease[]> {
   if (!isTauriEnv()) return [];
   return call<UpcomingRelease[]>('get_upcoming_releases');
+}
+
+export async function getAiringCalendar(): Promise<AiringCalendarItem[]> {
+  if (!isTauriEnv()) return [];
+  return call<AiringCalendarItem[]>('get_airing_calendar');
+}
+
+// Zero-Account Cross-Device Sync (Desktop v0.3.0 wire-compatible)
+export async function startLanSyncHost(): Promise<LanSyncHostInfo> {
+  return call<LanSyncHostInfo>('start_lan_sync_host');
+}
+
+export async function stopLanSyncHost(): Promise<void> {
+  if (!isTauriEnv()) return;
+  return call<void>('stop_lan_sync_host');
+}
+
+export async function applyLanSyncIncoming(): Promise<SyncMergeReport> {
+  return call<SyncMergeReport>('apply_lan_sync_incoming');
+}
+
+export async function syncWithLanPeer(
+  peerUrl: string,
+  pin?: string | null,
+): Promise<SyncMergeReport> {
+  return call<SyncMergeReport>('sync_with_lan_peer', {
+    peerUrl,
+    pin: pin ?? null,
+  });
+}
+
+export async function syncWithFolder(folderPath: string): Promise<SyncMergeReport> {
+  return call<SyncMergeReport>('sync_with_folder', { folderPath });
+}
+
+// Plugin Health Status
+export async function listPluginStatuses(): Promise<PluginHealthInfo[]> {
+  if (!isTauriEnv()) return [];
+  return call<PluginHealthInfo[]>('list_plugin_statuses');
 }
 
 export async function listReminders(): Promise<EpisodeReminder[]> {

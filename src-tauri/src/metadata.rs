@@ -3,8 +3,9 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use cs_core::models::{
-    ActorBioResult, EnrichedActor, EnrichedMediaMetadata, EpisodeReminder, HomePageResponse,
-    HomePageSection, LibraryItem, RecommendationShelf, SearchItem, SkipSegment, UpcomingRelease,
+    ActorBioResult, AiringCalendarItem, EnrichedActor, EnrichedMediaMetadata, EpisodeReminder,
+    HomePageResponse, HomePageSection, LibraryItem, RecommendationShelf, SearchItem, SkipSegment,
+    UpcomingRelease, WatchProgress,
 };
 use serde::Deserialize;
 use tracing::{debug, warn};
@@ -32,6 +33,7 @@ pub struct MetadataCache {
     smart_recs: Mutex<HashMap<String, CacheEntry<Vec<RecommendationShelf>>>>,
     genre_catalog: Mutex<HashMap<String, CacheEntry<Vec<SearchItem>>>>,
     upcoming: Mutex<HashMap<String, CacheEntry<Vec<UpcomingRelease>>>>,
+    airing_calendar: Mutex<HashMap<String, CacheEntry<Vec<AiringCalendarItem>>>>,
 }
 
 impl MetadataCache {
@@ -2822,6 +2824,412 @@ pub async fn get_upcoming_releases_cached(
     releases
 }
 
+#[derive(Deserialize)]
+struct TvMazeAiringShow {
+    status: Option<String>,
+    network: Option<TvMazeNetwork>,
+    #[serde(rename = "webChannel")]
+    web_channel: Option<TvMazeNetwork>,
+    image: Option<TvMazeAiringImage>,
+    #[serde(rename = "_embedded")]
+    embedded: Option<TvMazeAiringEmbedded>,
+}
+
+#[derive(Deserialize)]
+struct TvMazeAiringImage {
+    medium: Option<String>,
+    original: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct TvMazeAiringEmbedded {
+    nextepisode: Option<TvMazeAiringEpisode>,
+    previousepisode: Option<TvMazeAiringEpisode>,
+}
+
+#[derive(Deserialize)]
+struct TvMazeAiringEpisode {
+    name: Option<String>,
+    season: Option<i32>,
+    number: Option<i32>,
+    airdate: Option<String>,
+    airstamp: Option<String>,
+}
+
+fn parse_air_epoch(airstamp: Option<&str>, airdate: Option<&str>) -> Option<i64> {
+    if let Some(stamp) = airstamp.map(str::trim).filter(|s| !s.is_empty()) {
+        if let Ok(dt) = chrono::DateTime::parse_from_rfc3339(stamp) {
+            return Some(dt.timestamp());
+        }
+    }
+    if let Some(d) = airdate.map(str::trim).filter(|s| !s.is_empty()) {
+        if let Ok(nd) = chrono::NaiveDate::parse_from_str(d, "%Y-%m-%d") {
+            return nd.and_hms_opt(12, 0, 0).map(|ndt| ndt.and_utc().timestamp());
+        }
+    }
+    None
+}
+
+fn compute_days_until(airdate: Option<&str>, air_epoch: Option<i64>, now_utc: i64) -> Option<i64> {
+    if let Some(d) = airdate.map(str::trim).filter(|s| !s.is_empty()) {
+        if let (Ok(target), Some(now_dt)) = (
+            chrono::NaiveDate::parse_from_str(d, "%Y-%m-%d"),
+            chrono::DateTime::<chrono::Utc>::from_timestamp(now_utc, 0),
+        ) {
+            return Some((target - now_dt.date_naive()).num_days());
+        }
+    }
+    air_epoch.map(|ts| (ts - now_utc).div_euclid(86_400))
+}
+
+/// Parses TVMaze `singlesearch/shows?embed[]=nextepisode&embed[]=previousepisode` JSON
+/// into an `AiringCalendarItem` (supports upcoming `nextepisode` and `<48h` `previousepisode`).
+pub fn parse_tvmaze_airing_show(
+    raw_json: &str,
+    api_name: &str,
+    media_url: &str,
+    title: &str,
+    fallback_poster: Option<String>,
+    now_utc: i64,
+) -> Option<AiringCalendarItem> {
+    let show: TvMazeAiringShow = serde_json::from_str(raw_json).ok()?;
+    let network = show
+        .network
+        .and_then(|n| n.name)
+        .or_else(|| show.web_channel.and_then(|n| n.name));
+    let poster_url = fallback_poster.or_else(|| {
+        show.image
+            .and_then(|i| i.medium.or(i.original))
+            .map(upgrade_https)
+    });
+    let status = show.status.clone();
+    let status_lc = status.as_deref().unwrap_or("").to_ascii_lowercase();
+    let embedded = show.embedded;
+    let next_ep = embedded.as_ref().and_then(|e| e.nextepisode.as_ref());
+    let prev_ep = embedded.as_ref().and_then(|e| e.previousepisode.as_ref());
+
+    if let Some(ep) = next_ep {
+        let ep_epoch = parse_air_epoch(ep.airstamp.as_deref(), ep.airdate.as_deref());
+        let days_until = compute_days_until(ep.airdate.as_deref(), ep_epoch, now_utc);
+        let is_new_recent = ep_epoch
+            .map(|ts| {
+                let delta = now_utc - ts;
+                (0..=48 * 3600).contains(&delta)
+            })
+            .unwrap_or(false)
+            || days_until == Some(0);
+        return Some(AiringCalendarItem {
+            api_name: api_name.to_string(),
+            media_url: media_url.to_string(),
+            title: title.to_string(),
+            poster_url,
+            status,
+            next_episode_name: ep.name.clone(),
+            season: ep.season,
+            episode: ep.number,
+            air_date: ep.airdate.clone(),
+            air_stamp: ep.airstamp.clone(),
+            days_until,
+            network,
+            source: Some("tvmaze".to_string()),
+            is_new_recent,
+        });
+    }
+
+    if let Some(ep) = prev_ep {
+        if let Some(ep_epoch) = parse_air_epoch(ep.airstamp.as_deref(), ep.airdate.as_deref()) {
+            let delta = now_utc - ep_epoch;
+            if (0..=48 * 3600).contains(&delta) {
+                return Some(AiringCalendarItem {
+                    api_name: api_name.to_string(),
+                    media_url: media_url.to_string(),
+                    title: title.to_string(),
+                    poster_url,
+                    status,
+                    next_episode_name: ep.name.clone(),
+                    season: ep.season,
+                    episode: ep.number,
+                    air_date: ep.airdate.clone(),
+                    air_stamp: ep.airstamp.clone(),
+                    days_until: Some(0),
+                    network,
+                    source: Some("tvmaze".to_string()),
+                    is_new_recent: true,
+                });
+            }
+        }
+    }
+
+    if status_lc.contains("running")
+        || status_lc.contains("development")
+        || status_lc.contains("determined")
+    {
+        return Some(AiringCalendarItem {
+            api_name: api_name.to_string(),
+            media_url: media_url.to_string(),
+            title: title.to_string(),
+            poster_url,
+            status,
+            next_episode_name: None,
+            season: None,
+            episode: None,
+            air_date: None,
+            air_stamp: None,
+            days_until: None,
+            network,
+            source: Some("tvmaze".to_string()),
+            is_new_recent: false,
+        });
+    }
+
+    None
+}
+
+async fn fetch_anilist_airing_item(
+    client: &reqwest::Client,
+    cleaned_title: &str,
+    api_name: &str,
+    media_url: &str,
+    title: &str,
+    fallback_poster: Option<String>,
+    now_utc: i64,
+) -> Option<AiringCalendarItem> {
+    let payload = serde_json::json!({
+        "query": "query ($search: String) { Media(search: $search, type: ANIME) { status nextAiringEpisode { airingAt episode } coverImage { large } } }",
+        "variables": { "search": cleaned_title },
+    });
+    let resp = client
+        .post("https://graphql.anilist.co")
+        .timeout(REQUEST_TIMEOUT)
+        .json(&payload)
+        .send()
+        .await
+        .ok()?;
+    if !resp.status().is_success() {
+        return None;
+    }
+    let json: serde_json::Value = resp.json().await.ok()?;
+    let media = json.pointer("/data/Media")?;
+    let status = media.get("status").and_then(|v| v.as_str()).map(|s| s.to_string());
+    let poster_url = fallback_poster.or_else(|| {
+        media
+            .pointer("/coverImage/large")
+            .and_then(|v| v.as_str())
+            .map(|s| upgrade_https(s.to_string()))
+    });
+    let next = media.get("nextAiringEpisode");
+    let airing_at = next.and_then(|n| n.get("airingAt")).and_then(|v| v.as_i64());
+    let episode = next
+        .and_then(|n| n.get("episode"))
+        .and_then(|v| v.as_i64())
+        .map(|v| v as i32);
+
+    let (air_date, air_stamp, days_until, is_new_recent) = if let Some(ts) = airing_at {
+        let dt = chrono::DateTime::<chrono::Utc>::from_timestamp(ts, 0);
+        let d_str = dt.map(|d| d.format("%Y-%m-%d").to_string());
+        let s_str = dt.map(|d| d.to_rfc3339());
+        let days = compute_days_until(d_str.as_deref(), Some(ts), now_utc);
+        let recent = (0..=48 * 3600).contains(&(now_utc - ts)) || days == Some(0);
+        (d_str, s_str, days, recent)
+    } else {
+        (None, None, None, false)
+    };
+
+    if airing_at.is_none()
+        && !status
+            .as_deref()
+            .unwrap_or("")
+            .eq_ignore_ascii_case("RELEASING")
+    {
+        return None;
+    }
+
+    Some(AiringCalendarItem {
+        api_name: api_name.to_string(),
+        media_url: media_url.to_string(),
+        title: title.to_string(),
+        poster_url,
+        status,
+        next_episode_name: episode.map(|e| format!("Episode {e}")),
+        season: None,
+        episode,
+        air_date,
+        air_stamp,
+        days_until,
+        network: Some("AniList".to_string()),
+        source: Some("anilist".to_string()),
+        is_new_recent,
+    })
+}
+
+#[derive(Clone)]
+struct AiringCandidate {
+    api_name: String,
+    media_url: String,
+    title: String,
+    poster_url: Option<String>,
+    is_anime: bool,
+}
+
+/// Fetches deduplicated upcoming & recently aired (<48h) episodes for the active profile's
+/// ongoing TV series and anime (up to 24 titles, 30-min cache, AniList fallback for anime).
+pub async fn get_airing_calendar_cached(
+    client: &reqwest::Client,
+    cache: &MetadataCache,
+    library: &[LibraryItem],
+    watch_history: &[WatchProgress],
+) -> Vec<AiringCalendarItem> {
+    let mut seen: HashSet<String> = HashSet::new();
+    let mut candidates: Vec<AiringCandidate> = Vec::new();
+
+    for item in library {
+        let tv_lc = item.tv_type.as_deref().unwrap_or("").to_ascii_lowercase();
+        if tv_lc == "movie" || tv_lc == "animemovie" {
+            continue;
+        }
+        let norm_title = clean_title(&item.name).to_ascii_lowercase();
+        if norm_title.is_empty() || !seen.insert(norm_title) {
+            continue;
+        }
+        candidates.push(AiringCandidate {
+            api_name: item.api_name.clone(),
+            media_url: item.url.clone(),
+            title: item.name.clone(),
+            poster_url: item.poster_url.clone(),
+            is_anime: tv_lc.contains("anime") || tv_lc.contains("ova"),
+        });
+        if candidates.len() >= 24 {
+            break;
+        }
+    }
+
+    if candidates.len() < 24 {
+        for wp in watch_history {
+            if wp.season.is_none() && wp.episode.is_none() {
+                continue;
+            }
+            let norm_title = clean_title(&wp.title).to_ascii_lowercase();
+            if norm_title.is_empty() || !seen.insert(norm_title) {
+                continue;
+            }
+            candidates.push(AiringCandidate {
+                api_name: wp.api_name.clone(),
+                media_url: wp.media_url.clone(),
+                title: wp.title.clone(),
+                poster_url: wp.poster_url.clone(),
+                is_anime: false,
+            });
+            if candidates.len() >= 24 {
+                break;
+            }
+        }
+    }
+
+    if candidates.is_empty() {
+        return Vec::new();
+    }
+
+    let cache_key = candidates
+        .iter()
+        .map(|c| format!("{}::{}", c.api_name, c.media_url))
+        .collect::<Vec<_>>()
+        .join("|");
+
+    {
+        let now = Instant::now();
+        let mut guard = cache
+            .airing_calendar
+            .lock()
+            .unwrap_or_else(|p| p.into_inner());
+        if let Some(entry) = guard.get(&cache_key) {
+            if entry.expires_at > now {
+                return entry.value.clone();
+            }
+            guard.remove(&cache_key);
+        }
+    }
+
+    let now_utc = chrono::Utc::now().timestamp();
+    let mut tasks = tokio::task::JoinSet::new();
+    for cand in candidates {
+        let client = client.clone();
+        tasks.spawn(async move {
+            let cleaned = clean_title(&cand.title);
+            if cleaned.is_empty() {
+                return None;
+            }
+            let tv_url = format!(
+                "https://api.tvmaze.com/singlesearch/shows?q={}&embed[]=nextepisode&embed[]=previousepisode",
+                percent_encode(&cleaned)
+            );
+            let tv_item = match client.get(&tv_url).timeout(REQUEST_TIMEOUT).send().await {
+                Ok(resp) if resp.status().is_success() => resp.text().await.ok().and_then(|body| {
+                    parse_tvmaze_airing_show(
+                        &body,
+                        &cand.api_name,
+                        &cand.media_url,
+                        &cand.title,
+                        cand.poster_url.clone(),
+                        now_utc,
+                    )
+                }),
+                _ => None,
+            };
+            if tv_item.is_some() {
+                return tv_item;
+            }
+            if cand.is_anime {
+                return fetch_anilist_airing_item(
+                    &client,
+                    &cleaned,
+                    &cand.api_name,
+                    &cand.media_url,
+                    &cand.title,
+                    cand.poster_url,
+                    now_utc,
+                )
+                .await;
+            }
+            None
+        });
+    }
+
+    let mut out = Vec::new();
+    while let Some(res) = tasks.join_next().await {
+        if let Ok(Some(item)) = res {
+            out.push(item);
+        }
+    }
+
+    out.sort_by(|a, b| {
+        b.is_new_recent
+            .cmp(&a.is_new_recent)
+            .then_with(|| match (a.days_until, b.days_until) {
+                (Some(da), Some(db)) => da.cmp(&db),
+                (Some(_), None) => std::cmp::Ordering::Less,
+                (None, Some(_)) => std::cmp::Ordering::Greater,
+                (None, None) => std::cmp::Ordering::Equal,
+            })
+            .then_with(|| a.title.to_ascii_lowercase().cmp(&b.title.to_ascii_lowercase()))
+    });
+
+    {
+        let mut guard = cache
+            .airing_calendar
+            .lock()
+            .unwrap_or_else(|p| p.into_inner());
+        guard.insert(
+            cache_key,
+            CacheEntry {
+                value: out.clone(),
+                expires_at: Instant::now() + MEDIA_CACHE_TTL,
+            },
+        );
+    }
+
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2972,5 +3380,86 @@ Critics praised it.
         assert_eq!(segs[0].source, "aniskip");
         assert_eq!(segs[1].skip_type, "recap");
         assert_eq!(segs[2].skip_type, "ending");
+    }
+
+    #[test]
+    fn parses_tvmaze_airing_upcoming_and_recent_prev() {
+        let now_utc = chrono::DateTime::parse_from_rfc3339("2026-12-30T18:00:00Z")
+            .unwrap()
+            .timestamp();
+
+        let upcoming_json = r#"{
+            "status": "Running",
+            "network": {"name": "HBO"},
+            "image": {"medium": "http://img.tvmaze.com/show.jpg"},
+            "_embedded": {
+                "nextepisode": {
+                    "name": "The Horizon",
+                    "season": 2,
+                    "number": 5,
+                    "airdate": "2027-01-02",
+                    "airstamp": "2027-01-02T20:00:00+00:00"
+                }
+            }
+        }"#;
+        let upcoming = parse_tvmaze_airing_show(
+            upcoming_json,
+            "P1",
+            "/show",
+            "My Show",
+            None,
+            now_utc,
+        )
+        .unwrap();
+        assert_eq!(upcoming.days_until, Some(3));
+        assert!(!upcoming.is_new_recent);
+        assert_eq!(upcoming.season, Some(2));
+        assert_eq!(upcoming.episode, Some(5));
+        assert_eq!(upcoming.next_episode_name.as_deref(), Some("The Horizon"));
+        assert_eq!(upcoming.network.as_deref(), Some("HBO"));
+        assert_eq!(upcoming.poster_url.as_deref(), Some("https://img.tvmaze.com/show.jpg"));
+        assert_eq!(upcoming.source.as_deref(), Some("tvmaze"));
+
+        let recent_json = r#"{
+            "status": "Running",
+            "webChannel": {"name": "Netflix"},
+            "_embedded": {
+                "previousepisode": {
+                    "name": "Just Dropped",
+                    "season": 1,
+                    "number": 8,
+                    "airdate": "2026-12-29",
+                    "airstamp": "2026-12-29T18:00:00+00:00"
+                }
+            }
+        }"#;
+        let recent = parse_tvmaze_airing_show(
+            recent_json,
+            "P1",
+            "/show2",
+            "Fresh Drop",
+            Some("https://cdn/p.jpg".into()),
+            now_utc,
+        )
+        .unwrap();
+        assert!(recent.is_new_recent);
+        assert_eq!(recent.days_until, Some(0));
+        assert_eq!(recent.next_episode_name.as_deref(), Some("Just Dropped"));
+        assert_eq!(recent.network.as_deref(), Some("Netflix"));
+
+        // Older (>48h) ended show returns None
+        let old_json = r#"{
+            "status": "Ended",
+            "_embedded": {
+                "previousepisode": {
+                    "name": "Old Finale",
+                    "season": 1,
+                    "number": 10,
+                    "airdate": "2025-01-01",
+                    "airstamp": "2025-01-01T12:00:00+00:00"
+                }
+            }
+        }"#;
+        assert!(parse_tvmaze_airing_show(old_json, "P1", "/old", "Old Show", None, now_utc).is_none());
     }
 }

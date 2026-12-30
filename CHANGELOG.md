@@ -1,5 +1,23 @@
 # Changelog
 
+## 2.4.0 — Zero-Account Cross-Device Sync, Airing Calendar & Real-Time Plugin Health
+
+### Added
+- **Zero-Account Cross-Device Sync (Desktop v0.3.0 Wire-Compatible)** (`crates/cs-core`, `crates/cs-proxy/src/lan_sync.rs`, `src/components/SyncSettingsSection.tsx`):
+  - **Shared `BackupBundle` v2 Schema** & non-destructive **latest-`updated_at`-wins** `merge_sync_bundle` engine across profiles, repositories, library, watch history, and custom collections.
+  - **Two-Way LAN Device Sync (`cssync://<ip>:<port>/<pin>`)**: PIN-protected `GET /sync/bundle` and `POST /sync/push` endpoints on `cs-proxy`, live QR code hosting (`qrcode`), camera QR scanner (`BarcodeDetector`), **Apply Peer Updates**, and **Sync With Peer**.
+  - **Cloud-Folder Sync**: Atomic `cloudstream-sync.json` sync via SAF folder picker, **Use App Folder** preset (Android 11+ Scoped Storage friendly), **Sync Now**, and **Auto-Sync on Launch & Exit**.
+- **Airing Calendar & New Episode Tracker** (`src-tauri/src/metadata.rs`, `src/components/AiringCalendarModal.tsx`):
+  - Aggregates up to 24 ongoing TV series & anime from the active profile's Library & Watch History via TVMaze (`nextepisode` + `<48h` `previousepisode` flagged `NEW`) with AniList GraphQL fallback for anime.
+  - Filter pills (**All Upcoming**, **New / Today**, **This Week**, **Reminders**), **Remove / Hide** show with restore counter, **Reminder Options** sheet (**On air date**, **1 day before**, **Custom date**, **Remove**), and green `newEpisodesCount` badge on Calendar & **Your stuff** dock icon.
+- **Plugin Health Status Chips** (`list_plugin_statuses`, `MobileExtensionsPage.tsx`, `MobileHomePage.tsx`):
+  - Compact `Working`, `Extractor`, `Loading`, `Error` (+ inline reason & **Retry**), and `Disabled` chips on every installed plugin card and in Home's **Source & Discover → Installed sources** grid.
+
+### Fixed
+- **Plugin Initialization (`InvocationTargetException`) & Real-Time State**: Unwrapped `InvocationTargetException` in `AndroidCs3Loader.kt` & `RpcDispatcher.kt`, preserved partially registered providers, added DEX fallback `MainAPI` discovery, emitted `plugins-loaded` incrementally during startup, and updated Extensions optimistically in the background without full-screen reload spinners.
+- **Add Repository Keyboard Overlap**: Repositioned the **Add Repository** dialog (`pt-[14vh]`) so the input stays cleanly above the Android soft keyboard.
+- **Sync Deserialization Compatibility**: Added `deserialize_null_default` on `BackupBundle.settings` and detailed peer error reporting.
+
 ## 2.3.0 — Faster Streaming & Details, Grouped Downloads, Apple Glass Nav, Player & History Polish
 
 ### Added

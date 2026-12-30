@@ -47,6 +47,7 @@ export function MobileLibraryPage() {
     setActiveTab,
     setStatsOpen,
     setUpcomingOpen,
+    newEpisodesCount,
     notify,
   } = useApp();
   const { onScroll: onChromeScroll } = useChromeAutoHide();
@@ -458,10 +459,15 @@ export function MobileLibraryPage() {
           <button
             type="button"
             onClick={() => setUpcomingOpen(true)}
-            aria-label="Upcoming"
-            className="flex h-9 w-9 items-center justify-center rounded-full bg-[var(--bg-control)] text-[var(--text-primary)]"
+            aria-label="Airing Calendar"
+            className="relative flex h-9 w-9 items-center justify-center rounded-full bg-[var(--bg-control)] text-[var(--text-primary)]"
           >
             <Calendar className="h-4 w-4" />
+            {newEpisodesCount > 0 && (
+              <span className="absolute -top-0.5 -right-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-emerald-500 px-1 text-[9px] font-black text-white shadow">
+                {newEpisodesCount > 9 ? '9+' : newEpisodesCount}
+              </span>
+            )}
           </button>
           <button
             type="button"

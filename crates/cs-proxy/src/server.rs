@@ -1,4 +1,8 @@
 use crate::doh::{DohProvider, DohResolver};
+use crate::lan_sync::{
+    handle_sync_get_bundle, handle_sync_post_push, LanSyncHostInfo, LanSyncHub, PinQuery,
+    MAX_SYNC_PAYLOAD_BYTES,
+};
 use crate::m3u8::{decode_url_b64, encode_url_b64, extract_media_segment_urls, rewrite_m3u8};
 use crate::media_probe::{
     capture_seek_thumbnail, probe_stream_media, quantize_thumb_bucket, spawn_audio_remux_body,
@@ -11,7 +15,7 @@ use crate::watch_together::{
 };
 use anyhow::{Context, Result};
 use axum::body::Body;
-use axum::extract::{Path, Query, State, WebSocketUpgrade};
+use axum::extract::{DefaultBodyLimit, Path, Query, State, WebSocketUpgrade};
 use axum::http::header::{
     ACCEPT_RANGES, ACCESS_CONTROL_ALLOW_HEADERS, ACCESS_CONTROL_ALLOW_METHODS,
     ACCESS_CONTROL_ALLOW_ORIGIN, ACCESS_CONTROL_EXPOSE_HEADERS, CACHE_CONTROL, CONTENT_LENGTH,
@@ -19,7 +23,7 @@ use axum::http::header::{
 };
 use axum::http::{HeaderMap, HeaderName, HeaderValue, Method, StatusCode};
 use axum::response::{IntoResponse, Response};
-use axum::routing::{any, get};
+use axum::routing::{any, get, post};
 use axum::Router;
 use bytes::Bytes;
 use dashmap::DashMap;
@@ -134,6 +138,7 @@ struct ProxyState {
     subtitles: Arc<DashMap<String, SubtitleSession>>,
     local_files: Arc<DashMap<String, PathBuf>>,
     watch_together: Arc<WatchTogetherHub>,
+    lan_sync: Arc<LanSyncHub>,
 }
 
 impl ProxyState {
@@ -233,6 +238,7 @@ impl ProxyServer {
             subtitles: Arc::new(DashMap::new()),
             local_files: Arc::new(DashMap::new()),
             watch_together: Arc::new(WatchTogetherHub::new()),
+            lan_sync: Arc::new(LanSyncHub::new()),
         };
 
         let app = build_proxy_router(state.clone());
@@ -430,6 +436,7 @@ impl ProxyServer {
             subtitles: Arc::clone(&self.state.subtitles),
             local_files: Arc::clone(&self.state.local_files),
             watch_together: Arc::clone(&self.state.watch_together),
+            lan_sync: Arc::clone(&self.state.lan_sync),
         };
         let app = build_proxy_router(lan_state);
         let (tx, rx) = oneshot::channel::<()>();
@@ -542,6 +549,34 @@ impl ProxyServer {
         })
     }
 
+    /// Starts the PIN-protected LAN sync host on the shared `0.0.0.0:0` server.
+    pub async fn start_lan_sync_host(&self, snapshot_json: String) -> Result<LanSyncHostInfo> {
+        let port = self.ensure_lan_server().await?;
+        let lan_ip = detect_lan_ip().unwrap_or_else(|| "127.0.0.1".to_string());
+        let pin = self.state.lan_sync.start_host(snapshot_json);
+        let url = format!("http://{lan_ip}:{port}");
+        let qr_payload = format!("cssync://{lan_ip}:{port}/{pin}");
+        Ok(LanSyncHostInfo {
+            url,
+            lan_ip,
+            port,
+            pin,
+            qr_payload,
+        })
+    }
+
+    pub fn stop_lan_sync_host(&self) {
+        self.state.lan_sync.stop_host();
+    }
+
+    pub fn update_lan_sync_snapshot(&self, snapshot_json: String) {
+        self.state.lan_sync.update_snapshot(snapshot_json);
+    }
+
+    pub fn drain_lan_sync_incoming(&self) -> Vec<String> {
+        self.state.lan_sync.drain_incoming()
+    }
+
     pub async fn probe_url_tracks(
         &self,
         url: &str,
@@ -621,7 +656,29 @@ fn build_proxy_router(state: ProxyState) -> Router {
             "/ws/watch-together/{room_code}",
             get(ws_watch_together_handler),
         )
+        .route(
+            "/sync/bundle",
+            get(sync_bundle_handler).options(handle_cors_preflight),
+        )
+        .route(
+            "/sync/push",
+            post(sync_push_handler)
+                .options(handle_cors_preflight)
+                .layer(DefaultBodyLimit::max(MAX_SYNC_PAYLOAD_BYTES + 1024)),
+        )
         .with_state(state)
+}
+
+async fn sync_bundle_handler(State(state): State<ProxyState>, query: Query<PinQuery>) -> Response {
+    handle_sync_get_bundle(&state.lan_sync, query)
+}
+
+async fn sync_push_handler(
+    State(state): State<ProxyState>,
+    query: Query<PinQuery>,
+    body: Bytes,
+) -> Response {
+    handle_sync_post_push(&state.lan_sync, query, body)
 }
 
 async fn ws_watch_together_handler(

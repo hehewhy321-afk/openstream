@@ -3,15 +3,15 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use cs_core::models::{
-    ActorBioResult, AppSettings, BackupBundle, CustomCollection, DetectedPlayer,
-    DiscordPresencePayload, DownloadTask, EnrichedMediaMetadata, EpisodeReminder,
-    HomePageResponse, InstalledPlugin, LibraryItem, LoadLinksResult, MediaDetails, PluginSettings,
-    ProviderInfo, RecommendationShelf, RepoPreview, RepositoryConfig, RuntimeStatus, SearchItem,
-    SitePlugin, StorageStats, StremioAddon, SuggestedRepo, UpcomingRelease, UserProfile,
-    WatchProgress,
+    ActorBioResult, AiringCalendarItem, AppSettings, BackupBundle, CustomCollection,
+    DetectedPlayer, DiscordPresencePayload, DownloadTask, EnrichedMediaMetadata, EpisodeReminder,
+    HomePageResponse, InstalledPlugin, LibraryItem, LoadLinksResult, MediaDetails,
+    PluginHealthInfo, PluginSettings, ProviderInfo, RecommendationShelf, RepoPreview,
+    RepositoryConfig, RuntimeStatus, SearchItem, SitePlugin, StorageStats, StremioAddon,
+    SuggestedRepo, SyncMergeReport, UpcomingRelease, UserProfile, WatchProgress,
 };
 use cs_core::repo::RepoManager;
-use cs_proxy::{StreamMediaInfo, WatchTogetherHostInfo};
+use cs_proxy::{LanSyncHostInfo, StreamMediaInfo, WatchTogetherHostInfo};
 use tauri::{AppHandle, Emitter, State};
 use tokio::task::JoinSet;
 use tracing::warn;
@@ -175,22 +175,43 @@ pub async fn install_plugin(
         .upsert_installed_plugin(&installed)
         .map_err(err_str)?;
 
+    let mut load_err: Option<String> = None;
     if installed.enabled {
         if state.bridge.read().await.is_none() {
-            state
-                .start_or_restart_bridge(Some(&app))
-                .await
-                .map_err(err_str)?;
+            if let Err(err) = state.start_or_restart_bridge(Some(&app)).await {
+                load_err = Some(err_str(err));
+            }
         }
-        if let Some(bridge) = state.bridge.read().await.as_ref() {
-            bridge
-                .load_plugin(&installed.internal_name, Path::new(&installed.file_path))
+        if load_err.is_none() {
+            if let Some(bridge) = state.bridge.read().await.as_ref() {
+                if let Err(err) = bridge
+                    .load_plugin(&installed.internal_name, Path::new(&installed.file_path))
+                    .await
+                {
+                    load_err = Some(err_str(err));
+                }
+            }
+        }
+        if let Some(ref e) = load_err {
+            state
+                .plugin_load_errors
+                .write()
                 .await
-                .map_err(err_str)?;
+                .insert(installed.internal_name.clone(), e.clone());
+        } else {
+            state
+                .plugin_load_errors
+                .write()
+                .await
+                .remove(&installed.internal_name);
         }
     }
 
     let _ = state.emit_plugins_loaded().await;
+
+    if let Some(e) = load_err {
+        return Err(e);
+    }
 
     Ok(installed)
 }
@@ -210,22 +231,43 @@ pub async fn import_local_cs3(
         .upsert_installed_plugin(&installed)
         .map_err(err_str)?;
 
+    let mut load_err: Option<String> = None;
     if installed.enabled {
         if state.bridge.read().await.is_none() {
-            state
-                .start_or_restart_bridge(Some(&app))
-                .await
-                .map_err(err_str)?;
+            if let Err(err) = state.start_or_restart_bridge(Some(&app)).await {
+                load_err = Some(err_str(err));
+            }
         }
-        if let Some(bridge) = state.bridge.read().await.as_ref() {
-            bridge
-                .load_plugin(&installed.internal_name, Path::new(&installed.file_path))
+        if load_err.is_none() {
+            if let Some(bridge) = state.bridge.read().await.as_ref() {
+                if let Err(err) = bridge
+                    .load_plugin(&installed.internal_name, Path::new(&installed.file_path))
+                    .await
+                {
+                    load_err = Some(err_str(err));
+                }
+            }
+        }
+        if let Some(ref e) = load_err {
+            state
+                .plugin_load_errors
+                .write()
                 .await
-                .map_err(err_str)?;
+                .insert(installed.internal_name.clone(), e.clone());
+        } else {
+            state
+                .plugin_load_errors
+                .write()
+                .await
+                .remove(&installed.internal_name);
         }
     }
 
     let _ = state.emit_plugins_loaded().await;
+
+    if let Some(e) = load_err {
+        return Err(e);
+    }
 
     Ok(installed)
 }
@@ -241,21 +283,48 @@ pub async fn toggle_plugin(
         .set_plugin_enabled(&internal_name, enabled)
         .map_err(err_str)?;
 
+    let mut load_err: Option<String> = None;
     if let Some(bridge) = state.bridge.read().await.as_ref() {
         if enabled {
-            bridge
+            if let Err(err) = bridge
                 .load_plugin(&plugin.internal_name, Path::new(&plugin.file_path))
                 .await
-                .map_err(err_str)?;
+            {
+                let msg = err_str(err);
+                load_err = Some(msg.clone());
+                state
+                    .plugin_load_errors
+                    .write()
+                    .await
+                    .insert(plugin.internal_name.clone(), msg);
+            } else {
+                state
+                    .plugin_load_errors
+                    .write()
+                    .await
+                    .remove(&plugin.internal_name);
+            }
         } else {
-            bridge
-                .unload_plugin(&plugin.internal_name)
+            let _ = bridge.unload_plugin(&plugin.internal_name).await;
+            state
+                .plugin_load_errors
+                .write()
                 .await
-                .map_err(err_str)?;
+                .remove(&plugin.internal_name);
         }
+    } else if !enabled {
+        state
+            .plugin_load_errors
+            .write()
+            .await
+            .remove(&plugin.internal_name);
     }
 
     let _ = state.emit_plugins_loaded().await;
+
+    if let Some(e) = load_err {
+        return Err(e);
+    }
 
     Ok(plugin)
 }
@@ -271,6 +340,12 @@ pub async fn uninstall_plugin(
     if let Some(bridge) = state.bridge.read().await.as_ref() {
         let _ = bridge.unload_plugin(&internal_name).await;
     }
+
+    state
+        .plugin_load_errors
+        .write()
+        .await
+        .remove(&internal_name);
 
     if let Some(plugin) = existing {
         let file = Path::new(&plugin.file_path);
@@ -1561,4 +1636,237 @@ pub async fn sync_starter_catalog(
         cs_core::starter_catalog::reconcile_starter_catalog(&state.db, &bundled, "bundled")
             .map_err(err_str)
     }
+}
+
+// --- Zero-Account Cross-Device Sync (Desktop v0.3.0 wire-compatible) ---
+
+fn parse_lan_peer_target(raw_url: &str, explicit_pin: Option<&str>) -> Result<(String, String), String> {
+    let trimmed = raw_url.trim().trim_end_matches('/');
+    if trimmed.is_empty() {
+        return Err("Enter a peer cssync:// code or LAN URL".to_string());
+    }
+    if let Some(rest) = trimmed.strip_prefix("cssync://") {
+        let mut parts = rest.splitn(2, '/');
+        let host_port = parts.next().unwrap_or("").trim();
+        let path_pin = parts
+            .next()
+            .unwrap_or("")
+            .trim()
+            .split('?')
+            .next()
+            .unwrap_or("")
+            .trim();
+        let pin = explicit_pin
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .unwrap_or(path_pin);
+        if host_port.is_empty() {
+            return Err("Invalid cssync:// host".to_string());
+        }
+        if pin.len() < 4 {
+            return Err("Missing 6-digit pairing PIN".to_string());
+        }
+        return Ok((format!("http://{host_port}"), pin.to_string()));
+    }
+    let base = if trimmed.starts_with("http://") || trimmed.starts_with("https://") {
+        trimmed.to_string()
+    } else {
+        format!("http://{trimmed}")
+    };
+    let pin = explicit_pin
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| "Enter the 6-digit pairing PIN".to_string())?;
+    Ok((base, pin.to_string()))
+}
+
+pub fn perform_folder_sync(
+    db: &cs_core::db::Database,
+    folder_path: &str,
+) -> Result<SyncMergeReport, String> {
+    let folder = PathBuf::from(folder_path.trim());
+    if folder.as_os_str().is_empty() {
+        return Err("Choose a sync folder first".to_string());
+    }
+    std::fs::create_dir_all(&folder).map_err(err_str)?;
+    let target = folder.join("cloudstream-sync.json");
+    let report = if target.is_file() {
+        let content = std::fs::read_to_string(&target).map_err(err_str)?;
+        let incoming: BackupBundle = serde_json::from_str(&content).map_err(err_str)?;
+        db.merge_sync_bundle(&incoming).map_err(err_str)?
+    } else {
+        SyncMergeReport {
+            synced_at: chrono::Utc::now().timestamp(),
+            ..Default::default()
+        }
+    };
+
+    let exported = db.export_backup().map_err(err_str)?;
+    let json = serde_json::to_string_pretty(&exported).map_err(err_str)?;
+    let tmp = folder.join("cloudstream-sync.json.tmp");
+    std::fs::write(&tmp, &json).map_err(err_str)?;
+    if std::fs::rename(&tmp, &target).is_err() {
+        std::fs::write(&target, &json).map_err(err_str)?;
+        let _ = std::fs::remove_file(&tmp);
+    }
+    Ok(report)
+}
+
+#[tauri::command]
+pub async fn start_lan_sync_host(state: State<'_, AppState>) -> Result<LanSyncHostInfo, String> {
+    let bundle = state.db.export_backup().map_err(err_str)?;
+    let json = serde_json::to_string(&bundle).map_err(err_str)?;
+    state.proxy.start_lan_sync_host(json).await.map_err(err_str)
+}
+
+#[tauri::command]
+pub async fn stop_lan_sync_host(state: State<'_, AppState>) -> Result<(), String> {
+    state.proxy.stop_lan_sync_host();
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn apply_lan_sync_incoming(
+    state: State<'_, AppState>,
+) -> Result<SyncMergeReport, String> {
+    let incoming_list = state.proxy.drain_lan_sync_incoming();
+    let mut total = SyncMergeReport {
+        synced_at: chrono::Utc::now().timestamp(),
+        ..Default::default()
+    };
+    for raw in incoming_list {
+        if let Ok(bundle) = serde_json::from_str::<BackupBundle>(&raw) {
+            let r = state.db.merge_sync_bundle(&bundle).map_err(err_str)?;
+            total.profiles_merged += r.profiles_merged;
+            total.repos_merged += r.repos_merged;
+            total.library_merged += r.library_merged;
+            total.history_merged += r.history_merged;
+            total.collections_merged += r.collections_merged;
+            total.synced_at = r.synced_at;
+        }
+    }
+    if let Ok(fresh) = state.db.export_backup() {
+        if let Ok(json) = serde_json::to_string(&fresh) {
+            state.proxy.update_lan_sync_snapshot(json);
+        }
+    }
+    Ok(total)
+}
+
+#[tauri::command]
+pub async fn sync_with_lan_peer(
+    state: State<'_, AppState>,
+    peer_url: String,
+    pin: Option<String>,
+) -> Result<SyncMergeReport, String> {
+    let (base_url, resolved_pin) = parse_lan_peer_target(&peer_url, pin.as_deref())?;
+    let client = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(12))
+        .build()
+        .map_err(err_str)?;
+
+    let get_url = format!("{base_url}/sync/bundle?pin={resolved_pin}");
+    let resp = client
+        .get(&get_url)
+        .send()
+        .await
+        .map_err(|e| format!("Could not reach peer at {base_url}: {e}"))?;
+    if !resp.status().is_success() {
+        return Err(format!("Peer rejected sync request (HTTP {})", resp.status().as_u16()));
+    }
+    let body = resp.text().await.map_err(err_str)?;
+    let incoming: BackupBundle = serde_json::from_str(&body)
+        .map_err(|e| format!("Invalid sync bundle from peer: {e}"))?;
+    let report = state.db.merge_sync_bundle(&incoming).map_err(err_str)?;
+
+    let merged = state.db.export_backup().map_err(err_str)?;
+    let merged_json = serde_json::to_string(&merged).map_err(err_str)?;
+    let push_url = format!("{base_url}/sync/push?pin={resolved_pin}");
+    let push_resp = client
+        .post(&push_url)
+        .header("Content-Type", "application/json")
+        .body(merged_json)
+        .send()
+        .await
+        .map_err(err_str)?;
+    if !push_resp.status().is_success() {
+        warn!("Two-way sync push returned HTTP {}", push_resp.status());
+    }
+    Ok(report)
+}
+
+#[tauri::command]
+pub async fn sync_with_folder(
+    state: State<'_, AppState>,
+    folder_path: String,
+) -> Result<SyncMergeReport, String> {
+    let db = Arc::clone(&state.db);
+    tokio::task::spawn_blocking(move || perform_folder_sync(&db, &folder_path))
+        .await
+        .map_err(err_str)?
+}
+
+// --- Airing Calendar & New Episode Tracker ---
+
+#[tauri::command]
+pub async fn get_airing_calendar(
+    state: State<'_, AppState>,
+) -> Result<Vec<AiringCalendarItem>, String> {
+    let pid = active_profile_id_from_state(&state);
+    let library = state.db.list_library_for_profile(&pid).map_err(err_str)?;
+    let history = state
+        .db
+        .list_watch_history_for_profile(&pid)
+        .map_err(err_str)?;
+    let client = state.http_client();
+    Ok(metadata::get_airing_calendar_cached(
+        &client,
+        &state.metadata_cache,
+        &library,
+        &history,
+    )
+    .await)
+}
+
+// --- Plugin Health Status ---
+
+#[tauri::command]
+pub async fn list_plugin_statuses(
+    state: State<'_, AppState>,
+) -> Result<Vec<PluginHealthInfo>, String> {
+    let installed = state.db.list_installed_plugins().map_err(err_str)?;
+    let providers = match state.bridge.read().await.as_ref().cloned() {
+        Some(bridge) => bridge.list_providers().await.unwrap_or_default(),
+        None => Vec::new(),
+    };
+    let errors = state.plugin_load_errors.read().await.clone();
+
+    let mut out = Vec::with_capacity(installed.len());
+    for plugin in installed {
+        let matched: Vec<&ProviderInfo> = providers
+            .iter()
+            .filter(|p| p.source_plugin == plugin.internal_name)
+            .collect();
+        let err = errors.get(&plugin.internal_name).cloned();
+        let status = if !plugin.enabled {
+            "disabled"
+        } else if !matched.is_empty() {
+            "working"
+        } else if err.is_some() {
+            "error"
+        } else if state.bridge.read().await.is_some() {
+            "extractor"
+        } else {
+            "not_loaded"
+        };
+        out.push(PluginHealthInfo {
+            internal_name: plugin.internal_name,
+            status: status.to_string(),
+            provider_count: matched.len(),
+            provider_names: matched.iter().map(|p| p.name.clone()).collect(),
+            has_main_page: matched.iter().any(|p| p.has_main_page),
+            error: err,
+        });
+    }
+    Ok(out)
 }

@@ -142,6 +142,7 @@ export function MobileBottomNav() {
     playbackMinimized,
     settings,
     mobileChromeHidden,
+    newEpisodesCount,
   } = useApp();
 
   const [miniPalette, setMiniPalette] = useState<ArtworkPalette | null>(null);
@@ -244,7 +245,7 @@ export function MobileBottomNav() {
               >
                 <span
                   style={active ? { color: activeAccent } : undefined}
-                  className={`flex h-8 w-12 items-center justify-center rounded-full transition-all duration-200 ${
+                  className={`relative flex h-8 w-12 items-center justify-center rounded-full transition-all duration-200 ${
                     active
                       ? 'cs-apple-glass-pill-active'
                       : 'text-[var(--text-secondary)]'
@@ -254,6 +255,9 @@ export function MobileBottomNav() {
                     className="h-[18px] w-[18px] shrink-0"
                     strokeWidth={active ? 2.35 : 1.85}
                   />
+                  {id === 'library' && newEpisodesCount > 0 && (
+                    <span className="absolute top-1 right-2.5 h-2 w-2 rounded-full bg-emerald-400 ring-1 ring-black/40" />
+                  )}
                 </span>
                 <span
                   className={`whitespace-nowrap text-[10px] leading-none tracking-tight transition-colors ${

@@ -21,6 +21,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withTimeout
 import java.io.PrintWriter
 import java.io.StringWriter
+import java.lang.reflect.InvocationTargetException
 import java.nio.file.Path
 import java.util.Collections
 import java.util.concurrent.atomic.AtomicLong
@@ -58,9 +59,17 @@ class RpcDispatcher(
             }
             successJson(idNode, result)
         } catch (t: Throwable) {
+            var root: Throwable = t
+            var depth = 0
+            while (root is InvocationTargetException && depth < 6) {
+                root = root.targetException ?: root.cause ?: break
+                depth++
+            }
             val sw = StringWriter()
-            t.printStackTrace(PrintWriter(sw))
-            val msg = t.message?.takeIf { it.isNotBlank() } ?: t::class.java.simpleName
+            root.printStackTrace(PrintWriter(sw))
+            val msg = root.message?.takeIf { it.isNotBlank() }
+                ?: root.cause?.message?.takeIf { it.isNotBlank() }
+                ?: root::class.java.simpleName
             errorJson(idNode, -32000, msg, sw.toString())
         }
     }

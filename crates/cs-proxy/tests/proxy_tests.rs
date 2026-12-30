@@ -999,3 +999,90 @@ async fn test_cast_local_file_range_and_cast_subtitle_vtt() {
 
     let _ = std::fs::remove_file(&tmp_path);
 }
+
+#[tokio::test]
+async fn test_lan_sync_routes_pin_and_push_drain() {
+    let proxy = ProxyServer::start().await.unwrap();
+    let client = reqwest::Client::new();
+    let base = proxy.base_url();
+
+    // Before hosting starts: 404
+    let r404 = client
+        .get(format!("{base}/sync/bundle?pin=123456"))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r404.status(), reqwest::StatusCode::NOT_FOUND);
+
+    // Start hosting (also shares LanSyncHub with loopback router)
+    let initial = r#"{"version":2,"exportedAt":100,"library":[]}"#;
+    let host = proxy.start_lan_sync_host(initial.to_string()).await.unwrap();
+    assert_eq!(host.pin.len(), 6);
+    assert!(host.qr_payload.starts_with("cssync://"));
+    assert!(host.qr_payload.ends_with(&format!("/{}", host.pin)));
+
+    // Wrong PIN -> 403 on GET and POST
+    let bad_get = client
+        .get(format!("{}/sync/bundle?pin=000000", host.url))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(bad_get.status(), reqwest::StatusCode::FORBIDDEN);
+    let bad_post = client
+        .post(format!("{}/sync/push?pin=000000", host.url))
+        .body(r#"{"version":2}"#)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(bad_post.status(), reqwest::StatusCode::FORBIDDEN);
+
+    // Valid PIN -> 200 OK with initial bundle JSON
+    let ok_get = client
+        .get(format!("{}/sync/bundle?pin={}", host.url, host.pin))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(ok_get.status(), reqwest::StatusCode::OK);
+    assert_eq!(ok_get.text().await.unwrap(), initial);
+
+    // Invalid JSON push -> 400
+    let bad_json = client
+        .post(format!("{}/sync/push?pin={}", host.url, host.pin))
+        .body("not-json")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(bad_json.status(), reqwest::StatusCode::BAD_REQUEST);
+
+    // Valid push -> 200 {"ok":true}, queued for drain, updates snapshot
+    let pushed = r#"{"version":2,"exportedAt":200,"library":[{"id":"x"}]}"#;
+    let ok_post = client
+        .post(format!("{}/sync/push?pin={}", host.url, host.pin))
+        .body(pushed)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(ok_post.status(), reqwest::StatusCode::OK);
+    assert_eq!(ok_post.text().await.unwrap(), r#"{"ok":true}"#);
+
+    let drained = proxy.drain_lan_sync_incoming();
+    assert_eq!(drained, vec![pushed.to_string()]);
+    assert!(proxy.drain_lan_sync_incoming().is_empty());
+
+    // Subsequent GET serves updated snapshot
+    let updated_get = client
+        .get(format!("{}/sync/bundle?pin={}", host.url, host.pin))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(updated_get.text().await.unwrap(), pushed);
+
+    // Stop host -> 404 again
+    proxy.stop_lan_sync_host();
+    let stopped = client
+        .get(format!("{}/sync/bundle?pin={}", host.url, host.pin))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(stopped.status(), reqwest::StatusCode::NOT_FOUND);
+}

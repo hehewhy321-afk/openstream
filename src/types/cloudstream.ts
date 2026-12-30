@@ -435,6 +435,10 @@ export interface AppSettings {
   episodeNotifications: boolean;
   cacheSizeLimitMb: number;
   preloadArtwork: boolean;
+
+  // Cross-Device Sync (Desktop v0.3.0 wire-compatible)
+  syncFolderPath?: string | null;
+  autoSyncFolder: boolean;
 }
 
 export const DEFAULT_APP_SETTINGS: AppSettings = {
@@ -588,6 +592,9 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   episodeNotifications: true,
   cacheSizeLimitMb: 256,
   preloadArtwork: true,
+
+  syncFolderPath: null,
+  autoSyncFolder: false,
 };
 
 export interface SuggestedRepo {
@@ -622,6 +629,51 @@ export interface BackupBundle {
   library: LibraryItem[];
   watchHistory: WatchProgress[];
   settings: AppSettings;
+  profiles?: UserProfile[];
+  collections?: CustomCollection[];
+}
+
+export interface SyncMergeReport {
+  profilesMerged: number;
+  reposMerged: number;
+  libraryMerged: number;
+  historyMerged: number;
+  collectionsMerged: number;
+  syncedAt: number;
+}
+
+export interface LanSyncHostInfo {
+  url: string;
+  lanIp: string;
+  port: number;
+  pin: string;
+  qrPayload: string;
+}
+
+export interface AiringCalendarItem {
+  apiName: string;
+  mediaUrl: string;
+  title: string;
+  posterUrl?: string | null;
+  status?: string | null;
+  nextEpisodeName?: string | null;
+  season?: number | null;
+  episode?: number | null;
+  airDate?: string | null;
+  airStamp?: string | null;
+  daysUntil?: number | null;
+  network?: string | null;
+  source?: string | null;
+  isNewRecent: boolean;
+}
+
+export interface PluginHealthInfo {
+  internalName: string;
+  status: 'working' | 'extractor' | 'error' | 'disabled' | 'not_loaded' | string;
+  providerCount: number;
+  providerNames: string[];
+  hasMainPage: boolean;
+  error?: string | null;
 }
 
 export type RuntimeBootPhase =

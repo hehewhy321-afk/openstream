@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
@@ -10,9 +11,7 @@ use cs_core::paths::AppPaths;
 use cs_core::repo::{RepoManager, DEFAULT_RAGHAV_REPO_URL};
 use cs_proxy::{DohProvider, DohResolver, ProxyServer};
 use serde::Serialize;
-#[cfg(target_os = "android")]
-use tauri::Manager;
-use tauri::{AppHandle, Emitter};
+use tauri::{AppHandle, Emitter, Manager};
 use tokio::sync::{Mutex, RwLock};
 use tokio::task::JoinHandle;
 use tracing::{error, info, warn};
@@ -46,6 +45,7 @@ pub struct AppState {
     pub last_java_path: RwLock<Option<PathBuf>>,
     pub last_runtime_error: RwLock<Option<String>>,
     pub last_runtime_logs: RwLock<Vec<String>>,
+    pub plugin_load_errors: RwLock<HashMap<String, String>>,
     pub mpv_ipc_task: Mutex<Option<JoinHandle<()>>>,
     pub pending_deep_link: std::sync::Mutex<Option<String>>,
     pub boot_state: std::sync::Mutex<RuntimeBootState>,
@@ -123,6 +123,7 @@ impl AppState {
             last_java_path: RwLock::new(Some(PathBuf::from("android-art"))),
             last_runtime_error: RwLock::new(None),
             last_runtime_logs: RwLock::new(Vec::new()),
+            plugin_load_errors: RwLock::new(HashMap::new()),
             mpv_ipc_task: Mutex::new(None),
             pending_deep_link: std::sync::Mutex::new(initial_deep_link),
             boot_state: std::sync::Mutex::new(RuntimeBootState {
@@ -198,7 +199,37 @@ impl AppState {
         }
 
         self.maybe_run_auto_backup();
+        self.maybe_run_folder_auto_sync();
         self.emit_pending_deep_link();
+    }
+
+    fn maybe_run_folder_auto_sync(&self) {
+        let settings = match self.db.get_settings() {
+            Ok(s) => s,
+            Err(_) => return,
+        };
+        if !settings.auto_sync_folder {
+            return;
+        }
+        let Some(folder) = settings
+            .sync_folder_path
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        else {
+            return;
+        };
+        match crate::commands::perform_folder_sync(&self.db, folder) {
+            Ok(report) => info!(
+                "Auto folder sync complete: lib={} hist={} col={} repos={} profiles={}",
+                report.library_merged,
+                report.history_merged,
+                report.collections_merged,
+                report.repos_merged,
+                report.profiles_merged
+            ),
+            Err(err) => warn!("Auto folder sync skipped ({folder}): {err}"),
+        }
     }
 
     fn maybe_run_auto_backup(&self) {
@@ -562,22 +593,43 @@ impl AppState {
                     "Skipping enabled plugin '{}' because file does not exist: {}",
                     plugin.internal_name, plugin.file_path
                 );
+                self.plugin_load_errors.write().await.insert(
+                    plugin.internal_name.clone(),
+                    "Plugin file is missing on disk".to_string(),
+                );
                 continue;
             }
             match bridge.load_plugin(&plugin.internal_name, path).await {
-                Ok(_) => info!("Loaded priority plugin '{}'", plugin.internal_name),
-                Err(err) => warn!(
-                    "Failed to load priority plugin '{}' on startup: {err}",
-                    plugin.internal_name
-                ),
+                Ok(_) => {
+                    self.plugin_load_errors
+                        .write()
+                        .await
+                        .remove(&plugin.internal_name);
+                    info!("Loaded priority plugin '{}'", plugin.internal_name);
+                }
+                Err(err) => {
+                    let msg = format!("{err:#}");
+                    self.plugin_load_errors
+                        .write()
+                        .await
+                        .insert(plugin.internal_name.clone(), msg.clone());
+                    warn!(
+                        "Failed to load priority plugin '{}' on startup: {msg}",
+                        plugin.internal_name
+                    );
+                }
             }
         }
 
         if !deferred.is_empty() {
             let bg_bridge = Arc::clone(bridge);
             let bg_app = self.app_handle.clone();
+            let bg_errors = Arc::new(std::sync::Mutex::new(Vec::<(String, Option<String>)>::new()));
+            let _ = bg_errors;
+            // Clone Arc-backed references? Use app_handle.state::<AppState>() safely inside spawn
             tokio::spawn(async move {
                 let mut loaded_any = false;
+                let mut loaded_since_emit = 0usize;
                 for plugin in deferred {
                     let path = Path::new(&plugin.file_path);
                     if !path.exists() {
@@ -585,17 +637,46 @@ impl AppState {
                             "Skipping enabled plugin '{}' because file does not exist: {}",
                             plugin.internal_name, plugin.file_path
                         );
+                        #[allow(unused)]
+                        if let Some(st) = bg_app.try_state::<AppState>() {
+                            st.plugin_load_errors.write().await.insert(
+                                plugin.internal_name.clone(),
+                                "Plugin file is missing on disk".to_string(),
+                            );
+                        }
                         continue;
                     }
                     match bg_bridge.load_plugin(&plugin.internal_name, path).await {
                         Ok(_) => {
                             loaded_any = true;
+                            loaded_since_emit += 1;
+                            if let Some(st) = bg_app.try_state::<AppState>() {
+                                st.plugin_load_errors
+                                    .write()
+                                    .await
+                                    .remove(&plugin.internal_name);
+                            }
                             info!("Loaded background plugin '{}'", plugin.internal_name);
+                            if loaded_since_emit >= 2 {
+                                loaded_since_emit = 0;
+                                if let Ok(providers) = bg_bridge.list_providers().await {
+                                    let _ = bg_app.emit("plugins-loaded", &providers);
+                                }
+                            }
                         }
-                        Err(err) => warn!(
-                            "Failed to load background plugin '{}' on startup: {err}",
-                            plugin.internal_name
-                        ),
+                        Err(err) => {
+                            let msg = format!("{err:#}");
+                            if let Some(st) = bg_app.try_state::<AppState>() {
+                                st.plugin_load_errors
+                                    .write()
+                                    .await
+                                    .insert(plugin.internal_name.clone(), msg.clone());
+                            }
+                            warn!(
+                                "Failed to load background plugin '{}' on startup: {msg}",
+                                plugin.internal_name
+                            );
+                        }
                     }
                 }
                 if loaded_any {

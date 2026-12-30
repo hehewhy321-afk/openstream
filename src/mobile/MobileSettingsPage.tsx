@@ -185,14 +185,14 @@ export function MobileSettingsPage() {
       },
       {
         id: 'accounts',
-        title: 'Security & library',
+        title: 'Profiles & Sync',
         subtitle: settings.biometricLockEnabled
-          ? 'Biometric lock on'
-          : settings.pauseWatchHistory
-            ? 'History paused'
-            : 'App lock, history & API keys',
+          ? 'Biometric lock · LAN & folder sync'
+          : settings.autoSyncFolder
+            ? 'Auto folder sync on · App lock'
+            : 'Profiles, LAN/folder sync & lock',
         keywords:
-          'pin biometric lock fingerprint security opensubtitles subdl pause history clear history notifications episodes kids',
+          'sync lan qr folder onedrive gdrive syncthing pc desktop pin biometric lock fingerprint security opensubtitles subdl pause history clear history notifications episodes kids profile',
         icon: Shield,
         badgeBg: '#473d24',
         badgeFg: '#ffe299',

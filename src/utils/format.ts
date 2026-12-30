@@ -100,6 +100,11 @@ const ERROR_PATTERNS: Array<{ pattern: RegExp; message: string }> = [
       'The site is experiencing temporary server issues. Please try again later.',
   },
   {
+    pattern: /invocationtargetexception/i,
+    message:
+      'This extension failed to initialize (compatibility error). It is still listed under Installed — tap Retry or check another source.',
+  },
+  {
     pattern:
       /noclassdeffounderror|classnotfoundexception|nosuchmethoderror|abstractmethoderror|nullpointerexception|indexoutofboundsexception|illegalstateexception|illegalargumentexception|jsonsyntaxexception|serializationexception|kotlinnullpointerexception|\b(?:java|kotlin|com\.lagradost)\.[a-z0-9_.]+|\n\s*at\s+[a-z0-9_.$]+\(/i,
     message:

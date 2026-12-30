@@ -864,6 +864,12 @@ pub struct AppSettings {
     pub cache_size_limit_mb: u32,
     #[serde(default = "default_true")]
     pub preload_artwork: bool,
+
+    // Cross-Device Sync (Desktop v0.3.0 compatible)
+    #[serde(default)]
+    pub sync_folder_path: Option<String>,
+    #[serde(default)]
+    pub auto_sync_folder: bool,
 }
 
 impl Default for AppSettings {
@@ -1021,6 +1027,9 @@ impl Default for AppSettings {
             episode_notifications: true,
             cache_size_limit_mb: default_cache_size_limit_mb(),
             preload_artwork: true,
+
+            sync_folder_path: None,
+            auto_sync_folder: false,
         }
     }
 }
@@ -1079,8 +1088,77 @@ pub struct BackupBundle {
     pub library: Vec<LibraryItem>,
     #[serde(default, deserialize_with = "deserialize_null_default")]
     pub watch_history: Vec<WatchProgress>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "deserialize_null_default")]
     pub settings: AppSettings,
+    #[serde(default, deserialize_with = "deserialize_null_default")]
+    pub profiles: Vec<UserProfile>,
+    #[serde(default, deserialize_with = "deserialize_null_default")]
+    pub collections: Vec<CustomCollection>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct SyncMergeReport {
+    pub profiles_merged: usize,
+    pub repos_merged: usize,
+    pub library_merged: usize,
+    pub history_merged: usize,
+    pub collections_merged: usize,
+    pub synced_at: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct LanSyncHostInfo {
+    pub url: String,
+    pub lan_ip: String,
+    pub port: u16,
+    pub pin: String,
+    pub qr_payload: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct AiringCalendarItem {
+    pub api_name: String,
+    pub media_url: String,
+    pub title: String,
+    #[serde(default)]
+    pub poster_url: Option<String>,
+    #[serde(default)]
+    pub status: Option<String>,
+    #[serde(default)]
+    pub next_episode_name: Option<String>,
+    #[serde(default)]
+    pub season: Option<i32>,
+    #[serde(default)]
+    pub episode: Option<i32>,
+    #[serde(default)]
+    pub air_date: Option<String>,
+    #[serde(default)]
+    pub air_stamp: Option<String>,
+    #[serde(default)]
+    pub days_until: Option<i64>,
+    #[serde(default)]
+    pub network: Option<String>,
+    #[serde(default)]
+    pub source: Option<String>,
+    #[serde(default)]
+    pub is_new_recent: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct PluginHealthInfo {
+    pub internal_name: String,
+    pub status: String,
+    pub provider_count: usize,
+    #[serde(default, deserialize_with = "deserialize_null_default")]
+    pub provider_names: Vec<String>,
+    #[serde(default)]
+    pub has_main_page: bool,
+    #[serde(default)]
+    pub error: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]

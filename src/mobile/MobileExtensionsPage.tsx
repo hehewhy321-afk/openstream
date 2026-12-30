@@ -43,6 +43,7 @@ export function MobileExtensionsPage({ onBack }: MobileExtensionsPageProps) {
     runtimeStatus,
     activeProvider,
     setActiveProvider,
+    pluginStatuses,
     refreshRuntimeAndProviders,
     triggerRefreshHome,
     pendingRepoPreviewUrl,
@@ -91,8 +92,8 @@ export function MobileExtensionsPage({ onBack }: MobileExtensionsPageProps) {
   const [previewError, setPreviewError] = useState<string | null>(null);
   const [previewAdding, setPreviewAdding] = useState(false);
 
-  const loadAll = useCallback(async () => {
-    setLoading(true);
+  const loadAll = useCallback(async (silent = false) => {
+    if (!silent) setLoading(true);
     try {
       const [repoList, instList] = await Promise.all([
         api.listRepos(),
@@ -111,7 +112,7 @@ export function MobileExtensionsPage({ onBack }: MobileExtensionsPageProps) {
     } catch (err) {
       notify(extractErrorMessage(err), 'error');
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }, [notify]);
 
@@ -172,7 +173,7 @@ export function MobileExtensionsPage({ onBack }: MobileExtensionsPageProps) {
   }, [loadAll, loadExtras]);
 
   const syncAfterChange = useCallback(async () => {
-    await Promise.all([loadAll(), refreshRuntimeAndProviders(), loadExtras()]);
+    await Promise.all([loadAll(true), refreshRuntimeAndProviders(), loadExtras()]);
     try {
       const updated = await api.listProviders();
       if (!activeProvider && updated[0]) {
@@ -284,40 +285,71 @@ export function MobileExtensionsPage({ onBack }: MobileExtensionsPageProps) {
     });
   }, [langFilter, repoPlugins, search]);
 
+  const statusByPlugin = useMemo(() => {
+    const map = new Map<string, (typeof pluginStatuses)[number]>();
+    for (const s of pluginStatuses) {
+      map.set(s.internalName, s);
+    }
+    return map;
+  }, [pluginStatuses]);
+
   const handleInstall = async (plugin: SitePlugin) => {
     setBusyId(plugin.internalName);
     try {
-      await api.installPlugin(plugin);
+      const res = await api.installPlugin(plugin);
+      setInstalled((prev) => {
+        const filtered = prev.filter((p) => p.internalName !== res.internalName);
+        return [res, ...filtered];
+      });
       notify(`Installed ${plugin.name}`, 'success');
-      await syncAfterChange();
     } catch (err) {
       notify(extractErrorMessage(err), 'error');
     } finally {
+      void syncAfterChange();
       setBusyId(null);
     }
   };
 
   const handleToggle = async (plugin: InstalledPlugin) => {
     setBusyId(plugin.internalName);
+    setInstalled((prev) =>
+      prev.map((p) =>
+        p.internalName === plugin.internalName ? { ...p, enabled: !p.enabled } : p,
+      ),
+    );
     try {
       await api.togglePlugin(plugin.internalName, !plugin.enabled);
-      await syncAfterChange();
     } catch (err) {
       notify(extractErrorMessage(err), 'error');
     } finally {
+      void syncAfterChange();
+      setBusyId(null);
+    }
+  };
+
+  const handleRetryPlugin = async (plugin: InstalledPlugin) => {
+    setBusyId(plugin.internalName);
+    try {
+      await api.togglePlugin(plugin.internalName, true);
+      notify(`${plugin.name} is now working`, 'success');
+    } catch (err) {
+      notify(extractErrorMessage(err), 'error');
+    } finally {
+      void syncAfterChange();
       setBusyId(null);
     }
   };
 
   const handleUninstall = async (plugin: InstalledPlugin) => {
     setBusyId(plugin.internalName);
+    setInstalled((prev) => prev.filter((p) => p.internalName !== plugin.internalName));
     try {
       await api.uninstallPlugin(plugin.internalName);
       notify(`Uninstalled ${plugin.name}`, 'success');
-      await syncAfterChange();
     } catch (err) {
       notify(extractErrorMessage(err), 'error');
     } finally {
+      void syncAfterChange();
       setBusyId(null);
     }
   };
@@ -625,7 +657,50 @@ export function MobileExtensionsPage({ onBack }: MobileExtensionsPageProps) {
                         <p className="truncate text-sm font-semibold text-[var(--text-primary)]">
                           {p.name}
                         </p>
-                        <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[10.5px] text-[var(--text-secondary)]">
+                        <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[10.5px] text-[var(--text-secondary)]">
+                          {(() => {
+                            const h = statusByPlugin.get(p.internalName);
+                            const st = !p.enabled
+                              ? 'disabled'
+                              : h?.status || 'not_loaded';
+                            if (st === 'working') {
+                              return (
+                                <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[9.5px] font-bold text-emerald-400">
+                                  <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
+                                  Working{h && h.providerCount > 1 ? ` · ${h.providerCount}` : ''}
+                                </span>
+                              );
+                            }
+                            if (st === 'extractor') {
+                              return (
+                                <span className="inline-flex items-center gap-1 rounded-full bg-sky-500/15 px-2 py-0.5 text-[9.5px] font-bold text-sky-400">
+                                  <span className="h-1.5 w-1.5 rounded-full bg-sky-400" />
+                                  Extractor
+                                </span>
+                              );
+                            }
+                            if (st === 'error') {
+                              return (
+                                <span className="inline-flex items-center gap-1 rounded-full bg-rose-500/15 px-2 py-0.5 text-[9.5px] font-bold text-rose-400">
+                                  <span className="h-1.5 w-1.5 rounded-full bg-rose-400" />
+                                  Error
+                                </span>
+                              );
+                            }
+                            if (st === 'disabled') {
+                              return (
+                                <span className="inline-flex items-center gap-1 rounded-full bg-slate-500/20 px-2 py-0.5 text-[9.5px] font-bold text-slate-400">
+                                  Disabled
+                                </span>
+                              );
+                            }
+                            return (
+                              <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/15 px-2 py-0.5 text-[9.5px] font-bold text-amber-400">
+                                <span className="h-1.5 w-1.5 rounded-full bg-amber-400" />
+                                Loading
+                              </span>
+                            );
+                          })()}
                           <span>v{p.version}</span>
                           {p.language && (
                             <span className="rounded bg-[var(--bg-control)] px-1.5 py-0.5 text-[10px] uppercase">
@@ -633,6 +708,11 @@ export function MobileExtensionsPage({ onBack }: MobileExtensionsPageProps) {
                             </span>
                           )}
                         </div>
+                        {p.enabled && statusByPlugin.get(p.internalName)?.status === 'error' && (
+                          <p className="mt-1 line-clamp-2 text-[10.5px] text-rose-300/90">
+                            {extractErrorMessage(statusByPlugin.get(p.internalName)?.error)}
+                          </p>
+                        )}
                       </div>
                       <button
                         type="button"
@@ -657,6 +737,17 @@ export function MobileExtensionsPage({ onBack }: MobileExtensionsPageProps) {
                     </div>
                     {/* Row 2: Clean action pills */}
                     <div className="flex items-center gap-2 border-t border-[var(--border-hairline)] px-3.5 py-2">
+                      {p.enabled && statusByPlugin.get(p.internalName)?.status === 'error' && (
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => void handleRetryPlugin(p)}
+                          className="inline-flex h-8 flex-1 items-center justify-center gap-1.5 rounded-xl bg-amber-500/15 text-[11.5px] font-semibold text-amber-300 active:bg-amber-500/25 disabled:opacity-50"
+                        >
+                          <RefreshCw className="h-3.5 w-3.5" />
+                          Retry
+                        </button>
+                      )}
                       <button
                         type="button"
                         onClick={() => void openSettingsSheet(p)}
@@ -981,10 +1072,10 @@ export function MobileExtensionsPage({ onBack }: MobileExtensionsPageProps) {
         )}
       </div>
 
-      {/* Add Repo Bottom Sheet */}
+      {/* Add Repo Dialog (positioned above soft keyboard) */}
       {addRepoOpen && (
         <div
-          className="fixed inset-0 z-50 flex items-end bg-black/70"
+          className="fixed inset-0 z-50 flex items-start justify-center bg-black/70 px-4 pt-[14vh]"
           onClick={() => setAddRepoOpen(false)}
         >
           <form
@@ -993,7 +1084,7 @@ export function MobileExtensionsPage({ onBack }: MobileExtensionsPageProps) {
               void handleAddRepo(repoInput);
             }}
             onClick={(e) => e.stopPropagation()}
-            className="w-full rounded-t-3xl bg-[var(--bg-elevated)] px-4 pt-4 pb-8 text-[var(--text-primary)]"
+            className="w-full max-w-md rounded-3xl bg-[var(--bg-elevated)] px-4 pt-4 pb-5 text-[var(--text-primary)] shadow-2xl ring-1 ring-white/10"
           >
             <div className="mb-3 flex items-center justify-between">
               <h3 className="text-base font-bold">Add Repository</h3>

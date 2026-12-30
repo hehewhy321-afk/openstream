@@ -147,6 +147,13 @@ pub fn run() {
             commands::remove_stremio_addon,
             commands::get_stremio_streams,
             commands::sync_starter_catalog,
+            commands::start_lan_sync_host,
+            commands::stop_lan_sync_host,
+            commands::apply_lan_sync_incoming,
+            commands::sync_with_lan_peer,
+            commands::sync_with_folder,
+            commands::get_airing_calendar,
+            commands::list_plugin_statuses,
         ])
         .build(tauri::generate_context!())
         .unwrap_or_else(|err| {

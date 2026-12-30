@@ -20,6 +20,11 @@ import { encodeProfileFace, parseProfileFace } from '../components/MascotAvatar'
 import { computeNextChromeHidden } from '../utils/chromeScroll';
 import { groupDownloads } from '../utils/downloadGroups';
 import {
+  formatMergeSummary,
+  groupAiringCalendarItems,
+  parseLanSyncPairingUri,
+} from '../utils/syncAndCalendar';
+import {
   computeMatchPercent,
   computeWatchStats,
   filterShortOnTimeItems,
@@ -561,5 +566,59 @@ describe('groupDownloads', () => {
     expect(groups[0]?.title).toBe('Active Show');
     expect(groups[0]?.activeCount).toBe(1);
     expect(groups[0]?.primaryStatus).toBe('downloading');
+  });
+});
+
+describe('syncAndCalendar helpers', () => {
+  it('parses cssync:// pairing URIs and http URL + PIN pairs', () => {
+    expect(parseLanSyncPairingUri('cssync://192.168.1.10:54321/482910')).toEqual({
+      url: 'http://192.168.1.10:54321',
+      pin: '482910',
+    });
+    expect(parseLanSyncPairingUri('http://192.168.1.5:8080/', '123456')).toEqual({
+      url: 'http://192.168.1.5:8080',
+      pin: '123456',
+    });
+    expect(parseLanSyncPairingUri('192.168.1.5:8080', '123456')).toEqual({
+      url: 'http://192.168.1.5:8080',
+      pin: '123456',
+    });
+    expect(parseLanSyncPairingUri('cssync://192.168.1.10:54321/')).toBeNull();
+    expect(parseLanSyncPairingUri('', '123456')).toBeNull();
+  });
+
+  it('formats merge summaries cleanly', () => {
+    expect(
+      formatMergeSummary({
+        profilesMerged: 0,
+        reposMerged: 0,
+        libraryMerged: 0,
+        historyMerged: 0,
+        collectionsMerged: 0,
+        syncedAt: 1,
+      }),
+    ).toBe('Already up to date');
+    expect(
+      formatMergeSummary({
+        profilesMerged: 1,
+        reposMerged: 0,
+        libraryMerged: 3,
+        historyMerged: 2,
+        collectionsMerged: 0,
+        syncedAt: 1,
+      }),
+    ).toBe('Merged 3 library, 2 history, 1 profiles');
+  });
+
+  it('groups airing calendar items into Today, Tomorrow, This Week, Soon, and TBA', () => {
+    const groups = groupAiringCalendarItems([
+      { apiName: 'P', mediaUrl: '/1', title: 'New Ep', daysUntil: 0, isNewRecent: true },
+      { apiName: 'P', mediaUrl: '/2', title: 'Tomorrow Ep', daysUntil: 1, isNewRecent: false },
+      { apiName: 'P', mediaUrl: '/3', title: 'Week Ep', daysUntil: 5, isNewRecent: false },
+      { apiName: 'P', mediaUrl: '/4', title: 'Later Ep', daysUntil: 14, isNewRecent: false },
+      { apiName: 'P', mediaUrl: '/5', title: 'TBA Show', daysUntil: null, isNewRecent: false },
+    ]);
+    expect(groups.map((g) => g.id)).toEqual(['today', 'tomorrow', 'week', 'soon', 'tba']);
+    expect(groups[0]?.items[0]?.title).toBe('New Ep');
   });
 });

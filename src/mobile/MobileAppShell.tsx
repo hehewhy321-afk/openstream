@@ -7,7 +7,7 @@ import { GenreBrowseModal } from '../components/GenreBrowseModal';
 import { ShortOnTimeModal } from '../components/ShortOnTimeModal';
 import { StreamExtractorModal } from '../components/StreamExtractorModal';
 import { SurpriseMeModal } from '../components/SurpriseMeModal';
-import { UpcomingCalendarModal } from '../components/UpcomingCalendarModal';
+import { AiringCalendarModal } from '../components/AiringCalendarModal';
 import { UpdateModal } from '../components/UpdateModal';
 import { VideoPlayer } from '../components/VideoPlayer';
 import { WatchStatsModal } from '../components/WatchStatsModal';
@@ -454,7 +454,7 @@ export function MobileAppShell({
       <SurpriseMeModal />
       <ShortOnTimeModal />
       <WatchStatsModal />
-      <UpcomingCalendarModal />
+      <AiringCalendarModal />
       <GenreBrowseModal />
       <OnboardingGuideModal />
       <UpdateModal />
