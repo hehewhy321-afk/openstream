@@ -15,7 +15,8 @@ import {
   truncateTitle,
 } from '../utils/streamHelpers';
 import { pickBestStreamIndexForSpeed } from '../utils/stream';
-import { buildPaletteFromRgb } from '../utils/artworkColor';
+import { buildPaletteFromRgb, getLikedTitles, setTitleLike } from '../utils/artworkColor';
+import { encodeProfileFace, parseProfileFace } from '../components/MascotAvatar';
 import {
   computeMatchPercent,
   computeWatchStats,
@@ -370,5 +371,23 @@ describe('v2.0.0 expressive helpers', () => {
     expect(normalizeStremioUrl('https://example.org/addon/')).toBe(
       'https://example.org/addon/manifest.json',
     );
+  });
+
+  it('encodes and parses mascot profile faces with graceful fallback', () => {
+    expect(encodeProfileFace('cat', 'lavender')).toBe('face:cat:lavender');
+    expect(parseProfileFace('face:star:gold', 'p1')).toEqual({
+      shape: 'star',
+      colorId: 'gold',
+    });
+    expect(parseProfileFace('🎬', 'default')).toEqual({
+      shape: 'heart',
+      colorId: 'rose',
+    });
+  });
+
+  it('handles title like/dislike helpers safely when localStorage is unavailable', () => {
+    expect(getLikedTitles()).toEqual({});
+    expect(setTitleLike('P1::/x', 'Sample', 'up')['P1::/x']?.value).toBe('up');
+    expect(setTitleLike('P1::/x', 'Sample', null)['P1::/x']).toBeUndefined();
   });
 });

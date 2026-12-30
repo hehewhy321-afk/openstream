@@ -11,6 +11,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import * as api from '../api/tauri';
+import { ScallopedBadge } from '../components/ExpressivePrimitives';
 import { CastSheetModal, type CastMediaPayload } from '../components/CastSheetModal';
 import { useApp } from '../context/AppContext';
 import type { DownloadTask, StorageStats } from '../types/cloudstream';
@@ -284,13 +285,17 @@ export function MobileDownloadsPage() {
             <span className="text-xs">Loading downloads...</span>
           </div>
         ) : visibleTasks.length === 0 ? (
-          <div className="flex flex-col items-center justify-center py-20 text-center text-[var(--text-secondary)]">
-            <Download className="mb-3 h-10 w-10 opacity-30" />
-            <p className="text-sm font-semibold text-[var(--text-primary)]">
-              {filter === 'all' ? 'No downloads yet' : `No ${filter} downloads`}
+          <div className="flex flex-col items-center justify-center py-24 text-center">
+            <ScallopedBadge bg="#30416e" color="#dce6ff" size={132}>
+              <span className="flex h-12 w-12 items-center justify-center rounded-full bg-[#dce6ff] text-[#1e2d52]">
+                <Download className="h-6 w-6" />
+              </span>
+            </ScallopedBadge>
+            <p className="font-display mt-6 text-[22px] font-black text-[var(--text-primary)]">
+              {filter === 'all' ? 'nothing downloaded yet' : `nothing ${filter} yet`}
             </p>
-            <p className="mt-1 max-w-xs text-xs text-[var(--text-muted)]">
-              Open any movie or episode and tap Download to save it for offline playback.
+            <p className="mt-2 max-w-[270px] text-[13px] leading-relaxed text-[var(--text-secondary)]">
+              going somewhere with no internet? tap Download on a movie or episode first, future you will be happy
             </p>
           </div>
         ) : (

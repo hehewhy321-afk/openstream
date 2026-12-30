@@ -1,5 +1,66 @@
 @import "tailwindcss";
 
+/* Authentic OFL/Apache expressive typography bundled in /public/fonts/ (338 KB total) */
+@font-face {
+  font-family: "OpenStreamSans";
+  src: url("/fonts/app_sans.ttf") format("truetype");
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "OpenStreamNumerals";
+  src: url("/fonts/numerals.ttf") format("truetype");
+  font-weight: 400 900;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "GenreAnime";
+  src: url("/fonts/genre_anime.ttf") format("truetype");
+  font-display: swap;
+}
+@font-face {
+  font-family: "GenreAction";
+  src: url("/fonts/genre_action.ttf") format("truetype");
+  font-display: swap;
+}
+@font-face {
+  font-family: "GenreComedy";
+  src: url("/fonts/genre_comedy.ttf") format("truetype");
+  font-display: swap;
+}
+@font-face {
+  font-family: "GenreDrama";
+  src: url("/fonts/genre_drama.ttf") format("truetype");
+  font-display: swap;
+}
+@font-face {
+  font-family: "GenreScifi";
+  src: url("/fonts/genre_scifi_fantasy.ttf") format("truetype");
+  font-display: swap;
+}
+@font-face {
+  font-family: "GenreRomance";
+  src: url("/fonts/genre_romance.ttf") format("truetype");
+  font-display: swap;
+}
+@font-face {
+  font-family: "GenreHorror";
+  src: url("/fonts/genre_horror.ttf") format("truetype");
+  font-display: swap;
+}
+@font-face {
+  font-family: "GenreMystery";
+  src: url("/fonts/genre_mystery.ttf") format("truetype");
+  font-display: swap;
+}
+@font-face {
+  font-family: "GenreCrime";
+  src: url("/fonts/genre_crime.ttf") format("truetype");
+  font-display: swap;
+}
+
 @layer base {
   :root,
   [data-theme="dark"],
@@ -95,7 +156,7 @@
     margin: 0;
     background-color: var(--bg-stage);
     color: var(--text-primary);
-    font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    font-family: "OpenStreamSans", Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
     overflow: hidden;
   }
 
@@ -617,12 +678,46 @@ html[data-glass="classic"] .home-status-blur {
 }
 
 .cs-top10-num {
-  font-family: "Inter", system-ui, sans-serif;
+  font-family: "OpenStreamNumerals", "OpenStreamSans", serif;
   font-weight: 900;
-  line-height: 0.82;
-  letter-spacing: -0.06em;
-  -webkit-text-stroke: 2px rgba(255, 255, 255, 0.28);
-  text-shadow: 0 6px 18px rgba(0, 0, 0, 0.65);
+  line-height: 0.85;
+  letter-spacing: -0.02em;
+  text-shadow: 0 8px 20px rgba(0, 0, 0, 0.72);
+}
+
+.font-display {
+  font-family: "OpenStreamSans", -apple-system, BlinkMacSystemFont, sans-serif;
+  font-variation-settings: "wdth" 116;
+}
+
+.font-numerals {
+  font-family: "OpenStreamNumerals", "OpenStreamSans", serif;
+}
+
+.cs-cast-clover {
+  border-radius: 36% 64% 62% 38% / 42% 40% 60% 58%;
+}
+
+.cs-cast-diamond {
+  border-radius: 30%;
+  transform: rotate(0deg);
+}
+
+.cs-cast-squircle {
+  border-radius: 26% 74% 36% 64% / 64% 36% 64% 36%;
+}
+
+.cs-bento-icon-scallop {
+  clip-path: polygon(
+    50% 0%, 63% 10%, 80% 7%, 85% 23%, 100% 34%, 93% 50%,
+    100% 66%, 85% 77%, 80% 93%, 63% 90%, 50% 100%,
+    37% 90%, 20% 93%, 15% 77%, 0% 66%, 7% 50%,
+    0% 34%, 15% 23%, 20% 7%, 37% 10%
+  );
+}
+
+.cs-bento-icon-clover {
+  border-radius: 38% 62% 40% 60% / 60% 38% 62% 40%;
 }
 
 .cs-sheet-up {

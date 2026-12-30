@@ -12,11 +12,13 @@ import {
   Play,
   Search,
   Share2,
+  ThumbsDown,
+  ThumbsUp,
   X,
 } from 'lucide-react';
 import * as api from '../api/tauri';
 import { CastSheetModal, type CastMediaPayload } from '../components/CastSheetModal';
-import { WavyProgressBar } from '../components/ExpressivePrimitives';
+import { ScallopedBadge, WavyProgressBar } from '../components/ExpressivePrimitives';
 import { ProxiedImage } from '../components/ProxiedImage';
 import { useApp } from '../context/AppContext';
 import type {
@@ -26,7 +28,13 @@ import type {
   MediaDetails,
   RecommendationShelf,
 } from '../types/cloudstream';
-import { extractArtworkPalette, type ArtworkPalette } from '../utils/artworkColor';
+import {
+  extractArtworkPalette,
+  getLikedTitles,
+  setTitleLike,
+  type ArtworkPalette,
+  type TitleLikeValue,
+} from '../utils/artworkColor';
 import { extractErrorMessage, LIBRARY_STATUS_LABELS } from '../utils/format';
 
 interface MobileDetailsPageProps {
@@ -66,7 +74,9 @@ export function MobileDetailsPage({ apiName, url }: MobileDetailsPageProps) {
   const [palette, setPalette] = useState<ArtworkPalette | null>(null);
   const [logoFailed, setLogoFailed] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [scrolledHeader, setScrolledHeader] = useState(false);
   const [plotExpanded, setPlotExpanded] = useState(false);
+  const [showAllEpisodes, setShowAllEpisodes] = useState(false);
   const [selectedSeason, setSelectedSeason] = useState<number>(1);
   const [episodeFilter, setEpisodeFilter] = useState('');
   const [episodeSortDesc, setEpisodeSortDesc] = useState(false);
@@ -74,8 +84,14 @@ export function MobileDetailsPage({ apiName, url }: MobileDetailsPageProps) {
   const [actorModal, setActorModal] = useState<ActorBioResult | null>(null);
   const [castMedia, setCastMedia] = useState<CastMediaPayload | null>(null);
   const [castBusy, setCastBusy] = useState(false);
+  const [likeVal, setLikeVal] = useState<TitleLikeValue | null>(null);
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const scrollKey = `${apiName}::${url}`;
+
+  useEffect(() => {
+    const existing = getLikedTitles()[scrollKey];
+    setLikeVal(existing?.value ?? null);
+  }, [scrollKey]);
 
   useEffect(() => {
     if (!details) return;
@@ -132,6 +148,7 @@ export function MobileDetailsPage({ apiName, url }: MobileDetailsPageProps) {
     setMeta(null);
     setShelves([]);
     setLogoFailed(false);
+    setShowAllEpisodes(false);
 
     api
       .getMediaDetails(apiName, url)
@@ -181,7 +198,6 @@ export function MobileDetailsPage({ apiName, url }: MobileDetailsPageProps) {
     };
   }, [apiName, isKidsMode, notify, url]);
 
-  // Dynamic artwork palette
   useEffect(() => {
     const src = meta?.backdropUrl || details?.backgroundPosterUrl || details?.posterUrl;
     if (!src || !(settings.dynamicArtworkColor ?? true)) {
@@ -229,6 +245,13 @@ export function MobileDetailsPage({ apiName, url }: MobileDetailsPageProps) {
     },
     [details, notify, refreshLibrary, savedEntry],
   );
+
+  const handleToggleLike = (val: TitleLikeValue) => {
+    if (!details) return;
+    const next = likeVal === val ? null : val;
+    setLikeVal(next);
+    setTitleLike(scrollKey, details.name, next);
+  };
 
   const handlePlay = (episodeIndex?: number) => {
     if (!details) return;
@@ -382,14 +405,29 @@ export function MobileDetailsPage({ apiName, url }: MobileDetailsPageProps) {
   }, [details, episodeFilter, episodeSortDesc, selectedSeason]);
 
   const progressByEpData = useMemo(() => {
-    const map = new Map<string, number>();
+    const map = new Map<string, { pct: number; remMins: number | null }>();
     for (const wp of watchHistory) {
       if (wp.apiName === apiName && wp.mediaUrl === url && wp.durationSecs > 0) {
-        map.set(wp.episodeData, Math.min(100, Math.max(0, Math.round((wp.positionSecs / wp.durationSecs) * 100))));
+        map.set(wp.episodeData, {
+          pct: Math.min(100, Math.max(0, Math.round((wp.positionSecs / wp.durationSecs) * 100))),
+          remMins:
+            wp.durationSecs > wp.positionSecs
+              ? Math.max(1, Math.ceil((wp.durationSecs - wp.positionSecs) / 60))
+              : null,
+        });
       }
     }
     return map;
   }, [apiName, url, watchHistory]);
+
+  const featuredEp = useMemo(() => {
+    if (!details || details.episodes.length === 0) return null;
+    if (latestProgress) {
+      const idx = details.episodes.findIndex((e) => e.data === latestProgress.episodeData);
+      if (idx >= 0) return { ep: details.episodes[idx], idx };
+    }
+    return { ep: details.episodes[0], idx: 0 };
+  }, [details, latestProgress]);
 
   const castList = useMemo(() => {
     if (meta?.actors && meta.actors.length > 0) return meta.actors.slice(0, 12);
@@ -429,10 +467,10 @@ export function MobileDetailsPage({ apiName, url }: MobileDetailsPageProps) {
 
   const backdropSrc = meta?.backdropUrl || details.backgroundPosterUrl || details.posterUrl;
   const isMovie = Boolean(details.movieData) || details.episodes.length === 0;
-  const bg = palette?.bg ?? 'var(--bg-stage)';
-  const surface = palette?.surface ?? 'rgba(255,255,255,0.1)';
-  const accent = palette?.accent ?? 'var(--accent-brand)';
-  const accentFg = palette?.accentFg ?? 'var(--accent-brand-fg,#14171C)';
+  const bg = palette?.bg ?? '#151921';
+  const surface = palette?.surface ?? '#212734';
+  const accent = palette?.accent ?? '#a8c7fa';
+  const accentFg = palette?.accentFg ?? '#0e1726';
 
   const resumePct =
     latestProgress && latestProgress.durationSecs > 0
@@ -446,42 +484,73 @@ export function MobileDetailsPage({ apiName, url }: MobileDetailsPageProps) {
   const metaParts = [
     settings.showRatings && details.rating ? `★ ${details.rating.toFixed(1)}` : null,
     details.year ? String(details.year) : null,
-    !isMovie ? `${seasons.length} season${seasons.length === 1 ? '' : 's'}` : details.durationMinutes ? `${details.durationMinutes} min` : null,
+    !isMovie
+      ? `${seasons.length} season${seasons.length === 1 ? '' : 's'}`
+      : details.durationMinutes
+        ? `${details.durationMinutes} min`
+        : null,
     details.apiName,
   ].filter(Boolean);
+
+  const prevEp =
+    featuredEp && featuredEp.idx > 0
+      ? { ep: details.episodes[featuredEp.idx - 1], idx: featuredEp.idx - 1 }
+      : null;
+  const featuredProg = featuredEp ? progressByEpData.get(featuredEp.ep.data) : undefined;
 
   return (
     <div
       ref={scrollRef}
-      style={{ backgroundColor: palette ? bg : undefined }}
-      onScroll={(e) => detailsScrollCache.set(scrollKey, e.currentTarget.scrollTop)}
-      className="cs-artwork-bg relative h-full w-full overflow-y-auto bg-[var(--bg-stage)] pb-28 text-white"
+      style={{ backgroundColor: bg }}
+      onScroll={(e) => {
+        const y = e.currentTarget.scrollTop;
+        detailsScrollCache.set(scrollKey, y);
+        const showSticky = y > 240;
+        if (showSticky !== scrolledHeader) setScrolledHeader(showSticky);
+      }}
+      className="cs-artwork-bg relative h-full w-full overflow-y-auto pb-28 text-white"
     >
-      {/* Floating Back & Share buttons */}
+      {/* Sticky Artwork-Tinted Top Bar (fades in title on scroll, matches episodes.jpg) */}
       <div
-        style={{ paddingTop: 'calc(var(--cs-inset-top, 38px) + 10px)' }}
-        className="pointer-events-none fixed inset-x-0 top-0 z-30 flex items-center justify-between px-4"
+        style={{
+          paddingTop: 'calc(var(--cs-inset-top, 38px) + 8px)',
+          backgroundColor: scrolledHeader
+            ? palette
+              ? `rgba(${palette.bgRgb}, 0.92)`
+              : 'rgba(21, 25, 33, 0.92)'
+            : 'transparent',
+        }}
+        className={`fixed inset-x-0 top-0 z-30 flex items-center gap-3 px-4 pb-2.5 transition-colors duration-200 ${
+          scrolledHeader ? 'backdrop-blur-lg shadow-sm' : ''
+        }`}
       >
         <button
           type="button"
           onClick={goBack}
           aria-label="Back"
-          className="pointer-events-auto flex h-10 w-10 items-center justify-center rounded-full bg-black/40 text-white backdrop-blur-md active:scale-92"
+          className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-black/35 text-white backdrop-blur-md active:scale-92"
         >
           <ArrowLeft className="h-5 w-5" />
         </button>
+        <span
+          className={`font-display min-w-0 flex-1 truncate text-[19px] font-black text-white transition-opacity duration-200 ${
+            scrolledHeader ? 'opacity-100' : 'opacity-0'
+          }`}
+        >
+          {details.name}
+        </span>
         <button
           type="button"
           onClick={() => void handleShare()}
           aria-label="Share"
-          className="pointer-events-auto flex h-10 w-10 items-center justify-center rounded-full bg-black/40 text-white backdrop-blur-md active:scale-92"
+          className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-black/35 text-white backdrop-blur-md active:scale-92"
         >
           <Share2 className="h-5 w-5" />
         </button>
       </div>
 
       {/* Full-bleed vertical hero artwork dissolving into palette */}
-      <div className="keep-dark-overlay relative min-h-[52vh] w-full overflow-hidden">
+      <div className="keep-dark-overlay relative min-h-[54vh] w-full overflow-hidden">
         <ProxiedImage
           src={backdropSrc}
           alt={details.name}
@@ -491,11 +560,11 @@ export function MobileDetailsPage({ apiName, url }: MobileDetailsPageProps) {
           style={{
             background: palette
               ? `linear-gradient(to top, ${palette.bg} 2%, rgba(${palette.bgRgb}, 0.72) 45%, transparent 100%)`
-              : 'linear-gradient(to top, var(--bg-stage) 2%, rgba(0,0,0,0.65) 45%, transparent 100%)',
+              : `linear-gradient(to top, ${bg} 2%, rgba(0,0,0,0.65) 45%, transparent 100%)`,
           }}
           className="pointer-events-none absolute inset-x-0 bottom-0 h-56"
         />
-        <div className="relative z-10 flex min-h-[52vh] flex-col items-center justify-end px-6 pb-3 text-center">
+        <div className="relative z-10 flex min-h-[54vh] flex-col items-center justify-end px-6 pb-3 text-center">
           {meta?.logoUrl && !logoFailed ? (
             <img
               src={meta.logoUrl}
@@ -504,7 +573,7 @@ export function MobileDetailsPage({ apiName, url }: MobileDetailsPageProps) {
               className="mb-2 max-h-24 max-w-[82%] object-contain drop-shadow-[0_6px_22px_rgba(0,0,0,0.85)]"
             />
           ) : (
-            <h1 className="mb-2 text-[32px] font-black leading-tight tracking-tight text-white drop-shadow-lg">
+            <h1 className="font-display mb-2 text-[32px] font-black leading-tight tracking-tight text-white drop-shadow-lg">
               {details.name}
             </h1>
           )}
@@ -515,17 +584,21 @@ export function MobileDetailsPage({ apiName, url }: MobileDetailsPageProps) {
       </div>
 
       <div className="px-4 pt-3">
-        {/* Giant Full-width Expressive Resume / Watch CTA */}
+        {/* Giant Expressive Resume / Watch Pill */}
         <button
           type="button"
           onClick={() => handlePlay(undefined)}
           style={{ backgroundColor: accent, color: accentFg }}
-          className="flex w-full items-center gap-4 rounded-[30px] px-5 py-4 text-left shadow-xl transition-transform active:scale-[0.98]"
+          className="flex w-full items-center gap-4 rounded-[32px] px-5 py-4.5 text-left shadow-xl transition-transform active:scale-[0.98]"
         >
           <Play className="h-6 w-6 shrink-0 fill-current" />
           <div className="min-w-0 flex-1">
-            <p className="text-[17px] font-black leading-tight">
-              {latestProgress ? 'Keep watching' : isMovie ? 'Watch movie' : `Play Episode ${details.episodes[0]?.episode ?? 1}`}
+            <p className="font-display text-[18px] font-black leading-tight">
+              {latestProgress
+                ? 'Keep watching'
+                : isMovie
+                  ? 'Watch movie'
+                  : `Play Episode ${details.episodes[0]?.episode ?? 1}`}
             </p>
             {latestProgress ? (
               <>
@@ -561,7 +634,10 @@ export function MobileDetailsPage({ apiName, url }: MobileDetailsPageProps) {
             className="flex w-16 flex-col items-center gap-1.5 active:scale-95"
           >
             <span
-              style={{ backgroundColor: savedEntry ? accent : surface, color: savedEntry ? accentFg : '#fff' }}
+              style={{
+                backgroundColor: savedEntry ? accent : surface,
+                color: savedEntry ? accentFg : '#fff',
+              }}
               className="flex h-13 w-13 items-center justify-center rounded-full"
             >
               <Bookmark className={`h-5 w-5 ${savedEntry ? 'fill-current' : ''}`} />
@@ -576,7 +652,10 @@ export function MobileDetailsPage({ apiName, url }: MobileDetailsPageProps) {
             onClick={() => handleDownload(isMovie ? undefined : 0)}
             className="flex w-16 flex-col items-center gap-1.5 active:scale-95"
           >
-            <span style={{ backgroundColor: surface }} className="flex h-13 w-13 items-center justify-center rounded-full text-white">
+            <span
+              style={{ backgroundColor: surface }}
+              className="flex h-13 w-13 items-center justify-center rounded-full text-white"
+            >
               <Download className="h-5 w-5" />
             </span>
             <span className="text-[11px] font-semibold text-white/85">Download</span>
@@ -613,7 +692,10 @@ export function MobileDetailsPage({ apiName, url }: MobileDetailsPageProps) {
               }}
               className="flex w-16 flex-col items-center gap-1.5 active:scale-95"
             >
-              <span style={{ backgroundColor: surface }} className="flex h-13 w-13 items-center justify-center rounded-full text-white">
+              <span
+                style={{ backgroundColor: surface }}
+                className="flex h-13 w-13 items-center justify-center rounded-full text-white"
+              >
                 <Film className="h-5 w-5" />
               </span>
               <span className="text-[11px] font-semibold text-white/85">Trailer</span>
@@ -626,7 +708,10 @@ export function MobileDetailsPage({ apiName, url }: MobileDetailsPageProps) {
             onClick={() => void handleOpenCast()}
             className="flex w-16 flex-col items-center gap-1.5 active:scale-95 disabled:opacity-50"
           >
-            <span style={{ backgroundColor: surface }} className="flex h-13 w-13 items-center justify-center rounded-full text-white">
+            <span
+              style={{ backgroundColor: surface }}
+              className="flex h-13 w-13 items-center justify-center rounded-full text-white"
+            >
               {castBusy ? <Loader2 className="h-5 w-5 animate-spin" /> : <Cast className="h-5 w-5" />}
             </span>
             <span className="text-[11px] font-semibold text-white/85">Cast</span>
@@ -637,7 +722,7 @@ export function MobileDetailsPage({ apiName, url }: MobileDetailsPageProps) {
         {(details.plot || meta?.description) && (
           <p
             onClick={() => setPlotExpanded((v) => !v)}
-            className={`mt-5 text-[14px] leading-relaxed text-white/85 ${
+            className={`mt-5 text-[14.5px] leading-relaxed text-white/88 ${
               plotExpanded ? '' : 'line-clamp-4'
             }`}
           >
@@ -645,58 +730,129 @@ export function MobileDetailsPage({ apiName, url }: MobileDetailsPageProps) {
           </p>
         )}
 
-        {/* Genre Chips */}
-        {genres.length > 0 && (
-          <div className="no-scrollbar mt-4 flex gap-2 overflow-x-auto">
+        {/* Outlined Genre & Director Pills (matches details-more.jpg) */}
+        {(genres.length > 0 || meta?.director) && (
+          <div className="mt-4 flex flex-wrap gap-2">
             {genres.map((g) => (
               <span
                 key={g}
-                style={{ backgroundColor: surface }}
-                className="shrink-0 rounded-full px-3.5 py-1.5 text-xs font-semibold text-white/90"
+                className="rounded-full border border-white/25 px-3.5 py-1.5 text-xs font-semibold text-white/92"
               >
                 {g}
               </span>
             ))}
+            {meta?.director && (
+              <span className="rounded-full border border-white/25 px-3.5 py-1.5 text-xs font-semibold text-white/92">
+                By {meta.director}
+              </span>
+            )}
           </div>
         )}
 
-        {/* Cast Row */}
-        {(settings.showCastInDetails ?? true) && castList.length > 0 && (
-          <div className="no-scrollbar mt-6 flex gap-3.5 overflow-x-auto pb-1">
-            {castList.map((actor) => (
+        {/* Featured Current Episode Hero + Collapsible Full List (matches episodes.jpg) */}
+        {!isMovie && details.episodes.length > 0 && !showAllEpisodes && (
+          <div className="mt-6 space-y-3">
+            {prevEp && (
               <button
-                key={actor.name}
                 type="button"
-                onClick={() =>
-                  void api
-                    .getActorBio(actor.name)
-                    .then((bio) => setActorModal(bio))
-                    .catch(() => {})
-                }
-                className="flex w-[76px] shrink-0 flex-col items-center text-center"
+                onClick={() => handlePlay(prevEp.idx)}
+                style={{ backgroundColor: surface }}
+                className="flex w-full items-center gap-3 rounded-[26px] p-3 text-left active:scale-[0.98]"
               >
-                <div style={{ backgroundColor: surface }} className="h-[66px] w-[66px] overflow-hidden rounded-full">
-                  {actor.imageUrl ? (
-                    <ProxiedImage src={actor.imageUrl} alt={actor.name} className="h-full w-full object-cover" />
-                  ) : (
-                    <div className="flex h-full w-full items-center justify-center text-sm font-bold text-white/70">
-                      {actor.name.slice(0, 1)}
-                    </div>
-                  )}
+                <div className="h-16 w-26 shrink-0 overflow-hidden rounded-2xl bg-black/40">
+                  <ProxiedImage
+                    src={prevEp.ep.posterUrl || details.posterUrl}
+                    alt={prevEp.ep.name}
+                    className="h-full w-full object-cover"
+                  />
                 </div>
-                <p className="mt-1.5 line-clamp-2 text-[11px] font-semibold leading-tight text-white">
-                  {actor.name}
-                </p>
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-[15px] font-extrabold text-white">
+                    {prevEp.ep.episode != null ? `${prevEp.ep.episode}. ` : ''}
+                    {prevEp.ep.name || `Episode ${prevEp.idx + 1}`}
+                  </p>
+                  <p className="mt-0.5 truncate text-[11.5px] text-white/65">
+                    {prevEp.ep.runtimeMinutes ? `${prevEp.ep.runtimeMinutes}m` : 'Previous'}
+                    {prevEp.ep.airDate ? ` · ${prevEp.ep.airDate}` : ''}
+                  </p>
+                </div>
+                <span
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    handleDownload(prevEp.idx);
+                  }}
+                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-white/80 active:bg-white/10"
+                >
+                  <Download className="h-4.5 w-4.5" />
+                </span>
               </button>
-            ))}
+            )}
+
+            {featuredEp && (
+              <div
+                style={{ backgroundColor: surface }}
+                className="overflow-hidden rounded-[28px] p-3 shadow-xl"
+              >
+                <button
+                  type="button"
+                  onClick={() => handlePlay(featuredEp.idx)}
+                  className="relative block aspect-[16/9] w-full overflow-hidden rounded-[22px] bg-black/40"
+                >
+                  <ProxiedImage
+                    src={featuredEp.ep.posterUrl || details.backgroundPosterUrl || details.posterUrl}
+                    alt={featuredEp.ep.name}
+                    className="h-full w-full object-cover"
+                  />
+                  <div className="absolute inset-0 flex items-center justify-center bg-black/25">
+                    <ScallopedBadge bg={accent} color={accentFg} size={62}>
+                      <Play className="h-6.5 w-6.5 fill-current pl-0.5" />
+                    </ScallopedBadge>
+                  </div>
+                </button>
+                <div className="flex items-start justify-between gap-2 px-1.5 pt-3 pb-1">
+                  <div className="min-w-0 flex-1">
+                    <p className="font-display text-[19px] font-black leading-tight text-white">
+                      {featuredEp.ep.episode != null ? `${featuredEp.ep.episode}. ` : ''}
+                      {featuredEp.ep.name || `Episode ${featuredEp.idx + 1}`}
+                    </p>
+                    {featuredProg?.remMins != null && (
+                      <p style={{ color: accent }} className="mt-1 text-xs font-bold">
+                        {featuredProg.remMins} min left
+                      </p>
+                    )}
+                    {featuredEp.ep.description && (
+                      <p className="mt-1.5 line-clamp-2 text-[12.5px] leading-snug text-white/75">
+                        {featuredEp.ep.description}
+                      </p>
+                    )}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => handleDownload(featuredEp.idx)}
+                    className="mt-1 flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-white/10 text-white active:scale-92"
+                  >
+                    <Download className="h-4.5 w-4.5" />
+                  </button>
+                </div>
+              </div>
+            )}
+
+            <button
+              type="button"
+              onClick={() => setShowAllEpisodes(true)}
+              style={{ backgroundColor: surface }}
+              className="w-full rounded-full py-4 text-center text-[14px] font-extrabold text-white active:scale-[0.98]"
+            >
+              See all {details.episodes.length} episodes
+            </button>
           </div>
         )}
 
-        {/* Episodes with Wavy Progress Bars */}
-        {!isMovie && details.episodes.length > 0 && (
+        {/* Full Expandable Episode List */}
+        {!isMovie && details.episodes.length > 0 && showAllEpisodes && (
           <div className="mt-7">
             <div className="mb-3 flex items-center justify-between gap-2">
-              <h2 className="text-[20px] font-black">
+              <h2 className="font-display text-[20px] font-black">
                 Episodes ({seasonEpisodes.length})
               </h2>
               <div className="flex items-center gap-1.5">
@@ -744,7 +900,7 @@ export function MobileDetailsPage({ apiName, url }: MobileDetailsPageProps) {
 
             <div className="space-y-2.5">
               {seasonEpisodes.map(({ ep, idx }) => {
-                const epPct = progressByEpData.get(ep.data) ?? 0;
+                const epProg = progressByEpData.get(ep.data)?.pct ?? 0;
                 return (
                   <div
                     key={`${ep.data}-${idx}`}
@@ -776,9 +932,9 @@ export function MobileDetailsPage({ apiName, url }: MobileDetailsPageProps) {
                             {ep.description}
                           </p>
                         )}
-                        {epPct > 0 && (
+                        {epProg > 0 && (
                           <div className="mt-1.5">
-                            <WavyProgressBar percent={epPct} color={accent} height={8} />
+                            <WavyProgressBar percent={epProg} color={accent} height={8} />
                           </div>
                         )}
                       </div>
@@ -789,7 +945,6 @@ export function MobileDetailsPage({ apiName, url }: MobileDetailsPageProps) {
                         e.stopPropagation();
                         handleDownload(idx);
                       }}
-                      aria-label={`Download ${ep.name || `Episode ${idx + 1}`}`}
                       className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-white/10 text-white active:scale-92"
                     >
                       <Download className="h-4 w-4" />
@@ -801,11 +956,134 @@ export function MobileDetailsPage({ apiName, url }: MobileDetailsPageProps) {
           </div>
         )}
 
+        {/* "Did you like it?" Feedback Card (matches details-more.jpg & episodes.jpg) */}
+        <div
+          style={{ backgroundColor: surface }}
+          className="mt-6 flex items-center justify-between gap-3 rounded-[28px] px-4 py-4"
+        >
+          <div>
+            <p className="font-display text-[15px] font-black text-white">
+              Did you like it?
+            </p>
+            <p className="text-[12px] text-white/70">
+              {likeVal === 'up'
+                ? "nice, we'll find more like it"
+                : likeVal === 'down'
+                  ? "got it, we'll show fewer like this"
+                  : "We'll use it to find more for you"}
+            </p>
+          </div>
+          <div className="flex shrink-0 items-center gap-2">
+            <button
+              type="button"
+              aria-label="Dislike"
+              onClick={() => handleToggleLike('down')}
+              style={
+                likeVal === 'down' ? { backgroundColor: '#fda4af', color: '#3b0714' } : undefined
+              }
+              className={`flex h-11 w-11 items-center justify-center rounded-2xl transition-transform active:scale-92 ${
+                likeVal === 'down' ? '' : 'bg-white/10 text-white/90'
+              }`}
+            >
+              <ThumbsDown className="h-4.5 w-4.5" />
+            </button>
+            <button
+              type="button"
+              aria-label="Like"
+              onClick={() => handleToggleLike('up')}
+              style={
+                likeVal === 'up' ? { backgroundColor: accent, color: accentFg } : undefined
+              }
+              className={`flex h-11 w-11 items-center justify-center rounded-2xl transition-transform active:scale-92 ${
+                likeVal === 'up' ? '' : 'bg-white/10 text-white/90'
+              }`}
+            >
+              <ThumbsUp className="h-4.5 w-4.5" />
+            </button>
+          </div>
+        </div>
+
+        {/* Expressive Shaped Cast Row (matches details-more.jpg) */}
+        {(settings.showCastInDetails ?? true) && castList.length > 0 && (
+          <section className="mt-7">
+            <h2 className="font-display mb-3 text-[21px] font-black text-white">Cast</h2>
+            <div className="no-scrollbar flex gap-4 overflow-x-auto pb-1">
+              {castList.map((actor, idx) => {
+                const shapeClass =
+                  idx % 3 === 0
+                    ? 'cs-cast-clover'
+                    : idx % 3 === 1
+                      ? 'rounded-full'
+                      : 'cs-cast-squircle';
+                return (
+                  <button
+                    key={actor.name}
+                    type="button"
+                    onClick={() =>
+                      void api
+                        .getActorBio(actor.name)
+                        .then((bio) => setActorModal(bio))
+                        .catch(() => {})
+                    }
+                    className="flex w-[86px] shrink-0 flex-col items-center text-center active:scale-95"
+                  >
+                    <div
+                      style={{ backgroundColor: surface }}
+                      className={`h-[80px] w-[80px] overflow-hidden ${shapeClass}`}
+                    >
+                      {actor.imageUrl ? (
+                        <ProxiedImage src={actor.imageUrl} alt={actor.name} className="h-full w-full object-cover" />
+                      ) : (
+                        <div className="flex h-full w-full items-center justify-center text-lg font-black text-white/70">
+                          {actor.name.slice(0, 1)}
+                        </div>
+                      )}
+                    </div>
+                    <p className="mt-2 line-clamp-2 text-[12px] font-extrabold leading-tight text-white">
+                      {actor.name}
+                    </p>
+                    {actor.role && (
+                      <p className="mt-0.5 line-clamp-1 text-[10.5px] text-white/60">
+                        {actor.role}
+                      </p>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          </section>
+        )}
+
+        {/* Trailers Preview Card (matches details-more.jpg) */}
+        {(settings.showTrailers ?? true) && details.trailerUrl && (
+          <section className="mt-7">
+            <h2 className="font-display mb-3 text-[21px] font-black text-white">Trailers</h2>
+            <button
+              type="button"
+              onClick={() => {
+                try {
+                  window.open(details.trailerUrl!, '_blank', 'noopener,noreferrer');
+                } catch {
+                  notify('Could not open trailer', 'error');
+                }
+              }}
+              className="relative block aspect-[16/9] w-[78%] overflow-hidden rounded-[26px] bg-black/50 shadow-lg active:scale-[0.98]"
+            >
+              <ProxiedImage src={backdropSrc} alt={`${details.name} trailer`} className="h-full w-full object-cover" />
+              <div className="absolute inset-0 flex items-center justify-center bg-black/25">
+                <ScallopedBadge bg={accent} color={accentFg} size={56}>
+                  <Play className="h-6 w-6 fill-current pl-0.5" />
+                </ScallopedBadge>
+              </div>
+            </button>
+          </section>
+        )}
+
         {/* Smart Recommendations */}
         {shelves.map((shelf) =>
           shelf.items.length > 0 ? (
             <section key={shelf.title} className="mt-7">
-              <h2 className="mb-3 text-[19px] font-black">{shelf.title}</h2>
+              <h2 className="font-display mb-3 text-[19px] font-black">{shelf.title}</h2>
               <div className="no-scrollbar flex gap-2.5 overflow-x-auto pb-1">
                 {shelf.items.slice(0, 12).map((item, idx) => (
                   <button

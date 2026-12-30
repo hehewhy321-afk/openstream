@@ -14,7 +14,7 @@ import {
   X,
 } from 'lucide-react';
 import * as api from '../api/tauri';
-import { WavyProgressBar } from '../components/ExpressivePrimitives';
+import { ScallopedBadge, WavyProgressBar } from '../components/ExpressivePrimitives';
 import { ProxiedImage } from '../components/ProxiedImage';
 import { useApp } from '../context/AppContext';
 import type { CustomCollection, DownloadTask, LibraryStatus } from '../types/cloudstream';
@@ -50,6 +50,8 @@ export function MobileLibraryPage() {
 
   const [subView, setSubView] = useState<SubView>('hub');
   const [statusFilter, setStatusFilter] = useState<LibraryStatus>('favorite');
+  const [historyQuery, setHistoryQuery] = useState('');
+  const [historyFilter, setHistoryFilter] = useState<'all' | 'movies' | 'series' | 'progress' | 'done'>('all');
   const [downloads, setDownloads] = useState<DownloadTask[]>([]);
   const [newColOpen, setNewColOpen] = useState(false);
   const [colName, setColName] = useState('');
@@ -174,9 +176,17 @@ export function MobileLibraryPage() {
         </div>
         <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-32">
           {savedItems.length === 0 ? (
-            <p className="py-20 text-center text-xs text-[var(--text-muted)]">
-              Nothing saved here yet.
-            </p>
+            <div className="flex flex-col items-center justify-center py-24 text-center">
+              <ScallopedBadge bg="#30416e" color="#dce6ff" size={132}>
+                <Bookmark className="h-10 w-10" />
+              </ScallopedBadge>
+              <p className="font-display mt-6 text-[22px] font-black text-[var(--text-primary)]">
+                nothing saved yet
+              </p>
+              <p className="mt-2 max-w-[260px] text-[13px] leading-relaxed text-[var(--text-secondary)]">
+                see something you like? tap Save on its page and it&apos;ll wait for you here
+              </p>
+            </div>
           ) : (
             <div className="grid grid-cols-3 gap-2.5">
               {savedItems.map((entry) => (
@@ -259,62 +269,140 @@ export function MobileLibraryPage() {
     );
   }
 
-  // Sub-view: Full History
+  // Sub-view: Date-Grouped History with Search, Filter Pills & Wavy Overlay (matches history.jpg)
   if (subView === 'history') {
+    const q = historyQuery.trim().toLowerCase();
+    const filteredHistory = watchHistory.filter((wp) => {
+      if (q && !wp.title.toLowerCase().includes(q)) return false;
+      const isSeries = wp.season != null || wp.episode != null;
+      const pct = wp.durationSecs > 0 ? wp.positionSecs / wp.durationSecs : 0;
+      if (historyFilter === 'movies' && isSeries) return false;
+      if (historyFilter === 'series' && !isSeries) return false;
+      if (historyFilter === 'progress' && pct >= 0.92) return false;
+      if (historyFilter === 'done' && pct < 0.92) return false;
+      return true;
+    });
+    const now = new Date();
+    const startToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime() / 1000;
+    const startYesterday = startToday - 86_400;
+    const groups = [
+      { label: 'Today', items: filteredHistory.filter((w) => w.updatedAt >= startToday) },
+      { label: 'Yesterday', items: filteredHistory.filter((w) => w.updatedAt >= startYesterday && w.updatedAt < startToday) },
+      { label: 'Earlier', items: filteredHistory.filter((w) => w.updatedAt < startYesterday) },
+    ].filter((g) => g.items.length > 0);
+
     return (
       <div className="flex h-full flex-col bg-[var(--bg-stage)] text-[var(--text-primary)]">
         <div
           style={{ paddingTop: 'calc(var(--cs-inset-top, 38px) + 10px)' }}
-          className="flex items-center gap-3 px-4 pb-3"
+          className="px-4 pb-2"
         >
-          <button
-            type="button"
-            onClick={() => setSubView('hub')}
-            className="flex h-10 w-10 items-center justify-center rounded-full bg-[var(--bg-control)]"
-          >
-            <ArrowLeft className="h-5 w-5" />
-          </button>
-          <h1 className="text-[24px] font-black tracking-tight">History</h1>
+          <div className="flex items-center justify-between">
+            <button
+              type="button"
+              onClick={() => setSubView('hub')}
+              className="flex h-10 w-10 items-center justify-center rounded-full bg-[var(--bg-control)]"
+            >
+              <ArrowLeft className="h-5 w-5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => setStatsOpen(true)}
+              aria-label="Stats"
+              className="flex h-10 w-10 items-center justify-center rounded-full bg-[var(--bg-control)]"
+            >
+              <BarChart3 className="h-4.5 w-4.5" />
+            </button>
+          </div>
+          <h1 className="font-display mt-3 text-[34px] font-black leading-none tracking-tight">
+            History
+          </h1>
+          <p className="mt-1 text-[13px] text-[var(--text-secondary)]">
+            {formatHoursMins(stats.weeklySeconds)} this week
+          </p>
+          <input
+            type="search"
+            value={historyQuery}
+            onChange={(e) => setHistoryQuery(e.target.value)}
+            placeholder="Search your history"
+            className="mt-3 h-12 w-full rounded-full bg-[var(--bg-control)] px-4 text-[13.5px] placeholder:text-[var(--text-muted)] focus:outline-none focus:ring-2 focus:ring-[#a8c7fa]/60"
+          />
+          <div className="no-scrollbar mt-2.5 flex gap-2 overflow-x-auto pb-1">
+            {(
+              [
+                ['all', 'All'],
+                ['movies', 'Movies'],
+                ['series', 'Series'],
+                ['progress', 'In progress'],
+                ['done', 'Finished'],
+              ] as const
+            ).map(([id, label]) => (
+              <button
+                key={id}
+                type="button"
+                onClick={() => setHistoryFilter(id)}
+                className={`shrink-0 rounded-full px-4 py-1.5 text-xs font-bold ${
+                  historyFilter === id
+                    ? 'bg-[#a8c7fa] text-[#0c234d]'
+                    : 'bg-[var(--bg-control)] text-[var(--text-secondary)]'
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
         </div>
         <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-32">
-          {watchHistory.length === 0 ? (
+          {groups.length === 0 ? (
             <p className="py-20 text-center text-xs text-[var(--text-muted)]">
-              No watch history yet.
+              No matching watch history yet.
             </p>
           ) : (
-            <div className="space-y-2.5">
-              {watchHistory.map((wp) => {
-                const pct =
-                  wp.durationSecs > 0
-                    ? Math.min(100, Math.round((wp.positionSecs / wp.durationSecs) * 100))
-                    : 0;
-                const remMins =
-                  wp.durationSecs > wp.positionSecs
-                    ? Math.max(1, Math.ceil((wp.durationSecs - wp.positionSecs) / 60))
-                    : null;
-                return (
-                  <button
-                    key={wp.id}
-                    type="button"
-                    onClick={() => openResumeModal(wp)}
-                    className="flex w-full items-center gap-3 rounded-[24px] bg-[var(--bg-card)] p-2.5 text-left ring-1 ring-[var(--border-hairline)] active:scale-[0.98]"
-                  >
-                    <div className="h-14 w-24 shrink-0 overflow-hidden rounded-2xl bg-black/40">
-                      <ProxiedImage src={wp.posterUrl} alt={wp.title} className="h-full w-full object-cover" />
-                    </div>
-                    <div className="min-w-0 flex-1">
-                      <p className="truncate text-[14px] font-bold">{wp.title}</p>
-                      <p className="mt-0.5 truncate text-[11.5px] text-[var(--text-secondary)]">
-                        {remMins != null ? `${remMins} min left` : 'Completed'}
-                        {wp.episodeName ? ` · ${wp.episodeName}` : ''}
-                      </p>
-                      <div className="mt-1.5">
-                        <WavyProgressBar percent={pct} color="#a8c7fa" height={8} />
-                      </div>
-                    </div>
-                  </button>
-                );
-              })}
+            <div className="space-y-5 pt-2">
+              {groups.map((group) => (
+                <section key={group.label} className="space-y-2.5">
+                  <h2 className="font-display px-1 text-[18px] font-black">{group.label}</h2>
+                  {group.items.map((wp) => {
+                    const pct =
+                      wp.durationSecs > 0
+                        ? Math.min(100, Math.round((wp.positionSecs / wp.durationSecs) * 100))
+                        : 0;
+                    const remMins =
+                      wp.durationSecs > wp.positionSecs
+                        ? Math.max(1, Math.ceil((wp.durationSecs - wp.positionSecs) / 60))
+                        : null;
+                    const clock = new Date(wp.updatedAt * 1000).toLocaleTimeString([], {
+                      hour: '2-digit',
+                      minute: '2-digit',
+                    });
+                    return (
+                      <button
+                        key={wp.id}
+                        type="button"
+                        onClick={() => openResumeModal(wp)}
+                        className="flex w-full items-center gap-3 rounded-[24px] bg-[var(--bg-card)] p-2.5 text-left ring-1 ring-[var(--border-hairline)] active:scale-[0.98]"
+                      >
+                        <div className="relative h-16 w-28 shrink-0 overflow-hidden rounded-2xl bg-black/45">
+                          <ProxiedImage src={wp.posterUrl} alt={wp.title} className="h-full w-full object-cover" />
+                          <div className="absolute inset-x-1.5 bottom-1">
+                            <WavyProgressBar percent={pct} color="#a8c7fa" height={9} />
+                          </div>
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <p className="truncate text-[14.5px] font-extrabold">{wp.title}</p>
+                          <p className="mt-0.5 line-clamp-2 text-[11.5px] leading-snug text-[var(--text-secondary)]">
+                            {wp.season != null && wp.episode != null
+                              ? `Season ${wp.season}, episode ${wp.episode}`
+                              : 'Movie'}
+                            {remMins != null ? ` · ${remMins} min left` : ' · Finished'}
+                            {` · ${clock}`}
+                          </p>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </section>
+              ))}
             </div>
           )}
         </div>

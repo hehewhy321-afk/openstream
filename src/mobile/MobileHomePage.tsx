@@ -1,8 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowRight,
-  BarChart3,
-  Calendar,
   Check,
   ChevronDown,
   Dices,
@@ -10,6 +8,7 @@ import {
   Info,
   ListFilter,
   Loader2,
+  MoreVertical,
   Pause,
   Play,
   RefreshCw,
@@ -27,6 +26,7 @@ import {
   HomeFilterModal,
   type HomeFilterState,
 } from '../components/HomeFilterModal';
+import { MascotAvatar } from '../components/MascotAvatar';
 import { ProxiedImage } from '../components/ProxiedImage';
 import { useApp } from '../context/AppContext';
 import type {
@@ -34,7 +34,7 @@ import type {
   HomePageSection,
   SearchItem,
 } from '../types/cloudstream';
-import { extractArtworkPalette, type ArtworkPalette } from '../utils/artworkColor';
+import { extractArtworkPalette, getLikedTitles, type ArtworkPalette } from '../utils/artworkColor';
 import { extractErrorMessage } from '../utils/format';
 import { resolveQualityBadge } from '../utils/qualityBadge';
 import { extractItemYear, getMobilePosterLayout } from '../utils/streamHelpers';
@@ -198,8 +198,8 @@ export function MobileHomePage({ isActive = true }: { isActive?: boolean }) {
     setActiveTab,
     setSurpriseMeOpen,
     setShortOnTimeOpen,
-    setStatsOpen,
-    setUpcomingOpen,
+    setProfileModalOpen,
+    activeProfile,
     isKidsMode,
     notify,
   } = useApp();
@@ -221,6 +221,8 @@ export function MobileHomePage({ isActive = true }: { isActive?: boolean }) {
   const [filterOpen, setFilterOpen] = useState(false);
   const [homeFilter, setHomeFilter] = useState<HomeFilterState>(DEFAULT_HOME_FILTER);
   const [heroIndex, setHeroIndex] = useState(0);
+  const [continueIdx, setContinueIdx] = useState(0);
+  const continueTouchRef = useRef<number | null>(null);
   const [heroPaused, setHeroPaused] = useState(false);
   const [pullY, setPullY] = useState(0);
   const [refreshing, setRefreshing] = useState(false);
@@ -644,14 +646,14 @@ export function MobileHomePage({ isActive = true }: { isActive?: boolean }) {
       }}
       className="cs-artwork-bg relative h-full w-full overflow-y-auto bg-[var(--bg-stage)] pb-32 text-white"
     >
-      {/* Floating Top Header: Brand + Provider pill + Stats / Upcoming / Settings */}
+      {/* Floating Top Header: Brand + Source pill + Settings + Mascot Profile (matches home.jpg) */}
       <header
         style={{
           paddingTop: 'calc(var(--cs-inset-top, 38px) + 8px)',
           backgroundColor: scrolled
             ? heroPalette
-              ? `rgba(${heroPalette.bgRgb}, 0.82)`
-              : 'rgba(18, 22, 30, 0.82)'
+              ? `rgba(${heroPalette.bgRgb}, 0.86)`
+              : 'rgba(18, 22, 30, 0.86)'
             : 'transparent',
         }}
         className={`fixed inset-x-0 top-0 z-30 flex items-center justify-between px-4 pb-2.5 transition-all duration-200 ${
@@ -659,7 +661,7 @@ export function MobileHomePage({ isActive = true }: { isActive?: boolean }) {
         }`}
       >
         <div className="flex min-w-0 items-center gap-2">
-          <span className="text-[22px] font-black tracking-tight text-white drop-shadow">
+          <span className="font-display text-[24px] font-black tracking-tight text-white drop-shadow">
             OpenStream
           </span>
           {providers.length > 0 && (
@@ -675,30 +677,27 @@ export function MobileHomePage({ isActive = true }: { isActive?: boolean }) {
             </button>
           )}
         </div>
-        <div className="flex items-center gap-1.5">
-          <button
-            type="button"
-            onClick={() => setStatsOpen(true)}
-            aria-label="Watch stats"
-            className="flex h-9 w-9 items-center justify-center rounded-full bg-black/35 text-white backdrop-blur-md active:scale-92"
-          >
-            <BarChart3 className="h-4.5 w-4.5" />
-          </button>
-          <button
-            type="button"
-            onClick={() => setUpcomingOpen(true)}
-            aria-label="Upcoming calendar"
-            className="flex h-9 w-9 items-center justify-center rounded-full bg-black/35 text-white backdrop-blur-md active:scale-92"
-          >
-            <Calendar className="h-4.5 w-4.5" />
-          </button>
+        <div className="flex items-center gap-2">
           <button
             type="button"
             onClick={() => setActiveTab('settings')}
             aria-label="Settings"
-            className="flex h-9 w-9 items-center justify-center rounded-full bg-black/35 text-white backdrop-blur-md active:scale-92"
+            className="flex h-10 w-10 items-center justify-center rounded-full bg-black/35 text-white backdrop-blur-md active:scale-92"
           >
-            <Settings className="h-4.5 w-4.5" />
+            <Settings className="h-5 w-5" />
+          </button>
+          <button
+            type="button"
+            onClick={() => setProfileModalOpen(true)}
+            aria-label="Switch profile"
+            className="flex h-10 w-10 items-center justify-center rounded-full active:scale-92"
+          >
+            <MascotAvatar
+              avatarEmoji={activeProfile?.avatarEmoji}
+              seed={activeProfile?.id}
+              size={38}
+              className="drop-shadow-md"
+            />
           </button>
         </div>
       </header>
@@ -861,92 +860,135 @@ export function MobileHomePage({ isActive = true }: { isActive?: boolean }) {
         </div>
       )}
 
-      {/* Pick up where you left off (Stacked Card + Scalloped Play Badge) */}
-      {watchHistory.length > 0 && (
-        <section className="mt-2 px-4">
-          <h2 className="mb-3 text-[22px] font-black tracking-tight text-white">
-            Pick up where you left off
-          </h2>
-          <div className="no-scrollbar flex gap-3 overflow-x-auto pb-1">
-            {watchHistory.slice(0, 8).map((wp, idx) => {
-              const pct =
-                wp.durationSecs > 0
-                  ? Math.min(100, Math.round((wp.positionSecs / wp.durationSecs) * 100))
-                  : 0;
-              const remMins =
-                wp.durationSecs > wp.positionSecs
-                  ? Math.max(1, Math.ceil((wp.durationSecs - wp.positionSecs) / 60))
-                  : null;
-              const epLine = [
-                wp.season != null ? `Season ${wp.season}` : null,
-                wp.episode != null ? `episode ${wp.episode}` : null,
-                remMins != null ? `${remMins} min left` : null,
-              ]
-                .filter(Boolean)
-                .join(' · ');
-              const cardBg =
-                idx === 0 && continuePalette ? continuePalette.surface : '#2d231a';
-              const badgeColor =
-                idx === 0 && continuePalette ? continuePalette.accent : '#ffd1a8';
-              const badgeFg =
-                idx === 0 && continuePalette ? continuePalette.accentFg : '#2d1a0a';
-              return (
-                <button
-                  key={wp.id}
-                  type="button"
-                  onClick={() => openResumeModal(wp)}
-                  style={{ backgroundColor: cardBg }}
-                  className="relative w-[84%] max-w-[330px] shrink-0 overflow-hidden rounded-[28px] text-left shadow-xl transition-transform active:scale-[0.98]"
+      {/* Pick up where you left off (True Stacked Peek Deck matching home-continue.jpg) */}
+      {watchHistory.length > 0 && (() => {
+        const deck = watchHistory.slice(0, 6);
+        const safeIdx = continueIdx % deck.length;
+        const activeWp = deck[safeIdx];
+        const peek1 = deck.length > 1 ? deck[(safeIdx + 1) % deck.length] : null;
+        const peek2 = deck.length > 2 ? deck[(safeIdx + 2) % deck.length] : null;
+        const pct =
+          activeWp.durationSecs > 0
+            ? Math.min(100, Math.round((activeWp.positionSecs / activeWp.durationSecs) * 100))
+            : 0;
+        const remMins =
+          activeWp.durationSecs > activeWp.positionSecs
+            ? Math.max(1, Math.ceil((activeWp.durationSecs - activeWp.positionSecs) / 60))
+            : null;
+        const epLine = [
+          activeWp.season != null ? `Season ${activeWp.season}` : null,
+          activeWp.episode != null ? `episode ${activeWp.episode}` : null,
+          remMins != null ? `${remMins} min left` : null,
+        ]
+          .filter(Boolean)
+          .join(' · ');
+        const cardBg = continuePalette?.surface ?? '#54351c';
+        const badgeColor = continuePalette?.accent ?? '#ffc999';
+        const badgeFg = continuePalette?.accentFg ?? '#3b1e08';
+        return (
+          <section className="mt-2 px-4">
+            <h2 className="font-display mb-3 text-[23px] font-black tracking-tight text-white">
+              Pick up where you left off
+            </h2>
+            <div
+              onTouchStart={(e) => {
+                continueTouchRef.current = e.touches[0].clientX;
+              }}
+              onTouchEnd={(e) => {
+                if (continueTouchRef.current == null || deck.length <= 1) return;
+                const dx = e.changedTouches[0].clientX - continueTouchRef.current;
+                continueTouchRef.current = null;
+                if (Math.abs(dx) > 48) {
+                  setContinueIdx((prev) =>
+                    dx < 0 ? (prev + 1) % deck.length : (prev - 1 + deck.length) % deck.length,
+                  );
+                }
+              }}
+              className="relative pr-6"
+            >
+              {/* Back Peek Card 2 */}
+              {peek2 && (
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute top-4 right-0 bottom-4 left-10 overflow-hidden rounded-[28px] bg-[#2a382c] opacity-65 shadow-lg"
                 >
-                  <div className="relative aspect-[16/10] w-full overflow-hidden">
-                    <ProxiedImage
-                      src={wp.posterUrl}
-                      alt={wp.title}
-                      className="h-full w-full object-cover"
-                    />
-                    <div
-                      style={{
-                        background: `linear-gradient(to top, ${cardBg} 0%, transparent 65%)`,
-                      }}
-                      className="absolute inset-0"
-                    />
-                    {pct >= 75 && (
-                      <span className="keep-dark-overlay absolute top-3 left-3 rounded-full bg-black/65 px-2.5 py-1 text-[10.5px] font-bold text-amber-200 backdrop-blur-sm">
-                        🏁 Almost finished
-                      </span>
-                    )}
-                    <div className="absolute inset-0 flex items-center justify-center">
-                      <ScallopedBadge bg={badgeColor} color={badgeFg} size={58}>
-                        <Play className="h-6 w-6 fill-current pl-0.5" />
-                      </ScallopedBadge>
-                    </div>
-                  </div>
-                  <div className="px-4 pt-1 pb-4">
-                    <p className="truncate text-[17px] font-extrabold text-white">
-                      {wp.title}
-                    </p>
-                    <p className="mt-0.5 truncate text-[12px] text-white/75">
-                      {epLine || wp.episodeName || 'Resume watching'}
-                    </p>
-                    <div className="mt-2.5 flex items-center gap-1.5">
-                      <div className="h-1 flex-1 overflow-hidden rounded-full bg-white/15">
-                        <div
-                          style={{ width: `${Math.max(4, pct)}%`, backgroundColor: badgeColor }}
-                          className="h-full rounded-full"
-                        />
-                      </div>
-                      <span
-                        style={{ backgroundColor: badgeColor }}
-                        className="h-1 w-1 rounded-full"
-                      />
-                    </div>
+                  <ProxiedImage src={peek2.posterUrl} alt="" className="h-full w-full object-cover opacity-50" />
+                </div>
+              )}
+              {/* Back Peek Card 1 */}
+              {peek1 && (
+                <div
+                  aria-hidden="true"
+                  onClick={() => setContinueIdx((prev) => (prev + 1) % deck.length)}
+                  className="absolute top-2 right-2.5 bottom-2 left-5 overflow-hidden rounded-[28px] bg-[#364438] opacity-88 shadow-xl"
+                >
+                  <ProxiedImage src={peek1.posterUrl} alt="" className="h-full w-full object-cover opacity-65" />
+                </div>
+              )}
+              {/* Active Front Card */}
+              <div
+                style={{ backgroundColor: cardBg }}
+                className="relative z-10 overflow-hidden rounded-[30px] shadow-2xl transition-colors duration-300"
+              >
+                <button
+                  type="button"
+                  onClick={() => openResumeModal(activeWp)}
+                  className="relative block aspect-[16/10] w-full overflow-hidden text-left"
+                >
+                  <ProxiedImage
+                    src={activeWp.posterUrl}
+                    alt={activeWp.title}
+                    className="h-full w-full object-cover"
+                  />
+                  <div
+                    style={{
+                      background: `linear-gradient(to top, ${cardBg} 0%, transparent 65%)`,
+                    }}
+                    className="absolute inset-0"
+                  />
+                  {pct >= 70 && (
+                    <span className="keep-dark-overlay absolute top-3 left-3 rounded-full bg-[#4a4208]/90 px-3 py-1 text-[11px] font-bold text-[#ffed85] backdrop-blur-sm">
+                      🏁 one more and you&apos;re caught up
+                    </span>
+                  )}
+                  <div className="absolute inset-0 flex items-center justify-center">
+                    <ScallopedBadge bg={badgeColor} color={badgeFg} size={64}>
+                      <Play className="h-7 w-7 fill-current pl-0.5" />
+                    </ScallopedBadge>
                   </div>
                 </button>
-              );
-            })}
-          </div>
-        </section>
-      )}
+                <div className="flex items-end justify-between gap-2 px-4 pt-1 pb-4">
+                  <div className="min-w-0 flex-1">
+                    <p className="font-display truncate text-[20px] font-black leading-tight text-white">
+                      {activeWp.title}
+                    </p>
+                    <p className="mt-0.5 truncate text-[12.5px] font-medium text-white/80">
+                      {epLine || activeWp.episodeName || 'Resume watching'}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    aria-label="More options"
+                    onClick={() => openMediaDetails(activeWp.apiName, activeWp.mediaUrl)}
+                    className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-white/85 active:bg-white/15"
+                  >
+                    <MoreVertical className="h-5 w-5" />
+                  </button>
+                </div>
+                <div className="flex items-center gap-1.5 px-4 pb-4">
+                  <div className="h-1 flex-1 overflow-hidden rounded-full bg-white/18">
+                    <div
+                      style={{ width: `${Math.max(4, pct)}%`, backgroundColor: badgeColor }}
+                      className="h-full rounded-full"
+                    />
+                  </div>
+                  <span style={{ backgroundColor: badgeColor }} className="h-1 w-1 rounded-full" />
+                </div>
+              </div>
+            </div>
+          </section>
+        );
+      })()}
 
       {/* Expressive Discovery Cards: "can't decide?" & "short on time?" */}
       <section className="mt-5 space-y-2.5 px-4">
@@ -989,36 +1031,40 @@ export function MobileHomePage({ isActive = true }: { isActive?: boolean }) {
         </button>
       </section>
 
-      {/* "You might love these" with Match % pills */}
-      {loveItems.length > 0 && (
-        <section className="mt-7 px-4">
-          <h2 className="mb-3 text-[21px] font-black tracking-tight text-white">
-            You might love these
-          </h2>
-          <div className="no-scrollbar flex gap-3 overflow-x-auto pb-1">
-            {loveItems.map((item) => {
-              const { pct, reason } = computeMatchPercent(item, watchHistory, library);
-              return (
-                <MobilePosterCard
-                  key={`love-${item.url}`}
-                  item={item}
-                  onSelect={openItem}
-                  showQuality={false}
-                  showRatings={false}
-                  matchBadge={pct}
-                  reasonSub={reason}
-                  widthClass="w-[132px] shrink-0"
-                />
-              );
-            })}
-          </div>
-        </section>
-      )}
+      {/* "You might love these" with Match % pills (likes-aware) */}
+      {loveItems.length > 0 && (() => {
+        const likedList = Object.values(getLikedTitles()).filter((l) => l.value === 'up');
+        const likedReason = likedList[0]?.name ? `Because you liked ${likedList[0].name}` : null;
+        return (
+          <section className="mt-7 px-4">
+            <h2 className="font-display mb-3 text-[22px] font-black tracking-tight text-white">
+              You might love these
+            </h2>
+            <div className="no-scrollbar flex gap-3 overflow-x-auto pb-1">
+              {loveItems.map((item) => {
+                const { pct, reason } = computeMatchPercent(item, watchHistory, library);
+                return (
+                  <MobilePosterCard
+                    key={`love-${item.url}`}
+                    item={item}
+                    onSelect={openItem}
+                    showQuality={false}
+                    showRatings={false}
+                    matchBadge={pct}
+                    reasonSub={likedReason || reason}
+                    widthClass="w-[132px] shrink-0"
+                  />
+                );
+              })}
+            </div>
+          </section>
+        );
+      })()}
 
-      {/* "Top 10 this week" with giant overlapping rank numerals */}
+      {/* "Top 10 this week" with authentic Shrikhand numerals */}
       {top10Items.length > 0 && (
         <section className="mt-7 px-4">
-          <h2 className="mb-3 text-[21px] font-black tracking-tight text-white">
+          <h2 className="font-display mb-3 text-[22px] font-black tracking-tight text-white">
             Top 10 this week
           </h2>
           <div className="no-scrollbar flex gap-2 overflow-x-auto pb-2">
@@ -1027,11 +1073,12 @@ export function MobileHomePage({ isActive = true }: { isActive?: boolean }) {
                 key={`top10-${item.url}`}
                 type="button"
                 onClick={() => openItem(item)}
-                className="relative flex w-[144px] shrink-0 items-end text-left active:scale-[0.97]"
+                className="relative flex w-[148px] shrink-0 items-end text-left active:scale-[0.97]"
               >
                 <span
                   aria-hidden="true"
-                  className="cs-top10-num relative z-10 -mr-5 mb-0.5 text-[76px] text-black/80"
+                  style={{ color: heroAccent }}
+                  className="cs-top10-num relative z-10 -mr-5 mb-0.5 text-[78px]"
                 >
                   {idx + 1}
                 </span>

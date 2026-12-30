@@ -58,6 +58,8 @@ import type {
   StreamStatsSnapshot,
 } from '../types/cloudstream';
 import { extractErrorMessage, formatDuration, qualityLabel } from '../utils/format';
+import { formatFinishTime } from '../utils/watchStats';
+import { extractArtworkPalette, type ArtworkPalette } from '../utils/artworkColor';
 import { recordKnownMediaQuality } from '../utils/qualityBadge';
 import {
   isPlayableStreamLink,
@@ -433,8 +435,24 @@ export function VideoPlayer({
   const [isPopupMode, setIsPopupMode] = useState(false);
   const [hudVisible, setHudVisible] = useState(true);
   const [activeDrawer, setActiveDrawer] = useState<
-    'sources' | 'audio' | 'subtitles' | 'speed' | 'party' | 'audiofx' | 'episodes' | null
+    'playback' | 'sources' | 'audio' | 'subtitles' | 'speed' | 'party' | 'audiofx' | 'episodes' | null
   >(null);
+  const [playerPalette, setPlayerPalette] = useState<ArtworkPalette | null>(null);
+  useEffect(() => {
+    if (!mobileUi || !session.posterUrl) {
+      setPlayerPalette(null);
+      return;
+    }
+    let cancelled = false;
+    extractArtworkPalette(session.posterUrl)
+      .then((p) => {
+        if (!cancelled) setPlayerPalette(p);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [mobileUi, session.posterUrl]);
   const [xrayMeta, setXrayMeta] = useState<EnrichedMediaMetadata | null>(null);
   const [xrayOpen, setXrayOpen] = useState(false);
   const xrayDismissedForPauseRef = useRef(false);
@@ -4237,10 +4255,10 @@ export function VideoPlayer({
                     revealHud();
                   }}
                   aria-label="Rewind 10 seconds"
-                  className="flex h-14 w-14 flex-col items-center justify-center rounded-full text-white active:scale-90 transition-transform"
+                  className="flex h-14 w-16 flex-col items-center justify-center rounded-[22px] bg-white/14 text-white backdrop-blur-md transition-transform active:scale-92"
                 >
-                  <RotateCcw className="h-8 w-8" strokeWidth={1.7} />
-                  <span className="mt-0.5 text-[10px] font-bold">10</span>
+                  <RotateCcw className="h-6.5 w-6.5" strokeWidth={2} />
+                  <span className="mt-0.5 text-[9.5px] font-bold leading-none">10</span>
                 </button>
                 <button
                   type="button"
@@ -4250,14 +4268,18 @@ export function VideoPlayer({
                     revealHud();
                   }}
                   aria-label={playing ? 'Pause' : 'Play'}
-                  className="flex h-16 w-16 items-center justify-center rounded-full text-white active:scale-90 transition-transform"
+                  style={{
+                    backgroundColor: playerPalette?.accent ?? 'var(--accent-brand,#F5B82E)',
+                    color: playerPalette?.accentFg ?? '#14171C',
+                  }}
+                  className="flex h-17 w-26 items-center justify-center rounded-[30px] shadow-2xl transition-transform active:scale-92"
                 >
                   {loadingStream && !playing ? (
-                    <Loader2 className="h-10 w-10 animate-spin text-[#F5B82E]" />
+                    <Loader2 className="h-9 w-9 animate-spin" />
                   ) : playing ? (
-                    <Pause className="h-11 w-11 fill-white" />
+                    <Pause className="h-9 w-9 fill-current" />
                   ) : (
-                    <Play className="h-11 w-11 fill-white pl-1" />
+                    <Play className="h-9 w-9 fill-current pl-1" />
                   )}
                 </button>
                 <button
@@ -4268,10 +4290,10 @@ export function VideoPlayer({
                     revealHud();
                   }}
                   aria-label="Forward 10 seconds"
-                  className="flex h-14 w-14 flex-col items-center justify-center rounded-full text-white active:scale-90 transition-transform"
+                  className="flex h-14 w-16 flex-col items-center justify-center rounded-[22px] bg-white/14 text-white backdrop-blur-md transition-transform active:scale-92"
                 >
-                  <RotateCw className="h-8 w-8" strokeWidth={1.7} />
-                  <span className="mt-0.5 text-[10px] font-bold">10</span>
+                  <RotateCw className="h-6.5 w-6.5" strokeWidth={2} />
+                  <span className="mt-0.5 text-[9.5px] font-bold leading-none">10</span>
                 </button>
                 {hasEpisodeList && (
                   <button
@@ -4406,13 +4428,19 @@ export function VideoPlayer({
                       />
                     </div>
                     <div
-                      className="pointer-events-none absolute left-0 h-1.5 rounded-full bg-[var(--accent-brand,#F5B82E)]"
-                      style={{ width: `${progressPct}%` }}
+                      className="pointer-events-none absolute left-0 h-2 rounded-full"
+                      style={{
+                        width: `${progressPct}%`,
+                        backgroundColor: playerPalette?.accent ?? 'var(--accent-brand,#F5B82E)',
+                      }}
                     />
                     <span
-                      style={{ left: `${progressPct}%` }}
-                      className={`pointer-events-none absolute -translate-x-1/2 rounded-full bg-[var(--accent-brand,#F5B82E)] shadow-md ring-2 ring-black/30 transition-transform duration-100 ${
-                        scrubTime !== null ? 'h-5 w-5 scale-110' : 'h-4 w-4'
+                      style={{
+                        left: `${progressPct}%`,
+                        backgroundColor: playerPalette?.accent ?? 'var(--accent-brand,#F5B82E)',
+                      }}
+                      className={`pointer-events-none absolute -translate-x-1/2 rounded-full shadow-lg transition-transform duration-100 ${
+                        scrubTime !== null ? 'h-8 w-2 scale-110' : 'h-7 w-1.5'
                       }`}
                     />
                   </div>
@@ -4423,84 +4451,73 @@ export function VideoPlayer({
                   </span>
                 </div>
 
-                <div className="flex items-center justify-around text-white/95">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setControlsLocked(true);
-                      setActiveDrawer(null);
-                      revealLockPrompt();
-                    }}
-                    aria-label="Lock"
-                    className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1.5 text-xs font-semibold active:bg-white/15"
-                  >
-                    <Lock className="h-4 w-4" />
-                    {!settings.hidePlayerControlNames && <span>Lock</span>}
-                  </button>
-                  {(settings.showResizeButton ?? true) && (
+                <div className="flex items-center justify-between gap-2 text-white/95">
+                  <div className="flex items-center gap-1">
                     <button
                       type="button"
-                      onClick={cycleResizeMode}
-                      aria-label="Resize"
-                      className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1.5 text-xs font-semibold active:bg-white/15"
+                      onClick={() => setActiveDrawer((d) => (d === 'subtitles' ? null : 'subtitles'))}
+                      aria-label="Subtitles"
+                      style={
+                        hasActiveSubtitle
+                          ? { color: playerPalette?.accent ?? '#F5B82E' }
+                          : undefined
+                      }
+                      className="inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-bold active:bg-white/15"
                     >
-                      <Maximize2 className="h-4 w-4" />
-                      {!settings.hidePlayerControlNames && (
-                        <span className="capitalize">{resizeMode === 'contain' ? 'Resize' : resizeMode}</span>
-                      )}
+                      <Captions className="h-4 w-4" />
+                      {!settings.hidePlayerControlNames && <span>Subtitles</span>}
                     </button>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => setActiveDrawer((d) => (d === 'sources' ? null : 'sources'))}
-                    aria-label="Source"
-                    className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1.5 text-xs font-semibold active:bg-white/15"
-                  >
-                    <Layers className="h-4 w-4" />
-                    {!settings.hidePlayerControlNames && <span>Source</span>}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setActiveDrawer((d) => (d === 'audio' ? null : 'audio'))}
-                    aria-label="Audio"
-                    className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1.5 text-xs font-semibold active:bg-white/15"
-                  >
-                    <AudioLines className="h-4 w-4" />
-                    {!settings.hidePlayerControlNames && <span>Audio</span>}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setActiveDrawer((d) => (d === 'subtitles' ? null : 'subtitles'))}
-                    aria-label="Subtitles"
-                    className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1.5 text-xs font-semibold active:bg-white/15 ${
-                      hasActiveSubtitle ? 'text-[#F5B82E]' : 'text-white/95'
-                    }`}
-                  >
-                    <Captions className="h-4 w-4" />
-                    {!settings.hidePlayerControlNames && <span>Subtitles</span>}
-                  </button>
-                  {hasNextEpisode ? (
                     <button
                       type="button"
-                      disabled={nextEpBusy}
-                      onClick={() => void handleNextEpisode()}
-                      aria-label="Next episode"
-                      className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1.5 text-xs font-semibold active:bg-white/15 disabled:opacity-50"
+                      onClick={() => {
+                        setControlsLocked(true);
+                        setActiveDrawer(null);
+                        revealLockPrompt();
+                      }}
+                      aria-label="Lock"
+                      className="inline-flex items-center gap-1 rounded-full px-2.5 py-1.5 text-xs font-semibold active:bg-white/15"
                     >
-                      <SkipForward className="h-4 w-4" />
-                      {!settings.hidePlayerControlNames && <span>Next</span>}
+                      <Lock className="h-4 w-4" />
                     </button>
-                  ) : (
+                  </div>
+
+                  <div className="flex items-center gap-2">
+                    {effectiveDuration > displayedTime && (
+                      <span className="hidden text-[11px] font-semibold text-white/75 sm:inline">
+                        Ends at {formatFinishTime(Math.ceil((effectiveDuration - displayedTime) / 60))}
+                      </span>
+                    )}
+                    {hasEpisodeList && (
+                      <button
+                        type="button"
+                        onClick={() => setActiveDrawer((d) => (d === 'episodes' ? null : 'episodes'))}
+                        aria-label="Episodes"
+                        className="inline-flex items-center gap-1.5 rounded-full bg-white/14 px-3.5 py-1.5 text-xs font-bold text-white backdrop-blur-md active:bg-white/25"
+                      >
+                        <Layers className="h-3.5 w-3.5" />
+                        <span>Episodes</span>
+                      </button>
+                    )}
+                    {(settings.showResizeButton ?? true) && (
+                      <button
+                        type="button"
+                        onClick={cycleResizeMode}
+                        aria-label="Resize"
+                        className="flex h-8 w-8 items-center justify-center rounded-full active:bg-white/15"
+                      >
+                        <Maximize2 className="h-4 w-4" />
+                      </button>
+                    )}
                     <button
                       type="button"
-                      onClick={() => setActiveDrawer((d) => (d === 'audiofx' ? null : 'audiofx'))}
-                      aria-label="Audio FX"
-                      className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1.5 text-xs font-semibold active:bg-white/15"
+                      onClick={() => setActiveDrawer((d) => (d === 'playback' ? null : 'playback'))}
+                      aria-label="Playback settings"
+                      className="inline-flex items-center gap-1 rounded-full bg-white/14 px-3 py-1.5 text-xs font-bold text-white active:bg-white/25"
                     >
-                      <Sliders className="h-4 w-4" />
-                      {!settings.hidePlayerControlNames && <span>FX</span>}
+                      <Sliders className="h-3.5 w-3.5" />
+                      {!settings.hidePlayerControlNames && <span>Playback</span>}
                     </button>
-                  )}
+                  </div>
                 </div>
               </div>
             </div>
@@ -4770,11 +4787,14 @@ export function VideoPlayer({
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="flex max-h-[88vh] w-[min(360px,90vw)] flex-col overflow-hidden rounded-2xl border border-white/10 bg-[#12141A]/95 shadow-2xl"
+            style={{ backgroundColor: playerPalette?.bg ?? '#181410' }}
+            className="flex max-h-[88vh] w-[min(372px,92vw)] flex-col overflow-hidden rounded-[32px] border border-white/10 shadow-2xl"
           >
-            <div className="flex shrink-0 items-center justify-between border-b border-white/10 px-4 py-2.5">
-              <span className="text-xs font-bold uppercase tracking-wider text-white">
-                {activeDrawer === 'episodes'
+            <div className="flex shrink-0 items-center justify-between px-5 pt-4 pb-2">
+              <span className="font-display text-[22px] font-black text-white">
+                {activeDrawer === 'playback'
+                  ? 'Playback'
+                  : activeDrawer === 'episodes'
                   ? 'Episodes'
                   : activeDrawer === 'sources'
                   ? 'Sources & Quality'
@@ -4783,21 +4803,136 @@ export function VideoPlayer({
                   : activeDrawer === 'subtitles'
                   ? 'Subtitles'
                   : activeDrawer === 'speed'
-                  ? 'Playback Speed'
+                  ? 'Speed'
                   : activeDrawer === 'audiofx'
-                  ? 'Audio FX & EQ'
+                  ? 'Audio FX'
                   : 'Watch Party'}
               </span>
               <button
                 type="button"
                 onClick={() => setActiveDrawer(null)}
                 aria-label="Close drawer"
-                className="flex h-7 w-7 items-center justify-center rounded-full bg-white/10 text-slate-200 active:bg-white/20"
+                className="flex h-8 w-8 items-center justify-center rounded-full bg-white/12 text-white active:bg-white/22"
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
-            <div className="min-h-0 flex-1 overflow-y-auto p-3">
+            <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-4">
+              {activeDrawer === 'playback' && (
+                <div className="space-y-2.5">
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <button
+                      type="button"
+                      onClick={() => setActiveDrawer('subtitles')}
+                      style={{ backgroundColor: playerPalette?.surface ?? '#28211b' }}
+                      className="flex flex-col items-start gap-2 rounded-[24px] p-4 text-left active:scale-[0.97]"
+                    >
+                      <Captions className="h-5 w-5 text-white/90" />
+                      <div>
+                        <p className="text-[15px] font-black text-white">
+                          {hasActiveSubtitle ? 'Active' : 'Off'}
+                        </p>
+                        <p className="text-[11.5px] text-white/65">Subtitles</p>
+                      </div>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setActiveDrawer('audio')}
+                      style={{ backgroundColor: playerPalette?.surface ?? '#28211b' }}
+                      className="flex flex-col items-start gap-2 rounded-[24px] p-4 text-left active:scale-[0.97]"
+                    >
+                      <AudioLines className="h-5 w-5 text-white/90" />
+                      <div>
+                        <p className="text-[15px] font-black text-white">Audio</p>
+                        <p className="text-[11.5px] text-white/65">Switch language</p>
+                      </div>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setActiveDrawer('sources')}
+                      style={{ backgroundColor: playerPalette?.surface ?? '#28211b' }}
+                      className="flex flex-col items-start gap-2 rounded-[24px] p-4 text-left active:scale-[0.97]"
+                    >
+                      <Layers className="h-5 w-5 text-white/90" />
+                      <div>
+                        <p className="text-[15px] font-black text-white">
+                          {qualityLabel(activeLink?.quality)}
+                        </p>
+                        <p className="text-[11.5px] text-white/65">Quality</p>
+                      </div>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setActiveDrawer('speed')}
+                      style={{ backgroundColor: playerPalette?.surface ?? '#28211b' }}
+                      className="flex flex-col items-start gap-2 rounded-[24px] p-4 text-left active:scale-[0.97]"
+                    >
+                      <Gauge className="h-5 w-5 text-white/90" />
+                      <div>
+                        <p className="text-[15px] font-black text-white">
+                          {playbackRate === 1 ? 'Normal' : `${playbackRate}×`}
+                        </p>
+                        <p className="text-[11.5px] text-white/65">Speed</p>
+                      </div>
+                    </button>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setActiveDrawer('sources')}
+                    style={{ backgroundColor: playerPalette?.surface ?? '#28211b' }}
+                    className="flex w-full items-center gap-3.5 rounded-[24px] px-4 py-3.5 text-left active:scale-[0.98]"
+                  >
+                    <Layers className="h-5 w-5 text-white/85" />
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-[15px] font-black text-white">
+                        {activeLink?.source || session.apiName}
+                      </p>
+                      <p className="text-[11.5px] text-white/65">Source</p>
+                    </div>
+                  </button>
+                  {hasEpisodeList && (
+                    <button
+                      type="button"
+                      onClick={() => setActiveDrawer('episodes')}
+                      style={{ backgroundColor: playerPalette?.surface ?? '#28211b' }}
+                      className="flex w-full items-center gap-3.5 rounded-[24px] px-4 py-3.5 text-left active:scale-[0.98]"
+                    >
+                      <Play className="h-5 w-5 text-white/85" />
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-[15px] font-black text-white">
+                          {session.episode != null ? `Episode ${session.episode}` : 'Episodes'}
+                        </p>
+                        <p className="text-[11.5px] text-white/65">Browse all episodes</p>
+                      </div>
+                    </button>
+                  )}
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <button
+                      type="button"
+                      onClick={() => setActiveDrawer('audiofx')}
+                      style={{ backgroundColor: playerPalette?.surface ?? '#28211b' }}
+                      className="flex items-center justify-center gap-2 rounded-[24px] py-3.5 text-xs font-bold text-white active:scale-[0.97]"
+                    >
+                      <Sliders className="h-4 w-4" />
+                      Audio FX
+                    </button>
+                    {onMinimize && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setActiveDrawer(null);
+                          onMinimize();
+                        }}
+                        style={{ backgroundColor: playerPalette?.surface ?? '#28211b' }}
+                        className="flex items-center justify-center gap-2 rounded-[24px] py-3.5 text-xs font-bold text-white active:scale-[0.97]"
+                      >
+                        <ChevronDown className="h-4 w-4" />
+                        Mini player
+                      </button>
+                    )}
+                  </div>
+                </div>
+              )}
               {activeDrawer === 'episodes' && session.episodes && (() => {
                 const seasonSet = new Set<number>();
                 session.episodes.forEach((ep) => seasonSet.add(ep.season ?? 1));

@@ -1,12 +1,18 @@
 import { useState } from 'react';
-import { Check, Lock, Plus, ShieldCheck, Trash2, X } from 'lucide-react';
+import { ArrowLeft, Lock, Pencil, Plus, ShieldCheck, Trash2, X } from 'lucide-react';
 import * as api from '../api/tauri';
+import {
+  encodeProfileFace,
+  FaceMakerPicker,
+  getMascotTheme,
+  MascotAvatar,
+  parseProfileFace,
+  type MascotColorId,
+  type MascotShape,
+} from './MascotAvatar';
 import { useApp } from '../context/AppContext';
 import type { UserProfile } from '../types/cloudstream';
 import { extractErrorMessage } from '../utils/format';
-
-const AVATAR_COLORS = ['#F5B82E', '#22C55E', '#38BDF8', '#A855F7', '#F43F5E', '#FB923C'];
-const AVATAR_EMOJIS = ['🎬', '🍿', '🚀', '🧸', '🎧', '🌟', '🎮', '🐉'];
 
 export function ProfileSwitcherModal() {
   const {
@@ -19,10 +25,11 @@ export function ProfileSwitcherModal() {
     notify,
   } = useApp();
 
-  const [creating, setCreating] = useState(false);
+  const [managing, setManaging] = useState(false);
+  const [editing, setEditing] = useState<UserProfile | 'new' | null>(null);
   const [name, setName] = useState('');
-  const [color, setColor] = useState(AVATAR_COLORS[2]);
-  const [emoji, setEmoji] = useState(AVATAR_EMOJIS[1]);
+  const [shape, setShape] = useState<MascotShape>('heart');
+  const [colorId, setColorId] = useState<MascotColorId>('rose');
   const [isKids, setIsKids] = useState(false);
   const [pin, setPin] = useState('');
   const [pinPromptFor, setPinPromptFor] = useState<UserProfile | null>(null);
@@ -31,7 +38,32 @@ export function ProfileSwitcherModal() {
 
   if (!profileModalOpen) return null;
 
+  const activeParsed = parseProfileFace(activeProfile?.avatarEmoji, activeProfile?.id);
+  const bgTheme = getMascotTheme(activeParsed.colorId);
+
+  const openEditor = (target: UserProfile | 'new') => {
+    setEditing(target);
+    if (target === 'new') {
+      setName('');
+      setShape('bear');
+      setColorId('sky');
+      setIsKids(false);
+      setPin('');
+    } else {
+      const p = parseProfileFace(target.avatarEmoji, target.id);
+      setName(target.name);
+      setShape(p.shape);
+      setColorId(p.colorId);
+      setIsKids(target.isKids);
+      setPin(target.pin ?? '');
+    }
+  };
+
   const handleSelectProfile = async (profile: UserProfile) => {
+    if (managing) {
+      openEditor(profile);
+      return;
+    }
     if (profile.pin && profile.pin.trim() && profile.id !== activeProfile?.id) {
       setPinPromptFor(profile);
       setPinDraft('');
@@ -54,27 +86,35 @@ export function ProfileSwitcherModal() {
     setProfileModalOpen(false);
   };
 
-  const handleCreate = async (e: React.FormEvent) => {
+  const handleSaveEditor = async (e: React.FormEvent) => {
     e.preventDefault();
     const trimmed = name.trim();
     if (!trimmed) return;
+    const theme = getMascotTheme(colorId);
     try {
-      const profile: UserProfile = {
-        id: `prof-${Date.now()}`,
-        name: trimmed,
-        avatarColor: color,
-        avatarEmoji: emoji,
-        isKids,
-        pin: pin.trim() || null,
-        createdAt: Math.floor(Date.now() / 1000),
-      };
+      const profile: UserProfile =
+        editing === 'new' || !editing
+          ? {
+              id: `prof-${Date.now()}`,
+              name: trimmed,
+              avatarColor: theme.body,
+              avatarEmoji: encodeProfileFace(shape, colorId),
+              isKids,
+              pin: pin.trim() || null,
+              createdAt: Math.floor(Date.now() / 1000),
+            }
+          : {
+              ...editing,
+              name: trimmed,
+              avatarColor: theme.body,
+              avatarEmoji: encodeProfileFace(shape, colorId),
+              isKids,
+              pin: pin.trim() || null,
+            };
       await api.saveProfile(profile);
       await refreshProfiles();
-      setCreating(false);
-      setName('');
-      setPin('');
-      setIsKids(false);
-      notify(`Created profile "${trimmed}"`, 'success');
+      setEditing(null);
+      notify(editing === 'new' ? `Created "${trimmed}"` : `Updated "${trimmed}"`, 'success');
     } catch (err) {
       notify(extractErrorMessage(err), 'error');
     }
@@ -85,229 +125,221 @@ export function ProfileSwitcherModal() {
     try {
       await api.deleteProfile(profile.id);
       await refreshProfiles();
-      if (activeProfile?.id === profile.id) {
-        await switchProfile('default');
-      }
-      notify(`Deleted profile "${profile.name}"`, 'info');
+      if (activeProfile?.id === profile.id) await switchProfile('default');
+      setEditing(null);
+      notify(`Deleted "${profile.name}"`, 'info');
     } catch (err) {
       notify(extractErrorMessage(err), 'error');
     }
   };
 
-  return (
-    <div
-      className="fixed inset-0 z-[70] flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm"
-      onClick={() => setProfileModalOpen(false)}
-    >
+  // Profile Face Editor View
+  if (editing) {
+    const edTheme = getMascotTheme(colorId);
+    return (
       <div
-        onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-lg rounded-3xl border border-white/15 bg-[#12161F] p-6 text-white shadow-2xl"
+        style={{
+          background: `linear-gradient(180deg, ${edTheme.surfaceContainer} 0%, #0e0f13 42%)`,
+          paddingTop: 'calc(var(--cs-inset-top, 38px) + 12px)',
+          paddingBottom: 'calc(var(--cs-inset-bottom, 18px) + 20px)',
+        }}
+        className="cs-sheet-up fixed inset-0 z-[85] flex flex-col overflow-y-auto px-5 text-white"
       >
-        <div className="mb-5 flex items-center justify-between">
-          <div>
-            <h2 className="text-lg font-bold tracking-tight">Who&apos;s Watching?</h2>
-            <p className="text-xs text-slate-400">
-              Separate watch history, favorites, collections, and Kids Mode filtering.
-            </p>
-          </div>
+        <div className="flex items-center justify-between">
           <button
             type="button"
-            onClick={() => setProfileModalOpen(false)}
-            className="rounded-full p-1.5 text-slate-400 hover:bg-white/10 hover:text-white"
+            onClick={() => setEditing(null)}
+            className="flex h-10 w-10 items-center justify-center rounded-full bg-white/12"
           >
-            <X className="h-4 w-4" />
+            <ArrowLeft className="h-5 w-5" />
           </button>
-        </div>
-
-        {pinPromptFor ? (
-          <form onSubmit={handleVerifyPin} className="space-y-4 py-4">
-            <p className="text-sm font-medium text-center">
-              Enter PIN for <span className="text-[var(--accent-brand)]">{pinPromptFor.name}</span>
-            </p>
-            <input
-              type="password"
-              maxLength={8}
-              value={pinDraft}
-              onChange={(e) => setPinDraft(e.target.value)}
-              placeholder="PIN"
-              autoFocus
-              className="mx-auto block w-40 rounded-xl border border-white/15 bg-black/40 px-4 py-2 text-center tracking-widest text-white focus:border-[var(--accent-brand)] focus:outline-none"
-            />
-            {pinError && <p className="text-center text-xs text-rose-400">{pinError}</p>}
-            <div className="flex justify-center gap-2">
-              <button
-                type="button"
-                onClick={() => setPinPromptFor(null)}
-                className="rounded-full bg-white/10 px-4 py-2 text-xs font-medium text-slate-200"
-              >
-                Cancel
-              </button>
-              <button
-                type="submit"
-                className="rounded-full bg-[var(--accent-brand)] px-5 py-2 text-xs font-semibold text-[#14171C]"
-              >
-                Unlock
-              </button>
-            </div>
-          </form>
-        ) : creating ? (
-          <form onSubmit={handleCreate} className="space-y-4">
-            <div>
-              <label className="text-[11px] font-semibold text-slate-400">Profile Name</label>
-              <input
-                type="text"
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                placeholder="e.g. Kids, Alex, Late Night"
-                autoFocus
-                className="mt-1 w-full rounded-xl border border-white/15 bg-black/30 px-3.5 py-2 text-sm text-white focus:border-[var(--accent-brand)] focus:outline-none"
-              />
-            </div>
-
-            <div className="flex flex-wrap gap-2">
-              {AVATAR_EMOJIS.map((em) => (
-                <button
-                  key={em}
-                  type="button"
-                  onClick={() => setEmoji(em)}
-                  className={`flex h-9 w-9 items-center justify-center rounded-xl text-lg transition-all ${
-                    emoji === em
-                      ? 'bg-[var(--accent-brand)]/25 ring-2 ring-[var(--accent-brand)]'
-                      : 'bg-white/[0.06] hover:bg-white/[0.12]'
-                  }`}
-                >
-                  {em}
-                </button>
-              ))}
-            </div>
-
-            <div className="flex gap-2">
-              {AVATAR_COLORS.map((hex) => (
-                <button
-                  key={hex}
-                  type="button"
-                  onClick={() => setColor(hex)}
-                  style={{ backgroundColor: hex }}
-                  className={`h-7 w-7 rounded-full transition-transform ${
-                    color === hex ? 'scale-110 ring-2 ring-white' : 'opacity-70 hover:opacity-100'
-                  }`}
-                />
-              ))}
-            </div>
-
-            <div className="flex items-center justify-between rounded-2xl border border-white/10 bg-white/[0.03] px-4 py-3">
-              <div>
-                <p className="text-xs font-semibold text-white">Kids Mode</p>
-                <p className="text-[11px] text-slate-400">
-                  Hides NSFW providers and filters to Family/Animation content.
-                </p>
-              </div>
-              <input
-                type="checkbox"
-                checked={isKids}
-                onChange={(e) => setIsKids(e.target.checked)}
-                className="h-4 w-4 accent-[var(--accent-brand)]"
-              />
-            </div>
-
-            <div>
-              <label className="text-[11px] font-semibold text-slate-400">
-                Optional PIN (leaves profile unlocked if blank)
-              </label>
-              <input
-                type="password"
-                maxLength={8}
-                value={pin}
-                onChange={(e) => setPin(e.target.value)}
-                placeholder="4-digit PIN"
-                className="mt-1 w-40 rounded-xl border border-white/15 bg-black/30 px-3.5 py-2 text-sm text-white focus:border-[var(--accent-brand)] focus:outline-none"
-              />
-            </div>
-
-            <div className="flex justify-end gap-2 pt-2">
-              <button
-                type="button"
-                onClick={() => setCreating(false)}
-                className="rounded-full bg-white/10 px-4 py-2 text-xs font-medium text-slate-200 hover:bg-white/15"
-              >
-                Cancel
-              </button>
-              <button
-                type="submit"
-                className="rounded-full bg-[var(--accent-brand)] px-5 py-2 text-xs font-semibold text-[#14171C] hover:bg-[var(--accent-brand-hover)]"
-              >
-                Create Profile
-              </button>
-            </div>
-          </form>
-        ) : (
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-            {profiles.map((prof) => {
-              const selected = prof.id === activeProfile?.id;
-              return (
-                <div
-                  key={prof.id}
-                  className={`group relative rounded-2xl border p-4 text-center transition-all ${
-                    selected
-                      ? 'border-[var(--accent-brand)] bg-[var(--accent-brand)]/10'
-                      : 'border-white/10 bg-white/[0.03] hover:border-white/25 hover:bg-white/[0.06]'
-                  }`}
-                >
-                  <button
-                    type="button"
-                    onClick={() => void handleSelectProfile(prof)}
-                    className="flex w-full flex-col items-center gap-2.5"
-                  >
-                    <div
-                      style={{ backgroundColor: prof.avatarColor }}
-                      className="flex h-14 w-14 items-center justify-center rounded-2xl text-2xl shadow-lg"
-                    >
-                      {prof.avatarEmoji}
-                    </div>
-                    <div className="space-y-0.5">
-                      <p className="flex items-center justify-center gap-1 text-xs font-bold text-white">
-                        <span className="truncate">{prof.name}</span>
-                        {prof.pin && <Lock className="h-3 w-3 text-slate-400" />}
-                      </p>
-                      {prof.isKids && (
-                        <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/20 px-2 py-0.5 text-[10px] font-semibold text-emerald-300">
-                          <ShieldCheck className="h-2.5 w-2.5" />
-                          Kids
-                        </span>
-                      )}
-                      {selected && (
-                        <span className="inline-flex items-center gap-1 text-[10px] font-medium text-[var(--accent-brand)]">
-                          <Check className="h-2.5 w-2.5" />
-                          Active
-                        </span>
-                      )}
-                    </div>
-                  </button>
-
-                  {prof.id !== 'default' && (
-                    <button
-                      type="button"
-                      onClick={() => void handleDelete(prof)}
-                      title="Delete profile"
-                      className="absolute top-2 right-2 rounded-full p-1 text-slate-500 opacity-0 transition-opacity hover:bg-rose-500/20 hover:text-rose-300 group-hover:opacity-100"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                    </button>
-                  )}
-                </div>
-              );
-            })}
-
+          <span className="text-sm font-bold opacity-85">
+            {editing === 'new' ? 'New profile' : 'Edit profile'}
+          </span>
+          {editing !== 'new' && editing.id !== 'default' ? (
             <button
               type="button"
-              onClick={() => setCreating(true)}
-              className="flex min-h-[132px] flex-col items-center justify-center gap-2 rounded-2xl border border-dashed border-white/20 bg-transparent text-slate-300 transition-colors hover:border-[var(--accent-brand)] hover:text-white"
+              onClick={() => void handleDelete(editing)}
+              className="flex h-10 w-10 items-center justify-center rounded-full bg-rose-500/20 text-rose-300"
             >
-              <Plus className="h-6 w-6" />
-              <span className="text-xs font-semibold">Add Profile</span>
+              <Trash2 className="h-4.5 w-4.5" />
             </button>
+          ) : (
+            <div className="w-10" />
+          )}
+        </div>
+
+        <form onSubmit={handleSaveEditor} className="mt-4 flex flex-1 flex-col space-y-5">
+          <div className="flex justify-center">
+            <MascotAvatar shape={shape} colorId={colorId} size={136} />
           </div>
+          <input
+            type="text"
+            maxLength={24}
+            required
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            placeholder="Profile name"
+            className="h-14 w-full rounded-[24px] border-2 border-white/25 bg-white/8 px-5 text-[18px] font-bold text-white placeholder:text-white/45 focus:border-white focus:outline-none"
+          />
+          <FaceMakerPicker
+            shape={shape}
+            colorId={colorId}
+            onChange={(n) => {
+              setShape(n.shape);
+              setColorId(n.colorId);
+            }}
+          />
+          <div className="grid grid-cols-2 gap-2.5">
+            <button
+              type="button"
+              onClick={() => setIsKids((k) => !k)}
+              className={`flex items-center justify-center gap-2 rounded-2xl py-3 text-xs font-bold ${
+                isKids ? 'bg-emerald-400 text-black' : 'bg-white/10 text-white'
+              }`}
+            >
+              <ShieldCheck className="h-4 w-4" />
+              {isKids ? 'Kids Profile On' : 'Kids Profile'}
+            </button>
+            <input
+              type="password"
+              inputMode="numeric"
+              maxLength={6}
+              value={pin}
+              onChange={(e) => setPin(e.target.value)}
+              placeholder="Optional PIN"
+              className="rounded-2xl bg-white/10 px-4 text-center text-xs font-bold text-white placeholder:text-white/50 focus:outline-none"
+            />
+          </div>
+          <button
+            type="submit"
+            style={{ backgroundColor: edTheme.pastel, color: edTheme.onPastel }}
+            className="font-display mt-auto h-14 w-full rounded-full text-[16px] font-black shadow-xl active:scale-[0.98]"
+          >
+            Save profile
+          </button>
+        </form>
+      </div>
+    );
+  }
+
+  return (
+    <div
+      style={{
+        backgroundColor: '#0d0e12',
+        backgroundImage: `linear-gradient(180deg, ${bgTheme.surfaceContainer}99 0%, #0d0e12 46%, #0d0e12 100%)`,
+        paddingTop: 'calc(var(--cs-inset-top, 38px) + 18px)',
+        paddingBottom: 'calc(var(--cs-inset-bottom, 18px) + 28px)',
+      }}
+      className="cs-sheet-up fixed inset-0 z-[85] flex flex-col items-center justify-between px-6 text-white"
+    >
+      {/* Top Close + Huge Centered Heading */}
+      <div className="relative flex w-full flex-col items-center">
+        <button
+          type="button"
+          onClick={() => {
+            setManaging(false);
+            setProfileModalOpen(false);
+          }}
+          aria-label="Close"
+          className="absolute top-0 right-0 flex h-10 w-10 items-center justify-center rounded-full bg-white/10 text-white active:scale-92"
+        >
+          <X className="h-5 w-5" />
+        </button>
+        <h1 className="font-display mt-10 text-center text-[40px] font-black leading-[1.06] tracking-tight text-white">
+          Who&apos;s
+          <br />
+          watching?
+        </h1>
+      </div>
+
+      {/* Big Mascot Faces Grid */}
+      <div className="flex w-full max-w-[340px] flex-wrap items-center justify-center gap-8 py-6">
+        {profiles.map((profile) => {
+          const isCurrent = profile.id === activeProfile?.id;
+          return (
+            <button
+              key={profile.id}
+              type="button"
+              onClick={() => void handleSelectProfile(profile)}
+              className="group flex flex-col items-center gap-3 transition-transform active:scale-92"
+            >
+              <div className="relative">
+                <MascotAvatar
+                  avatarEmoji={profile.avatarEmoji}
+                  seed={profile.id}
+                  size={profiles.length === 1 ? 156 : 124}
+                  className={isCurrent ? 'drop-shadow-[0_12px_28px_rgba(0,0,0,0.6)]' : 'opacity-90'}
+                />
+                {managing && (
+                  <span className="absolute -right-1 -bottom-1 flex h-9 w-9 items-center justify-center rounded-full bg-white text-black shadow-lg">
+                    <Pencil className="h-4 w-4" />
+                  </span>
+                )}
+                {profile.pin && !managing && (
+                  <span className="absolute right-0 bottom-0 flex h-7 w-7 items-center justify-center rounded-full bg-black/75 text-white">
+                    <Lock className="h-3.5 w-3.5" />
+                  </span>
+                )}
+              </div>
+              <div className="text-center">
+                <p className="font-display text-[22px] font-black text-white">
+                  {profile.name}
+                </p>
+                {profile.isKids && (
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-emerald-300">
+                    Kids
+                  </span>
+                )}
+              </div>
+            </button>
+          );
+        })}
+
+        {managing && (
+          <button
+            type="button"
+            onClick={() => openEditor('new')}
+            className="flex flex-col items-center gap-3 active:scale-92"
+          >
+            <span className="flex h-[116px] w-[116px] items-center justify-center rounded-full bg-white/10 ring-2 ring-dashed ring-white/30">
+              <Plus className="h-10 w-10 text-white/80" />
+            </span>
+            <p className="text-sm font-bold text-white/80">Add profile</p>
+          </button>
         )}
+      </div>
+
+      {/* Bottom Manage Profiles Pill */}
+      <div className="flex flex-col items-center gap-3">
+        {pinPromptFor && (
+          <form
+            onSubmit={handleVerifyPin}
+            className="mb-2 flex items-center gap-2 rounded-full bg-white/12 px-4 py-2"
+          >
+            <input
+              type="password"
+              inputMode="numeric"
+              autoFocus
+              value={pinDraft}
+              onChange={(e) => setPinDraft(e.target.value)}
+              placeholder={`PIN for ${pinPromptFor.name}`}
+              className="w-32 bg-transparent text-xs font-bold text-white placeholder:text-white/50 focus:outline-none"
+            />
+            <button type="submit" className="rounded-full bg-white px-3 py-1 text-xs font-black text-black">
+              Go
+            </button>
+            {pinError && <span className="text-[11px] text-rose-300">{pinError}</span>}
+          </form>
+        )}
+        <button
+          type="button"
+          onClick={() => setManaging((m) => !m)}
+          className="inline-flex items-center gap-2 rounded-full bg-white/12 px-6 py-3.5 text-sm font-bold text-white backdrop-blur-md active:scale-95"
+        >
+          <Pencil className="h-4 w-4" />
+          <span>{managing ? 'Done' : 'Manage profiles'}</span>
+        </button>
       </div>
     </div>
   );

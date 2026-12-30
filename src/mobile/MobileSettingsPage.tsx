@@ -1,19 +1,25 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   ArrowLeft,
   BookOpen,
+  Captions,
   ChevronRight,
   Download,
-  Paintbrush,
+  Gauge,
+  Home,
+  Palette,
   Play,
   Puzzle,
+  RefreshCw,
   Search,
   Shield,
   Users,
   Wrench,
 } from 'lucide-react';
 import * as api from '../api/tauri';
+import { getMascotTheme, MascotAvatar, parseProfileFace } from '../components/MascotAvatar';
 import { useApp } from '../context/AppContext';
+import { MobileDownloadsPage } from './MobileDownloadsPage';
 import { MobileExtensionsPage } from './MobileExtensionsPage';
 import { MobileGuidePage } from './MobileGuidePage';
 import {
@@ -33,83 +39,28 @@ type SettingsSubView =
   | 'updates'
   | 'accounts'
   | 'extensions'
+  | 'downloads'
   | 'watch_together'
   | 'guide';
 
-interface SettingsRow {
+interface BentoTile {
   id: Exclude<SettingsSubView, null>;
   title: string;
   subtitle: string;
+  keywords: string;
   icon: typeof Wrench;
-  group: 'core' | 'social';
+  badgeBg: string;
+  badgeFg: string;
+  badgeShape: 'scallop' | 'clover' | 'rounded' | 'circle';
+  group: 'app' | 'watching' | 'more';
 }
 
-const ROWS: SettingsRow[] = [
-  {
-    id: 'general',
-    title: 'General',
-    subtitle: 'Language, Downloads, Battery, GitHub Proxy, DoH',
-    icon: Wrench,
-    group: 'core',
-  },
-  {
-    id: 'player',
-    title: 'Player',
-    subtitle: 'Quality, Source Priority, HUD, Gestures, Cache',
-    icon: Play,
-    group: 'core',
-  },
-  {
-    id: 'layout',
-    title: 'Layout & Look',
-    subtitle: 'Liquid Glass, Theme, Colors, Posters, Search Filters',
-    icon: Paintbrush,
-    group: 'core',
-  },
-  {
-    id: 'updates',
-    title: 'Updates & Backup',
-    subtitle: 'Pre-releases, Auto-Backup, Plugins, Logs',
-    icon: Download,
-    group: 'core',
-  },
-  {
-    id: 'accounts',
-    title: 'Accounts & Security',
-    subtitle: 'Profiles, Biometric Lock, PIN, API Keys',
-    icon: Shield,
-    group: 'core',
-  },
-  {
-    id: 'extensions',
-    title: 'Extensions',
-    subtitle: 'Manage repositories, browse & install .cs3 plugins',
-    icon: Puzzle,
-    group: 'social',
-  },
-  {
-    id: 'watch_together',
-    title: 'Watch Together',
-    subtitle: 'Sync playback rooms with friends over LAN or P2P',
-    icon: Users,
-    group: 'social',
-  },
-  {
-    id: 'guide',
-    title: 'Guide & Help',
-    subtitle: 'Setup steps, ISP bypass tips, FAQ',
-    icon: BookOpen,
-    group: 'social',
-  },
-];
-
 export function MobileSettingsPage() {
-  const { activeProfile, setProfileModalOpen } = useApp();
+  const { activeProfile, setProfileModalOpen, settings, goBack, canGoBack, setActiveTab } =
+    useApp();
   const [query, setQuery] = useState('');
   const [subView, setSubView] = useState<SettingsSubView>(null);
-  const [appVersion, setAppVersion] = useState('1.1.0');
-  const [scrolled, setScrolled] = useState(false);
-  const scrolledRef = useRef(false);
+  const [appVersion, setAppVersion] = useState('2.0.0');
 
   useEffect(() => {
     api
@@ -120,16 +71,13 @@ export function MobileSettingsPage() {
       .catch(() => {});
   }, []);
 
-  // Register Settings sub-back handler inside per-tab map so inactive tabs never clobber it.
   useEffect(() => {
     const win = window as unknown as {
       __csMobileSubBackMap?: Record<string, (() => boolean) | undefined>;
     };
     if (!win.__csMobileSubBackMap) win.__csMobileSubBackMap = {};
     win.__csMobileSubBackMap.settings = () => {
-      if (subView === 'extensions' && win.__csMobileSubBackMap?.extensions?.()) {
-        return true;
-      }
+      if (subView === 'extensions' && win.__csMobileSubBackMap?.extensions?.()) return true;
       if (subView !== null) {
         setSubView(null);
         return true;
@@ -141,171 +89,330 @@ export function MobileSettingsPage() {
     };
   }, [subView]);
 
-  const filteredRows = useMemo(() => {
+  const parsedFace = parseProfileFace(activeProfile?.avatarEmoji, activeProfile?.id);
+  const faceTheme = getMascotTheme(parsedFace.colorId);
+
+  const tiles: BentoTile[] = useMemo(
+    () => [
+      {
+        id: 'layout',
+        title: 'Look and feel',
+        subtitle: settings.dynamicArtworkColor
+          ? 'Dynamic colours from every poster'
+          : `${settings.theme} theme & custom accent`,
+        keywords: 'theme accent color dark amoled light glass dynamic poster size',
+        icon: Palette,
+        badgeBg: '#2b4478',
+        badgeFg: '#a8c7fa',
+        badgeShape: 'scallop',
+        group: 'app',
+      },
+      {
+        id: 'general',
+        title: 'Home & Network',
+        subtitle: `DNS: ${settings.dnsProvider} · Opens on ${settings.startupTab}`,
+        keywords: 'general dns doh cloudflare language proxy download path battery startup',
+        icon: Home,
+        badgeBg: '#2b4478',
+        badgeFg: '#a8c7fa',
+        badgeShape: 'rounded',
+        group: 'app',
+      },
+      {
+        id: 'player',
+        title: 'Playback',
+        subtitle: settings.autoPlayNext
+          ? 'Next episode starts by itself'
+          : `Default speed ${settings.defaultPlaybackSpeed}×`,
+        keywords: 'player autoplay pip speed gestures seek buffer decoder',
+        icon: Play,
+        badgeBg: '#5c335e',
+        badgeFg: '#f2bdf5',
+        badgeShape: 'scallop',
+        group: 'watching',
+      },
+      {
+        id: 'player',
+        title: 'Subtitles & audio',
+        subtitle: settings.autoLoadSubtitles
+          ? `Auto-load ${settings.preferredSubtitleLanguage.toUpperCase()}`
+          : 'No subtitles',
+        keywords: 'subtitles captions font color delay audio eq night mode',
+        icon: Captions,
+        badgeBg: '#5c335e',
+        badgeFg: '#f2bdf5',
+        badgeShape: 'clover',
+        group: 'watching',
+      },
+      {
+        id: 'extensions',
+        title: 'Sources',
+        subtitle: '.cs3 plugins & Stremio add-ons',
+        keywords: 'extensions plugins repo stremio sources install',
+        icon: Puzzle,
+        badgeBg: '#4c3857',
+        badgeFg: '#e2c4f5',
+        badgeShape: 'rounded',
+        group: 'watching',
+      },
+      {
+        id: 'downloads',
+        title: 'Quality & offline',
+        subtitle: `Up to ${settings.preferredQuality || 1080}p · Smart downloads`,
+        keywords: 'quality 4k 1080p 720p mobile data downloads offline cleanup',
+        icon: Gauge,
+        badgeBg: '#4c3857',
+        badgeFg: '#e2c4f5',
+        badgeShape: 'circle',
+        group: 'watching',
+      },
+      {
+        id: 'updates',
+        title: 'Updates & backup',
+        subtitle: `v${appVersion} · ${settings.autoBackupFrequency} backup`,
+        keywords: 'updates prerelease backup export import restore logs',
+        icon: RefreshCw,
+        badgeBg: '#27473c',
+        badgeFg: '#9ef0ce',
+        badgeShape: 'rounded',
+        group: 'more',
+      },
+      {
+        id: 'accounts',
+        title: 'Security & keys',
+        subtitle: settings.biometricLockEnabled ? 'Biometric lock on' : 'App lock & API keys',
+        keywords: 'pin biometric lock fingerprint security opensubtitles subdl',
+        icon: Shield,
+        badgeBg: '#473d24',
+        badgeFg: '#ffe299',
+        badgeShape: 'scallop',
+        group: 'more',
+      },
+      {
+        id: 'watch_together',
+        title: 'Watch Together',
+        subtitle: 'Sync playback with friends',
+        keywords: 'watch party together lan p2p room sync',
+        icon: Users,
+        badgeBg: '#2b4478',
+        badgeFg: '#a8c7fa',
+        badgeShape: 'clover',
+        group: 'more',
+      },
+      {
+        id: 'guide',
+        title: 'Guide & Help',
+        subtitle: 'Setup, ISP tips & FAQ',
+        keywords: 'guide help faq wiki onboarding',
+        icon: BookOpen,
+        badgeBg: '#363f52',
+        badgeFg: '#cdd7f0',
+        badgeShape: 'circle',
+        group: 'more',
+      },
+    ],
+    [appVersion, settings],
+  );
+
+  const filteredTiles = useMemo(() => {
     const q = query.trim().toLowerCase();
-    if (!q) return ROWS;
-    return ROWS.filter(
-      (r) =>
-        r.title.toLowerCase().includes(q) ||
-        r.subtitle.toLowerCase().includes(q),
+    if (!q) return tiles;
+    return tiles.filter(
+      (t) =>
+        t.title.toLowerCase().includes(q) ||
+        t.subtitle.toLowerCase().includes(q) ||
+        t.keywords.includes(q),
     );
-  }, [query]);
+  }, [query, tiles]);
 
   if (subView === 'extensions') {
     return <MobileExtensionsPage onBack={() => setSubView(null)} />;
   }
-
-  if (subView) {
-    const row = ROWS.find((r) => r.id === subView);
+  if (subView === 'downloads') {
     return (
-      <div className="cs-page-push-in flex h-full flex-col bg-[var(--bg-stage)] text-[var(--text-primary)]">
+      <div className="flex h-full flex-col bg-[var(--bg-stage)]">
         <div
-          style={{ paddingTop: 'calc(var(--cs-inset-top, 38px) + 10px)' }}
-          className="flex shrink-0 items-center gap-3 border-b border-[var(--border-hairline)] bg-[var(--bg-sidebar)] px-3 pb-3"
+          style={{ paddingTop: 'calc(var(--cs-inset-top, 38px) + 8px)' }}
+          className="flex shrink-0 items-center gap-2 px-4 pb-1"
         >
           <button
             type="button"
             onClick={() => setSubView(null)}
-            aria-label="Back to settings"
-            className="flex h-9 w-9 items-center justify-center rounded-full text-[var(--text-primary)] active:bg-[var(--bg-control)]"
+            className="flex h-9 w-9 items-center justify-center rounded-full bg-[var(--bg-control)]"
           >
-            <ArrowLeft className="h-5 w-5" />
+            <ArrowLeft className="h-4.5 w-4.5" />
           </button>
-          <h1 className="truncate text-base font-bold">
-            {row?.title || 'Settings'}
-          </h1>
         </div>
-        <div className="min-h-0 flex-1 overflow-hidden">
-          {subView === 'general' ? (
-            <MobileGeneralSettings />
-          ) : subView === 'player' ? (
-            <MobilePlayerSettings />
-          ) : subView === 'layout' ? (
-            <MobileLayoutSettings />
-          ) : subView === 'updates' ? (
-            <MobileUpdatesBackupSettings />
-          ) : subView === 'accounts' ? (
-            <MobileAccountsSettings />
-          ) : subView === 'watch_together' ? (
-            <MobileWatchTogetherPage />
-          ) : (
-            <MobileGuidePage />
-          )}
+        <div className="min-h-0 flex-1">
+          <MobileDownloadsPage />
         </div>
       </div>
     );
   }
 
-  const coreRows = filteredRows.filter((r) => r.group === 'core');
-  const socialRows = filteredRows.filter((r) => r.group === 'social');
-
-  const renderRowGroup = (list: SettingsRow[]) => (
-    <div className="liquid-glass-card divide-y divide-[var(--border-hairline)] overflow-hidden rounded-3xl">
-      {list.map(({ id, title, subtitle, icon: Icon }) => (
-        <button
-          key={id}
-          type="button"
-          onClick={() => setSubView(id)}
-          className="flex w-full items-center gap-3.5 px-4 py-3.5 text-left transition-colors active:bg-[var(--bg-control)]"
+  if (subView) {
+    const titleMap: Record<string, string> = {
+      general: 'Home & Network',
+      player: 'Playback & Audio',
+      layout: 'Look and feel',
+      updates: 'Updates & Backup',
+      accounts: 'Security & Keys',
+      watch_together: 'Watch Together',
+      guide: 'Guide & Help',
+    };
+    return (
+      <div className="cs-page-push-in flex h-full flex-col bg-[var(--bg-stage)] text-[var(--text-primary)]">
+        <div
+          style={{ paddingTop: 'calc(var(--cs-inset-top, 38px) + 10px)' }}
+          className="flex shrink-0 items-center gap-3 px-4 pb-3"
         >
-          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[var(--accent-brand-soft)] text-[var(--accent-brand)]">
-            <Icon className="h-5 w-5" strokeWidth={1.9} />
-          </div>
-          <div className="min-w-0 flex-1">
-            <p className="text-[14.5px] font-semibold text-[var(--text-primary)]">{title}</p>
-            <p className="mt-0.5 text-[11.5px] leading-snug text-[var(--text-secondary)]">
-              {subtitle}
-            </p>
-          </div>
-          <ChevronRight className="h-4 w-4 shrink-0 text-[var(--text-muted)]" />
-        </button>
-      ))}
-    </div>
-  );
+          <button
+            type="button"
+            onClick={() => setSubView(null)}
+            aria-label="Back"
+            className="flex h-10 w-10 items-center justify-center rounded-full bg-[var(--bg-control)] text-[var(--text-primary)] active:scale-92"
+          >
+            <ArrowLeft className="h-5 w-5" />
+          </button>
+          <h1 className="font-display text-[22px] font-black">{titleMap[subView]}</h1>
+        </div>
+        <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-32">
+          {subView === 'general' && <MobileGeneralSettings />}
+          {subView === 'player' && <MobilePlayerSettings />}
+          {subView === 'layout' && <MobileLayoutSettings />}
+          {subView === 'updates' && <MobileUpdatesBackupSettings />}
+          {subView === 'accounts' && <MobileAccountsSettings />}
+          {subView === 'watch_together' && <MobileWatchTogetherPage />}
+          {subView === 'guide' && <MobileGuidePage />}
+        </div>
+      </div>
+    );
+  }
+
+  const renderGroup = (label: string, groupId: BentoTile['group']) => {
+    const list = filteredTiles.filter((t) => t.group === groupId);
+    if (list.length === 0) return null;
+    return (
+      <section className="space-y-3">
+        <h2 className="px-1 text-[14px] font-extrabold tracking-tight text-[#a8c7fa]">
+          {label}
+        </h2>
+        <div className="grid grid-cols-2 gap-2.5">
+          {list.map((tile) => {
+            const Icon = tile.icon;
+            const shapeClass =
+              tile.badgeShape === 'scallop'
+                ? 'cs-bento-icon-scallop'
+                : tile.badgeShape === 'clover'
+                  ? 'cs-bento-icon-clover'
+                  : tile.badgeShape === 'circle'
+                    ? 'rounded-full'
+                    : 'rounded-2xl';
+            return (
+              <button
+                key={`${tile.id}-${tile.title}`}
+                type="button"
+                onClick={() => setSubView(tile.id)}
+                className="flex min-h-[146px] flex-col items-start justify-between rounded-[28px] bg-[var(--bg-card)] p-4 text-left ring-1 ring-[var(--border-hairline)] transition-transform active:scale-[0.97]"
+              >
+                <span
+                  style={{ backgroundColor: tile.badgeBg, color: tile.badgeFg }}
+                  className={`flex h-12 w-12 items-center justify-center ${shapeClass}`}
+                >
+                  <Icon className="h-5.5 w-5.5" />
+                </span>
+                <div className="mt-4 w-full">
+                  <p className="font-display text-[15.5px] font-black leading-tight text-[var(--text-primary)]">
+                    {tile.title}
+                  </p>
+                  <p className="mt-1 line-clamp-2 text-[11.5px] leading-snug text-[var(--text-secondary)]">
+                    {tile.subtitle}
+                  </p>
+                </div>
+              </button>
+            );
+          })}
+        </div>
+      </section>
+    );
+  };
 
   return (
-    <div
-      onScroll={(e) => {
-        const next = e.currentTarget.scrollTop > 12;
-        if (next !== scrolledRef.current) {
-          scrolledRef.current = next;
-          setScrolled(next);
-        }
-      }}
-      style={{ paddingTop: 'calc(var(--cs-inset-top, 38px) + 12px)', paddingBottom: 'calc(var(--cs-inset-bottom, 18px) + 96px)' }}
-      className="flex h-full flex-col overflow-y-auto bg-[var(--bg-stage)] px-4 text-[var(--text-primary)]"
-    >
-      {/* Scroll-aware status-bar blur guarding phone safe area */}
-      <div
-        style={{ height: 'calc(var(--cs-inset-top, 38px) + 20px)' }}
-        className={`home-status-blur pointer-events-none fixed inset-x-0 top-0 z-30 transition-opacity duration-250 ${
-          scrolled ? 'opacity-100' : 'opacity-0'
-        }`}
-      />
-      {/* Watching Profile Card at top of Settings */}
-      <button
-        type="button"
-        onClick={() => setProfileModalOpen(true)}
-        className="mb-4 flex items-center gap-4 rounded-2xl bg-[var(--bg-card)] p-4 text-left ring-1 ring-[var(--border-hairline)] active:bg-[var(--bg-control)]"
-      >
-        <div
-          style={{ backgroundColor: activeProfile?.avatarColor || '#F5B82E' }}
-          className="flex h-14 w-14 shrink-0 items-center justify-center rounded-full text-2xl shadow-lg ring-2 ring-[var(--border-hairline)]"
+    <div className="h-full overflow-y-auto bg-[var(--bg-stage)] px-4 pb-32 text-[var(--text-primary)]">
+      {/* Header */}
+      <div style={{ paddingTop: 'calc(var(--cs-inset-top, 38px) + 10px)' }}>
+        <button
+          type="button"
+          onClick={() => (canGoBack ? goBack() : setActiveTab('home'))}
+          aria-label="Back"
+          className="mb-3 flex h-10 w-10 items-center justify-center rounded-full bg-[var(--bg-control)] active:scale-92"
         >
-          {activeProfile?.avatarEmoji || '🎬'}
-        </div>
-        <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-2">
-            <h1 className="truncate text-lg font-bold text-[var(--text-primary)]">
-              {activeProfile?.name || 'Default'}
-            </h1>
-            {activeProfile?.isKids && (
-              <span className="rounded-full bg-emerald-500/20 px-2 py-0.5 text-[10px] font-bold text-emerald-400">
-                Kids
-              </span>
-            )}
-          </div>
-          <p className="text-xs text-[var(--text-secondary)]">
-            Tap to switch watching profile
-          </p>
-        </div>
-        <ChevronRight className="h-4 w-4 shrink-0 text-[var(--text-muted)]" />
-      </button>
+          <ArrowLeft className="h-5 w-5" />
+        </button>
+        <h1 className="font-display text-[36px] font-black leading-none tracking-tight">
+          Settings
+        </h1>
+        <p className="mt-1.5 text-[13px] font-semibold text-[var(--text-secondary)]">
+          OpenStream {appVersion}
+        </p>
+      </div>
 
-      {/* Search pill */}
-      <div className="relative mb-5">
-        <Search className="pointer-events-none absolute top-1/2 left-4 h-4 w-4 -translate-y-1/2 text-[var(--text-muted)]" />
+      {/* Search Settings Pill */}
+      <div className="relative mt-4">
+        <Search className="pointer-events-none absolute top-1/2 left-4 h-4.5 w-4.5 -translate-y-1/2 text-[var(--text-muted)]" />
         <input
           type="search"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          placeholder="Search settings..."
-          className="h-11 w-full rounded-full bg-[var(--bg-control)] pr-4 pl-11 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:ring-1 focus:ring-[var(--accent-brand)]"
+          placeholder="Search settings"
+          className="h-13 w-full rounded-full bg-[var(--bg-control)] pr-4 pl-11 text-[14px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:ring-2 focus:ring-[#a8c7fa]/60"
         />
       </div>
 
-      <div className="space-y-5">
-        {coreRows.length > 0 && (
-          <div className="space-y-2">
-            <p className="px-1 text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
-              App Settings
-            </p>
-            {renderRowGroup(coreRows)}
-          </div>
-        )}
-        {socialRows.length > 0 && (
-          <div className="space-y-2">
-            <p className="px-1 text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
-              Ecosystem &amp; Help
-            </p>
-            {renderRowGroup(socialRows)}
-          </div>
+      {/* Vibrant Profile Hero Banner (matches settings.jpg) */}
+      <button
+        type="button"
+        onClick={() => setProfileModalOpen(true)}
+        style={{ backgroundColor: faceTheme.surfaceContainer }}
+        className="mt-4 flex w-full items-center gap-4 rounded-[30px] p-4 text-left text-white shadow-xl transition-transform active:scale-[0.98]"
+      >
+        <MascotAvatar
+          avatarEmoji={activeProfile?.avatarEmoji}
+          seed={activeProfile?.id}
+          size={64}
+        />
+        <div className="min-w-0 flex-1">
+          <p className="font-display truncate text-[21px] font-black leading-tight text-white">
+            {activeProfile?.name || 'Main'}
+          </p>
+          <p className="mt-0.5 text-[12px] font-medium text-white/85">
+            Your face, your name and who else watches
+          </p>
+        </div>
+        <ChevronRight className="h-5 w-5 shrink-0 text-white/80" />
+      </button>
+
+      {/* 2-Column Expressive Bento Sections */}
+      <div className="mt-6 space-y-6">
+        {renderGroup('The app', 'app')}
+        {renderGroup('Watching', 'watching')}
+        {renderGroup('More', 'more')}
+        {filteredTiles.length === 0 && (
+          <p className="py-12 text-center text-xs text-[var(--text-muted)]">
+            No settings match &quot;{query}&quot;.
+          </p>
         )}
       </div>
 
-      <p className="mt-auto pt-8 text-center text-[11px] font-medium text-[var(--text-muted)]">
-        {appVersion || '1.1.0'} • OpenStream Android
-      </p>
+      {/* Downloads quick note */}
+      <button
+        type="button"
+        onClick={() => setSubView('downloads')}
+        className="mt-6 flex w-full items-center justify-center gap-2 rounded-full bg-[var(--bg-control)] py-3 text-xs font-bold text-[var(--text-secondary)]"
+      >
+        <Download className="h-3.5 w-3.5" />
+        <span>Open Downloads Manager</span>
+      </button>
     </div>
   );
 }

@@ -1,5 +1,21 @@
 # Changelog
 
+## 2.1.0 — Pixel-Faithful Material 3 Expressive Overhaul (All 22 Screens)
+
+### Added
+- **Bundled OFL/Apache Expressive Typography (`public/fonts/`, 338 KB)**: Bundled `app_sans.ttf` (variable Google Sans Flex), `numerals.ttf` (Shrikhand display numerals), and 13 authentic genre display fonts (`GenreAnime`, `GenreAction`, `GenreComedy`, `GenreDrama`, `GenreScifi`, `GenreRomance`, `GenreHorror`, `GenreMystery`, `GenreCrime`, etc.) with license files.
+- **Mascot Character Avatars & Face Maker (`src/components/MascotAvatar.tsx`)**: 6 expressive geometric mascots (`Heart`, `Bear`, `Cat`, `Star`, `Clover`, `Cloud`) × 6 pastel color themes (`Rose`, `Mint`, `Sky`, `Gold`, `Lavender`, `Peach`) encoded cleanly in `avatarEmoji` (`face:<shape>:<colorId>`).
+- **4-Step Expressive Welcome Flow (`OnboardingGuideModal.tsx`)**: Dynamic mascot-colored `HELLO → YOU → LOOK → HEY` onboarding with cast of 4 mascots, live Face Maker & Name picker, Theme Look previews, Dynamic Artwork toggle, DoH quick picker, optional 1-tap starter `.cs3` plugins, and celebratory `Hey, <Name>!` screen.
+- **Full-Screen `"Who's watching?"` Profiles (`ProfileSwitcherModal.tsx`)**: Tinted gradient header, huge centered mascot portraits, PIN prompt, Kids Mode, and **`Manage profiles`** editor.
+- **Interactive Feedback & Persistent Artwork Palette (`src/utils/artworkColor.ts`)**: Persisted dominant RGB colors in `localStorage` (`cs_art_color_v1`) so titles open in their own palette on frame 1, plus `Did you like it?` thumbs up/down persistence powering Home match recommendations.
+
+### Changed
+- **Home**: Replaced top-right icons with Settings + `MascotAvatar` profile button, upgraded **Pick up where you left off** to a true 3D stacked swipeable peek deck with `🏁 one more and you're caught up` badge and `⋮` menu, upgraded **Top 10 this week** to Shrikhand pastel numerals, and wired likes-aware **You might love these**.
+- **Details**: Sticky artwork-tinted top bar on scroll, featured current episode hero card with **`See all N episodes`** toggle, **`Did you like it?`** feedback card, alternating organic cast shapes, outlined genre/`By Director` chips, and **Trailers** card.
+- **Player**: Expressive artwork-tinted pastel **`Play/Pause`** pill flanked by rounded-square `↺10` / `↻10`, tall vertical pill scrubber thumb, live `Ends at HH:MM` clock, and a 2-column Bento **`Playback`** settings sheet (`Subtitles | Audio | Quality | Speed | Source | Episodes | Audio FX | Mini player`).
+- **Search & Genre**: Blended **real poster artwork** inside every **`Pick a mood`** card with authentic OFL genre fonts, connected segmented type bar, **`Best match`** landscape hero card above the 3-column results grid, and editorial full-bleed **`GenreBrowseModal`** pages.
+- **Bento Settings, Saved, History & Downloads**: Rebuilt `MobileSettingsPage.tsx` as a 2-column expressive bento grid with vibrant mascot profile hero card and keyword search; added giant scalloped indigo empty states for **Saved** & **Downloads**; upgraded **History** with search, filter pills, date groups (`Today`, `Yesterday`, `Earlier`), and wavy progress bars overlaid directly on thumbnails.
+
 ## 2.0.0 — Expressive Redesign, APK Shrink, Mini-Player, Watch Stats, Smart Downloads & Stremio Sources
 
 ### Added

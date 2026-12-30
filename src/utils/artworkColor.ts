@@ -13,7 +13,72 @@ export interface ArtworkPalette {
 }
 
 const PALETTE_CACHE = new Map<string, ArtworkPalette>();
-const MAX_CACHE = 100;
+const MAX_CACHE = 150;
+const DISK_CACHE_KEY = 'cs_art_color_v1';
+const LIKES_KEY = 'cs_likes_v1';
+
+function readDiskColor(url: string): [number, number, number] | null {
+  try {
+    const raw = localStorage.getItem(DISK_CACHE_KEY);
+    if (!raw) return null;
+    const map = JSON.parse(raw) as Record<string, [number, number, number]>;
+    return map[url] ?? null;
+  } catch {
+    return null;
+  }
+}
+
+function writeDiskColor(url: string, rgb: [number, number, number]) {
+  try {
+    const raw = localStorage.getItem(DISK_CACHE_KEY);
+    const map: Record<string, [number, number, number]> = raw ? JSON.parse(raw) : {};
+    const keys = Object.keys(map);
+    if (keys.length >= 450) {
+      delete map[keys[0]];
+    }
+    map[url] = [Math.round(rgb[0]), Math.round(rgb[1]), Math.round(rgb[2])];
+    localStorage.setItem(DISK_CACHE_KEY, JSON.stringify(map));
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+export type TitleLikeValue = 'up' | 'down';
+export interface LikedTitleRecord {
+  key: string;
+  name: string;
+  value: TitleLikeValue;
+  updatedAt: number;
+}
+
+export function getLikedTitles(): Record<string, LikedTitleRecord> {
+  try {
+    const raw = localStorage.getItem(LIKES_KEY);
+    if (!raw) return {};
+    return JSON.parse(raw) as Record<string, LikedTitleRecord>;
+  } catch {
+    return {};
+  }
+}
+
+export function setTitleLike(
+  key: string,
+  name: string,
+  value: TitleLikeValue | null,
+): Record<string, LikedTitleRecord> {
+  const map = getLikedTitles();
+  if (value === null) {
+    delete map[key];
+  } else {
+    map[key] = { key, name, value, updatedAt: Date.now() };
+  }
+  try {
+    localStorage.setItem(LIKES_KEY, JSON.stringify(map));
+  } catch {
+    // ignore
+  }
+  return map;
+}
 
 function clamp(v: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, v));
@@ -69,15 +134,15 @@ function rgbToHex(r: number, g: number, b: number): string {
  */
 export function buildPaletteFromRgb(r: number, g: number, b: number): ArtworkPalette {
   const [h, s] = rgbToHsl(clamp(r, 0, 255), clamp(g, 0, 255), clamp(b, 0, 255));
-  const satBg = clamp(s * 0.55, 0.16, 0.42);
-  const satSurface = clamp(s * 0.52, 0.16, 0.40);
-  const satAccent = clamp(s * 0.92, 0.42, 0.78);
+  const satBg = clamp(s * 0.65, 0.24, 0.52);
+  const satSurface = clamp(s * 0.6, 0.22, 0.48);
+  const satAccent = clamp(s * 0.94, 0.46, 0.82);
 
-  const [bgR, bgG, bgB] = hslToRgb(h, satBg, 0.11);
-  const [sfR, sfG, sfB] = hslToRgb(h, satSurface, 0.18);
-  const [seR, seG, seB] = hslToRgb(h, satSurface, 0.24);
+  const [bgR, bgG, bgB] = hslToRgb(h, satBg, 0.13);
+  const [sfR, sfG, sfB] = hslToRgb(h, satSurface, 0.21);
+  const [seR, seG, seB] = hslToRgb(h, satSurface, 0.27);
   const [acR, acG, acB] = hslToRgb(h, satAccent, 0.78);
-  const [muR, muG, muB] = hslToRgb(h, satSurface * 0.7, 0.62);
+  const [muR, muG, muB] = hslToRgb(h, satSurface * 0.7, 0.64);
 
   const accentHex = rgbToHex(acR, acG, acB);
   return {
@@ -126,6 +191,12 @@ export async function extractArtworkPalette(
   if (!url) return null;
   const cached = PALETTE_CACHE.get(url);
   if (cached) return cached;
+  const persistedRgb = readDiskColor(url);
+  if (persistedRgb) {
+    const p = buildPaletteFromRgb(persistedRgb[0], persistedRgb[1], persistedRgb[2]);
+    setCached(url, p);
+    return p;
+  }
   if (typeof document === 'undefined' || typeof Image === 'undefined') {
     return fallbackPaletteFromSeed(url);
   }
@@ -199,15 +270,21 @@ export async function extractArtworkPalette(
         }
 
         if (best.weight > 0.5) {
-          finish(
-            buildPaletteFromRgb(
-              best.r / best.weight,
-              best.g / best.weight,
-              best.b / best.weight,
-            ),
-          );
+          const rgb: [number, number, number] = [
+            best.r / best.weight,
+            best.g / best.weight,
+            best.b / best.weight,
+          ];
+          writeDiskColor(url, rgb);
+          finish(buildPaletteFromRgb(rgb[0], rgb[1], rgb[2]));
         } else if (totalN > 0) {
-          finish(buildPaletteFromRgb(totalR / totalN, totalG / totalN, totalB / totalN));
+          const rgb: [number, number, number] = [
+            totalR / totalN,
+            totalG / totalN,
+            totalB / totalN,
+          ];
+          writeDiskColor(url, rgb);
+          finish(buildPaletteFromRgb(rgb[0], rgb[1], rgb[2]));
         } else {
           finish(fallbackPaletteFromSeed(url));
         }

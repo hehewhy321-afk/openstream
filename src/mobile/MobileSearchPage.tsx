@@ -19,22 +19,22 @@ import {
 } from '../utils/streamHelpers';
 
 const HISTORY_KEY = 'cs_mobile_search_history_v1';
+const MOOD_ART_CACHE_KEY = 'cs_mood_art_v2';
 
 const TYPE_CHIPS = [
   { id: 'All', label: 'All' },
   { id: 'Movie', label: 'Movies' },
   { id: 'TvSeries', label: 'Series' },
   { id: 'Anime', label: 'Anime' },
-  { id: 'AsianDrama', label: 'Dramas' },
-  { id: 'Cartoon', label: 'Cartoons' },
 ] as const;
 
-const MOOD_CARDS: Array<{
+export const MOOD_CARDS: Array<{
   id: string;
   label: string;
   color: string;
   gradient: string;
-  fontClass: string;
+  fontFamily: string;
+  textStyle: string;
   fullWidth?: boolean;
   mediaType?: 'movie' | 'series';
 }> = [
@@ -42,8 +42,9 @@ const MOOD_CARDS: Array<{
     id: 'Anime',
     label: 'Anime',
     color: '#7c4dff',
-    gradient: 'linear-gradient(135deg, #6b38b5 0%, #9b59ff 100%)',
-    fontClass: 'text-[42px] font-black italic tracking-tight text-purple-100',
+    gradient: 'linear-gradient(110deg, #6b38b5 0%, rgba(124,77,255,0.62) 55%, rgba(107,56,181,0.22) 100%)',
+    fontFamily: '"GenreAnime", "OpenStreamSans", sans-serif',
+    textStyle: 'text-[48px] leading-none text-purple-100',
     fullWidth: true,
     mediaType: 'series',
   },
@@ -51,57 +52,65 @@ const MOOD_CARDS: Array<{
     id: 'Action',
     label: 'ACTION',
     color: '#b84b14',
-    gradient: 'linear-gradient(135deg, #7d2900 0%, #d96b1f 100%)',
-    fontClass: 'text-[28px] font-black italic tracking-tighter uppercase text-amber-100',
+    gradient: 'linear-gradient(110deg, #7d2900 0%, rgba(184,75,20,0.65) 58%, rgba(125,41,0,0.2) 100%)',
+    fontFamily: '"GenreAction", "OpenStreamSans", sans-serif',
+    textStyle: 'text-[30px] leading-none uppercase text-amber-100',
   },
   {
     id: 'Comedy',
     label: 'COMEDY',
     color: '#9c8318',
-    gradient: 'linear-gradient(135deg, #635107 0%, #c4a31d 100%)',
-    fontClass: 'text-[25px] font-black tracking-tight uppercase text-yellow-100',
+    gradient: 'linear-gradient(110deg, #635107 0%, rgba(156,131,24,0.65) 58%, rgba(99,81,7,0.2) 100%)',
+    fontFamily: '"GenreComedy", "OpenStreamSans", sans-serif',
+    textStyle: 'text-[27px] leading-none uppercase text-yellow-100',
   },
   {
     id: 'Drama',
     label: 'Drama',
     color: '#1e4ea8',
-    gradient: 'linear-gradient(135deg, #0d2b6b 0%, #3b7be0 100%)',
-    fontClass: 'text-[30px] font-serif font-bold tracking-tight text-sky-100',
+    gradient: 'linear-gradient(110deg, #0d2b6b 0%, rgba(30,78,168,0.65) 58%, rgba(13,43,107,0.2) 100%)',
+    fontFamily: '"GenreDrama", "OpenStreamSans", serif',
+    textStyle: 'text-[32px] leading-none text-sky-100',
   },
   {
     id: 'Sci-Fi',
     label: 'Sci-fi &\nfantasy',
     color: '#166a78',
-    gradient: 'linear-gradient(135deg, #0a3c47 0%, #2496a8 100%)',
-    fontClass: 'text-[21px] font-extrabold leading-[1.05] tracking-tight text-cyan-100 whitespace-pre-line',
+    gradient: 'linear-gradient(110deg, #0a3c47 0%, rgba(22,106,120,0.65) 58%, rgba(10,60,71,0.2) 100%)',
+    fontFamily: '"GenreScifi", "OpenStreamSans", sans-serif',
+    textStyle: 'text-[22px] leading-[1.06] text-cyan-100 whitespace-pre-line',
   },
   {
     id: 'Romance',
     label: 'Romance',
     color: '#b03060',
-    gradient: 'linear-gradient(135deg, #78193e 0%, #db4c82 100%)',
-    fontClass: 'text-[26px] font-serif italic font-semibold text-pink-100',
+    gradient: 'linear-gradient(110deg, #78193e 0%, rgba(176,48,96,0.62) 58%, rgba(120,25,62,0.2) 100%)',
+    fontFamily: '"GenreRomance", "OpenStreamSans", serif',
+    textStyle: 'text-[28px] leading-none text-pink-100',
   },
   {
     id: 'Horror',
     label: 'HORROR',
     color: '#1f6626',
-    gradient: 'linear-gradient(135deg, #0e3313 0%, #2b8a36 100%)',
-    fontClass: 'text-[26px] font-black tracking-widest uppercase text-lime-200',
+    gradient: 'linear-gradient(110deg, #0e3313 0%, rgba(31,102,38,0.65) 58%, rgba(14,51,19,0.2) 100%)',
+    fontFamily: '"GenreHorror", "OpenStreamSans", sans-serif',
+    textStyle: 'text-[28px] leading-none uppercase text-lime-200',
   },
   {
     id: 'Mystery',
     label: 'Mystery',
     color: '#4c3599',
-    gradient: 'linear-gradient(135deg, #2d1b69 0%, #6f52d4 100%)',
-    fontClass: 'text-[26px] font-serif font-bold text-indigo-100',
+    gradient: 'linear-gradient(110deg, #2d1b69 0%, rgba(76,53,153,0.65) 58%, rgba(45,27,105,0.2) 100%)',
+    fontFamily: '"GenreMystery", "OpenStreamSans", serif',
+    textStyle: 'text-[28px] leading-none text-indigo-100',
   },
   {
     id: 'Crime',
     label: 'Crime',
     color: '#8f6b18',
-    gradient: 'linear-gradient(135deg, #4f3a0b 0%, #bd8c1f 100%)',
-    fontClass: 'text-[28px] font-black tracking-tight text-amber-100',
+    gradient: 'linear-gradient(110deg, #4f3a0b 0%, rgba(143,107,24,0.65) 58%, rgba(79,58,11,0.2) 100%)',
+    fontFamily: '"GenreCrime", "OpenStreamSans", sans-serif',
+    textStyle: 'text-[30px] leading-none text-amber-100',
   },
 ];
 
@@ -124,6 +133,15 @@ function saveHistory(list: string[]) {
   }
 }
 
+function readMoodArt(): Record<string, string> {
+  try {
+    const raw = localStorage.getItem(MOOD_ART_CACHE_KEY);
+    return raw ? (JSON.parse(raw) as Record<string, string>) : {};
+  } catch {
+    return {};
+  }
+}
+
 export function MobileSearchPage() {
   const {
     providers,
@@ -134,17 +152,63 @@ export function MobileSearchPage() {
     watchHistory,
     openMediaDetails,
     setGenreBrowse,
+    isKidsMode,
     notify,
   } = useApp();
 
   const [query, setQuery] = useState('');
-  const [selectedTypes, setSelectedTypes] = useState<string[]>([]);
+  const [selectedType, setSelectedType] = useState<string>('All');
+  const [sortBy, setSortBy] = useState<'match' | 'newest' | 'rating'>('match');
   const [scope, setScope] = useState<'active' | 'all'>('all');
   const [results, setResults] = useState<SearchItem[]>([]);
   const [loading, setLoading] = useState(false);
   const [hasSearched, setHasSearched] = useState(false);
   const [history, setHistory] = useState<string[]>(() => readHistory());
   const [filterSheetOpen, setFilterSheetOpen] = useState(false);
+  const [moodArt, setMoodArt] = useState<Record<string, string>>(readMoodArt);
+
+  // Fetch & cache real poster artwork for every mood card so they match search.jpg!
+  useEffect(() => {
+    let cancelled = false;
+    const missing = MOOD_CARDS.filter((m) => !moodArt[m.id]);
+    if (missing.length === 0) return;
+    Promise.allSettled(
+      missing.map((m) =>
+        api
+          .getGenreCatalog(m.id, m.mediaType ?? 'movie', isKidsMode)
+          .then((items) => ({ id: m.id, items })),
+      ),
+    ).then((settled) => {
+      if (cancelled) return;
+      const next = { ...readMoodArt() };
+      const usedUrls = new Set<string>(Object.values(next).filter(Boolean));
+      let changed = false;
+      for (const s of settled) {
+        if (s.status !== 'fulfilled') continue;
+        const { id, items } = s.value;
+        const chosen =
+          items.find((it) => it.posterUrl && !usedUrls.has(it.posterUrl))?.posterUrl ??
+          items.find((it) => it.posterUrl)?.posterUrl ??
+          '';
+        if (chosen) {
+          next[id] = chosen;
+          usedUrls.add(chosen);
+          changed = true;
+        }
+      }
+      if (changed) {
+        setMoodArt(next);
+        try {
+          localStorage.setItem(MOOD_ART_CACHE_KEY, JSON.stringify(next));
+        } catch {
+          // ignore
+        }
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [isKidsMode, moodArt]);
 
   useEffect(() => {
     const win = window as unknown as {
@@ -162,16 +226,6 @@ export function MobileSearchPage() {
       if (win.__csMobileSubBackMap) delete win.__csMobileSubBackMap.search;
     };
   }, [filterSheetOpen]);
-
-  const toggleType = (id: string) => {
-    if (id === 'All') {
-      setSelectedTypes([]);
-      return;
-    }
-    setSelectedTypes((prev) =>
-      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id],
-    );
-  };
 
   const runSearch = useCallback(
     async (rawQuery: string, searchScope: 'active' | 'all' = scope) => {
@@ -218,40 +272,31 @@ export function MobileSearchPage() {
 
   const filteredResults = useMemo(() => {
     const hidden = settings.hiddenSearchQualities ?? [];
-    return results.filter((item) => {
+    const list = results.filter((item) => {
       if (hidden.length > 0) {
         const badge = resolveQualityBadge(item.quality, item.name, item.url, item.apiName);
         if (shouldHideSearchItemByQuality(badge?.label || item.quality || item.name, hidden)) {
           return false;
         }
       }
-      if (selectedTypes.length === 0) return true;
+      if (selectedType === 'All') return true;
       const n = (item.tvType ?? '').toLowerCase();
-      return selectedTypes.some((t) => {
-        if (t === 'Movie') return n.includes('movie');
-        if (t === 'TvSeries') return n.includes('tv') || n.includes('series');
-        if (t === 'Anime') return n.includes('anime');
-        if (t === 'AsianDrama') return n.includes('asian') || n.includes('drama');
-        if (t === 'Cartoon') return n.includes('cartoon') || n.includes('anim');
-        return true;
-      });
+      if (selectedType === 'Movie') return n.includes('movie');
+      if (selectedType === 'TvSeries') return n.includes('tv') || n.includes('series');
+      if (selectedType === 'Anime') return n.includes('anime');
+      return true;
     });
-  }, [results, selectedTypes, settings.hiddenSearchQualities]);
+    if (sortBy === 'newest') return [...list].sort((a, b) => (b.year ?? 0) - (a.year ?? 0));
+    if (sortBy === 'rating') return [...list].sort((a, b) => (b.rating ?? 0) - (a.rating ?? 0));
+    return list;
+  }, [results, selectedType, settings.hiddenSearchQualities, sortBy]);
 
-  const groupedResults = useMemo(() => {
-    if (!settings.advancedSearchGrouped) return [];
-    const map = new Map<string, SearchItem[]>();
-    for (const item of filteredResults) {
-      const list = map.get(item.apiName) ?? [];
-      list.push(item);
-      map.set(item.apiName, list);
-    }
-    return Array.from(map.entries());
-  }, [filteredResults, settings.advancedSearchGrouped]);
+  const bestMatch = filteredResults[0] ?? null;
+  const restResults = bestMatch ? filteredResults.slice(1) : [];
 
   const matchingSuggestions = useMemo(() => {
     const q = query.trim().toLowerCase();
-    if (!(settings.searchSuggestionsEnabled ?? true) || !q) return [];
+    if (!(settings.searchSuggestionsEnabled ?? true) || !q || hasSearched) return [];
     const seen = new Set<string>();
     const out: string[] = [];
     const push = (raw: string | undefined | null) => {
@@ -266,16 +311,16 @@ export function MobileSearchPage() {
     for (const w of watchHistory) push(w.title);
     for (const l of library) push(l.name);
     return out.slice(0, 6);
-  }, [history, library, query, settings.searchSuggestionsEnabled, watchHistory]);
+  }, [hasSearched, history, library, query, settings.searchSuggestionsEnabled, watchHistory]);
 
   return (
     <div className="flex h-full flex-col bg-[var(--bg-stage)] text-[var(--text-primary)]">
-      {/* Bold Expressive Heading + Pill Bar */}
+      {/* Bold Expressive Heading + Pill Search Bar */}
       <div
         style={{ paddingTop: 'calc(var(--cs-inset-top, 38px) + 12px)' }}
         className="shrink-0 px-4 pb-2"
       >
-        <h1 className="mb-3 text-[34px] font-black leading-none tracking-tight text-[var(--text-primary)]">
+        <h1 className="font-display mb-3 text-[36px] font-black leading-none tracking-tight text-[var(--text-primary)]">
           Search
         </h1>
         <form
@@ -291,50 +336,62 @@ export function MobileSearchPage() {
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="What do you feel like watching?"
-            className="h-13 w-full rounded-full bg-[var(--bg-control)] pr-20 pl-11 text-[14px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:ring-2 focus:ring-[var(--accent-brand)]/60"
+            className="h-13 w-full rounded-full bg-[var(--bg-control)] pr-12 pl-11 text-[14px] font-medium text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:ring-2 focus:ring-[var(--accent-brand)]/60"
           />
           {query && (
             <button
               type="button"
               onClick={() => setQuery('')}
               aria-label="Clear"
-              className="absolute right-11 rounded-full p-1 text-[var(--text-muted)]"
+              className="absolute right-3 flex h-8 w-8 items-center justify-center rounded-full text-[var(--text-muted)] active:bg-white/10"
             >
-              <X className="h-4 w-4" />
+              <X className="h-4.5 w-4.5" />
             </button>
           )}
-          <button
-            type="button"
-            onClick={() => setFilterSheetOpen(true)}
-            aria-label="Search options"
-            className="absolute right-2 flex h-9 w-9 items-center justify-center rounded-full text-[var(--text-secondary)] active:bg-[var(--bg-control-hover)]"
-          >
-            <SlidersHorizontal className="h-4 w-4" />
-          </button>
         </form>
       </div>
 
-      {/* Results Filter Pills (only shown while searching) */}
+      {/* Connected Segmented Pills + Sort/Filter Row (matches search-results.jpg) */}
       {hasSearched && (
-        <div className="no-scrollbar flex shrink-0 items-center gap-2 overflow-x-auto px-4 pt-1 pb-2.5">
-          {TYPE_CHIPS.map((chip) => {
-            const active =
-              chip.id === 'All' ? selectedTypes.length === 0 : selectedTypes.includes(chip.id);
-            return (
-              <button
-                key={chip.id}
-                type="button"
-                onClick={() => toggleType(chip.id)}
-                className={`shrink-0 rounded-full px-4 py-1.5 text-xs font-bold transition-colors ${
-                  active
-                    ? 'bg-[var(--accent-brand)] text-[var(--accent-brand-fg,#14171C)]'
-                    : 'bg-[var(--bg-control)] text-[var(--text-secondary)]'
-                }`}
-              >
-                {chip.label}
-              </button>
-            );
-          })}
+        <div className="shrink-0 space-y-2.5 px-4 pt-1 pb-2.5">
+          <div className="grid grid-cols-4 gap-1 rounded-full bg-[var(--bg-control)] p-1">
+            {TYPE_CHIPS.map((chip) => {
+              const active = selectedType === chip.id;
+              return (
+                <button
+                  key={chip.id}
+                  type="button"
+                  onClick={() => setSelectedType(chip.id)}
+                  className={`rounded-full py-2 text-xs font-bold transition-colors ${
+                    active
+                      ? 'bg-[#a8c7fa] text-[#0c234d] shadow-sm'
+                      : 'text-[var(--text-secondary)]'
+                  }`}
+                >
+                  {chip.label}
+                </button>
+              );
+            })}
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() =>
+                setSortBy((s) => (s === 'match' ? 'newest' : s === 'newest' ? 'rating' : 'match'))
+              }
+              className="rounded-full bg-[var(--bg-control)] px-4 py-2 text-xs font-bold text-[var(--text-primary)] active:scale-95"
+            >
+              {sortBy === 'match' ? 'Best match ▾' : sortBy === 'newest' ? 'Newest ▾' : 'Top rated ▾'}
+            </button>
+            <button
+              type="button"
+              onClick={() => setFilterSheetOpen(true)}
+              className="inline-flex items-center gap-1.5 rounded-full bg-[var(--bg-control)] px-4 py-2 text-xs font-bold text-[var(--text-primary)] active:scale-95"
+            >
+              <SlidersHorizontal className="h-3.5 w-3.5" />
+              <span>Filters</span>
+            </button>
+          </div>
         </div>
       )}
 
@@ -367,7 +424,6 @@ export function MobileSearchPage() {
           </div>
         ) : !hasSearched ? (
           <div className="space-y-5 pt-2">
-            {/* Compact Recent Search Chips */}
             {history.length > 0 && (
               <div>
                 <div className="mb-2 flex items-center justify-between">
@@ -403,121 +459,145 @@ export function MobileSearchPage() {
               </div>
             )}
 
-            {/* Illustrated "Pick a mood" Genre Grid */}
+            {/* Illustrated "Pick a mood" Cards with REAL blended poster artwork + authentic OFL fonts! */}
             <div>
-              <h2 className="mb-3 text-[20px] font-black tracking-tight text-[var(--text-primary)]">
+              <h2 className="font-display mb-3 text-[21px] font-black tracking-tight text-[var(--text-primary)]">
                 Pick a mood
               </h2>
               <div className="grid grid-cols-2 gap-2.5">
-                {MOOD_CARDS.map((mood) => (
-                  <button
-                    key={mood.id}
-                    type="button"
-                    onClick={() =>
-                      setGenreBrowse({
-                        id: mood.id,
-                        label: mood.label.replace('\n', ' '),
-                        color: mood.color,
-                        mediaType: mood.mediaType,
-                      })
-                    }
-                    style={{ background: mood.gradient }}
-                    className={`relative flex items-end overflow-hidden rounded-[26px] p-4 text-left shadow-lg transition-transform active:scale-[0.97] ${
-                      mood.fullWidth ? 'col-span-2 h-[126px]' : 'h-[106px]'
-                    }`}
-                  >
-                    <div
-                      aria-hidden="true"
-                      className="pointer-events-none absolute -top-6 -right-6 h-24 w-24 rounded-full bg-white/10 blur-xl"
-                    />
-                    <span className={`relative z-10 drop-shadow ${mood.fontClass}`}>
-                      {mood.label}
-                    </span>
-                  </button>
-                ))}
+                {MOOD_CARDS.map((mood) => {
+                  const artUrl = moodArt[mood.id];
+                  return (
+                    <button
+                      key={mood.id}
+                      type="button"
+                      onClick={() =>
+                        setGenreBrowse({
+                          id: mood.id,
+                          label: mood.label.replace('\n', ' '),
+                          color: mood.color,
+                          mediaType: mood.mediaType,
+                        })
+                      }
+                      style={{ backgroundColor: mood.color }}
+                      className={`relative flex items-end overflow-hidden rounded-[26px] p-4 text-left shadow-lg transition-transform active:scale-[0.97] ${
+                        mood.fullWidth ? 'col-span-2 h-[138px]' : 'h-[110px]'
+                      }`}
+                    >
+                      {artUrl && (
+                        <div
+                          aria-hidden="true"
+                          style={{
+                            maskImage: 'linear-gradient(to left, #000 52%, transparent 100%)',
+                            WebkitMaskImage: 'linear-gradient(to left, #000 52%, transparent 100%)',
+                          }}
+                          className="pointer-events-none absolute top-0 right-0 h-full w-[78%]"
+                        >
+                          <ProxiedImage
+                            src={artUrl}
+                            alt=""
+                            className="h-full w-full object-cover object-top opacity-90"
+                          />
+                        </div>
+                      )}
+                      <div
+                        aria-hidden="true"
+                        style={{ background: mood.gradient }}
+                        className="pointer-events-none absolute inset-0"
+                      />
+                      <span
+                        style={{ fontFamily: mood.fontFamily }}
+                        className={`relative z-10 drop-shadow-[0_3px_10px_rgba(0,0,0,0.45)] ${mood.textStyle}`}
+                      >
+                        {mood.label}
+                      </span>
+                    </button>
+                  );
+                })}
               </div>
             </div>
           </div>
-        ) : filteredResults.length === 0 ? (
+        ) : !bestMatch ? (
           <div className="py-20 text-center text-xs text-[var(--text-muted)]">
             No results found for &quot;{query}&quot;.
           </div>
-        ) : settings.advancedSearchGrouped ? (
-          <div className="space-y-5 pt-2">
-            {groupedResults.map(([provName, items]) => (
-              <section key={provName}>
-                <h3 className="mb-2 text-xs font-extrabold uppercase tracking-wider text-[var(--accent-brand)]">
-                  {provName} ({items.length})
-                </h3>
-                <div className={`grid ${getMobilePosterLayout(settings.posterSize).gridColsClass}`}>
-                  {items.map((item, idx) => (
-                    <button
-                      key={`${item.url}-${idx}`}
-                      type="button"
-                      onClick={() => openMediaDetails(item.apiName, item.url, item)}
-                      className="flex flex-col text-left active:scale-[0.97]"
-                    >
-                      <div className="relative aspect-[2/3] w-full overflow-hidden rounded-[18px] bg-[var(--bg-card)]">
-                        <ProxiedImage src={item.posterUrl} alt={item.name} className="h-full w-full object-cover" />
-                      </div>
-                      <p className="mt-1.5 line-clamp-2 text-[11.5px] font-semibold leading-tight text-[var(--text-primary)]">
-                        {item.name}
-                      </p>
-                    </button>
-                  ))}
-                </div>
-              </section>
-            ))}
-          </div>
         ) : (
-          <div className={`grid ${getMobilePosterLayout(settings.posterSize).gridColsClass} pt-2`}>
-            {filteredResults.map((item, idx) => {
-              const badge = settings.showQualityBadges
-                ? resolveQualityBadge(item.quality, item.name, item.url, item.apiName)
-                : null;
-              const yearLabel = settings.showPosterYear
-                ? extractItemYear(item.year, item.name)
-                : null;
-              return (
-                <button
-                  key={`${item.apiName}-${item.url}-${idx}`}
-                  type="button"
-                  onClick={() => openMediaDetails(item.apiName, item.url, item)}
-                  className="flex flex-col text-left active:scale-[0.97]"
-                >
-                  <div className="relative aspect-[2/3] w-full overflow-hidden rounded-[18px] bg-[var(--bg-card)]">
-                    <ProxiedImage src={item.posterUrl} alt={item.name} className="h-full w-full object-cover" />
-                    {badge && (
-                      <span className="keep-dark-overlay absolute top-1.5 left-1.5 rounded-md bg-black/80 px-1.5 py-0.5 text-[9.5px] font-bold text-white">
-                        {badge.label}
-                      </span>
-                    )}
-                    {yearLabel && (
-                      <span className="keep-dark-overlay absolute top-1.5 right-1.5 rounded-md bg-black/75 px-1.5 py-0.5 text-[9.5px] font-semibold text-white">
-                        {yearLabel}
-                      </span>
-                    )}
-                    {!(settings.posterTitleBelow ?? true) && (
-                      <div className="keep-dark-overlay absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/90 via-black/55 to-transparent px-2 pt-5 pb-1.5">
-                        <p className="line-clamp-2 text-[11px] font-semibold leading-tight text-white">
-                          {item.name}
-                        </p>
-                      </div>
-                    )}
-                  </div>
-                  {(settings.posterTitleBelow ?? true) && (
-                    <p className="mt-1.5 line-clamp-2 text-[11.5px] font-semibold leading-tight text-[var(--text-primary)]">
+          <div className="space-y-4 pt-1">
+            {/* Full-Width "Best match" Landscape Hero Card (matches search-results.jpg) */}
+            <button
+              type="button"
+              onClick={() => openMediaDetails(bestMatch.apiName, bestMatch.url, bestMatch)}
+              className="relative block aspect-[16/10] w-full overflow-hidden rounded-[28px] bg-[var(--bg-card)] text-left shadow-xl active:scale-[0.98]"
+            >
+              <ProxiedImage
+                src={bestMatch.posterUrl}
+                alt={bestMatch.name}
+                className="h-full w-full object-cover object-center"
+              />
+              <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/30 to-transparent" />
+              <div className="absolute right-4 bottom-4 left-4">
+                <span className="inline-block rounded-full bg-[#a8c7fa] px-2.5 py-0.5 text-[10.5px] font-black text-[#0c234d]">
+                  Best match
+                </span>
+                <h3 className="font-display mt-1.5 line-clamp-2 text-[24px] font-black leading-tight text-white">
+                  {bestMatch.name}
+                </h3>
+                <p className="mt-0.5 text-xs font-semibold text-white/80">
+                  {[
+                    bestMatch.tvType || 'Movie',
+                    bestMatch.year ? String(bestMatch.year) : null,
+                    bestMatch.rating ? `★ ${bestMatch.rating.toFixed(1)}` : null,
+                  ]
+                    .filter(Boolean)
+                    .join(' · ')}
+                </p>
+              </div>
+            </button>
+
+            <div className={`grid ${getMobilePosterLayout(settings.posterSize).gridColsClass}`}>
+              {restResults.map((item, idx) => {
+                const badge = settings.showQualityBadges
+                  ? resolveQualityBadge(item.quality, item.name, item.url, item.apiName)
+                  : null;
+                const yearLabel = settings.showPosterYear
+                  ? extractItemYear(item.year, item.name)
+                  : null;
+                return (
+                  <button
+                    key={`${item.apiName}-${item.url}-${idx}`}
+                    type="button"
+                    onClick={() => openMediaDetails(item.apiName, item.url, item)}
+                    className="flex flex-col text-left active:scale-[0.97]"
+                  >
+                    <div className="relative aspect-[2/3] w-full overflow-hidden rounded-[20px] bg-[var(--bg-card)]">
+                      <ProxiedImage src={item.posterUrl} alt={item.name} className="h-full w-full object-cover" />
+                      {badge && (
+                        <span className="keep-dark-overlay absolute top-1.5 left-1.5 rounded-md bg-black/80 px-1.5 py-0.5 text-[9.5px] font-bold text-white">
+                          {badge.label}
+                        </span>
+                      )}
+                      {yearLabel && (
+                        <span className="keep-dark-overlay absolute top-1.5 right-1.5 rounded-md bg-black/75 px-1.5 py-0.5 text-[9.5px] font-semibold text-white">
+                          {yearLabel}
+                        </span>
+                      )}
+                    </div>
+                    <p className="mt-1.5 line-clamp-1 text-[12px] font-bold text-[var(--text-primary)]">
                       {item.name}
                     </p>
-                  )}
-                </button>
-              );
-            })}
+                    <p className="text-[10.5px] text-[var(--text-secondary)]">
+                      {item.tvType || 'Movie'}
+                      {item.year ? ` · ${item.year}` : ''}
+                    </p>
+                  </button>
+                );
+              })}
+            </div>
           </div>
         )}
       </div>
 
-      {/* Search Scope & Provider Sheet */}
+      {/* Search Scope Sheet */}
       {filterSheetOpen && (
         <div
           className="fixed inset-0 z-50 flex items-end bg-black/70"
@@ -528,7 +608,7 @@ export function MobileSearchPage() {
             className="liquid-glass-sheet max-h-[75vh] w-full overflow-y-auto rounded-t-[32px] px-4 pt-4 pb-8 text-[var(--text-primary)]"
           >
             <div className="mb-4 flex items-center justify-between">
-              <h3 className="text-base font-extrabold">Search Scope</h3>
+              <h3 className="font-display text-lg font-black">Search Scope</h3>
               <button
                 type="button"
                 onClick={() => setFilterSheetOpen(false)}
@@ -550,7 +630,7 @@ export function MobileSearchPage() {
                   onClick={() => setScope(opt.id)}
                   className={`rounded-2xl py-3 text-xs font-bold ${
                     scope === opt.id
-                      ? 'bg-[var(--accent-brand)] text-[#14171C]'
+                      ? 'bg-[#a8c7fa] text-[#0c234d]'
                       : 'bg-[var(--bg-control)] text-[var(--text-secondary)]'
                   }`}
                 >

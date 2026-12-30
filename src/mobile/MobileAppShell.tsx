@@ -59,6 +59,8 @@ export function MobileAppShell({
     setUpcomingOpen,
     genreBrowse,
     setGenreBrowse,
+    profileModalOpen,
+    setProfileModalOpen,
     notify,
     settings,
     settingsLoaded,
@@ -207,6 +209,10 @@ export function MobileAppShell({
         minimizePlayback();
         return true;
       }
+      if (profileModalOpen) {
+        setProfileModalOpen(false);
+        return true;
+      }
       if (genreBrowse) {
         setGenreBrowse(null);
         return true;
@@ -266,6 +272,8 @@ export function MobileAppShell({
     minimizePlayback,
     genreBrowse,
     setGenreBrowse,
+    profileModalOpen,
+    setProfileModalOpen,
     statsOpen,
     setStatsOpen,
     upcomingOpen,
