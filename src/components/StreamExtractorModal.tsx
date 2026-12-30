@@ -320,9 +320,27 @@ export function StreamExtractorModal({
         finished: false,
       };
 
+      // Resolve IMDb ID if available to query enabled Stremio HTTP add-ons in parallel.
+      const imdbId =
+        externalIds?.imdb ??
+        externalIds?.imdbid ??
+        (mediaUrl.startsWith('cinemeta:') ? mediaUrl.split(':')[2] : null);
+      const stremioPromise: Promise<LoadLinksResult> =
+        imdbId && /^tt\d+/i.test(imdbId.trim())
+          ? api
+              .getStremioStreams({
+                mediaType: tvType || (season != null || episode != null ? 'series' : 'movie'),
+                imdbId: imdbId.trim(),
+                season,
+                episode,
+              })
+              .catch(() => ({ links: [], subtitles: [] }))
+          : Promise.resolve({ links: [], subtitles: [] });
+
       try {
-        const [linksRes, detected] = await Promise.all([
+        const [linksRes, stremioRes, detected] = await Promise.all([
           linksPromise,
+          stremioPromise,
           shouldAutoPlayRef.current
             ? Promise.resolve([] as DetectedPlayer[])
             : api.detectExternalPlayers().catch(() => [] as DetectedPlayer[]),
@@ -335,6 +353,8 @@ export function StreamExtractorModal({
 
         for (const l of linksRes.links ?? []) addLink(l);
         for (const s of linksRes.subtitles ?? []) addSubtitle(s);
+        for (const l of stremioRes.links ?? []) addLink(l);
+        for (const s of stremioRes.subtitles ?? []) addSubtitle(s);
 
         const sortedLinks = sortLinks(discoveredLinks);
         const subtitles = [...discoveredSubtitles];

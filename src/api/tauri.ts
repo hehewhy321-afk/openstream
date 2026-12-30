@@ -12,6 +12,7 @@ import {
   type DiscordPresencePayload,
   type DownloadTask,
   type EnrichedMediaMetadata,
+  type EpisodeReminder,
   type HomePageResponse,
   type InstalledPlugin,
   type LibraryItem,
@@ -29,9 +30,12 @@ import {
   type SearchItem,
   type SitePlugin,
   type SkipSegment,
+  type StarterSyncSummary,
   type StorageStats,
   type StreamMediaInfo,
+  type StremioAddon,
   type SuggestedRepo,
+  type UpcomingRelease,
   type UpdateCheckResult,
   type UserProfile,
   type WatchProgress,
@@ -905,4 +909,71 @@ export async function cleanupOfflineDownloads(watchedTitles?: string[]): Promise
   return call<number>('cleanup_offline_downloads', {
     watchedTitles: watchedTitles ?? null,
   });
+}
+
+// Genre Browse Catalog (Cinemeta)
+export async function getGenreCatalog(
+  genre: string,
+  mediaType: 'movie' | 'series' = 'movie',
+  kidsMode = false,
+): Promise<SearchItem[]> {
+  if (!isTauriEnv()) return [];
+  return call<SearchItem[]>('get_genre_catalog', { genre, mediaType, kidsMode });
+}
+
+// Upcoming Episode Releases & Reminders
+export async function getUpcomingReleases(): Promise<UpcomingRelease[]> {
+  if (!isTauriEnv()) return [];
+  return call<UpcomingRelease[]>('get_upcoming_releases');
+}
+
+export async function listReminders(): Promise<EpisodeReminder[]> {
+  if (!isTauriEnv()) return [];
+  return call<EpisodeReminder[]>('list_reminders');
+}
+
+export async function toggleReminder(reminder: EpisodeReminder): Promise<boolean> {
+  if (!isTauriEnv()) return false;
+  return call<boolean>('toggle_reminder', { reminder });
+}
+
+// Stremio HTTP Add-ons
+export async function listStremioAddons(): Promise<StremioAddon[]> {
+  if (!isTauriEnv()) return [];
+  return call<StremioAddon[]>('list_stremio_addons');
+}
+
+export async function addStremioAddon(url: string): Promise<StremioAddon> {
+  return call<StremioAddon>('add_stremio_addon', { url });
+}
+
+export async function toggleStremioAddon(id: string, enabled: boolean): Promise<void> {
+  return call<void>('toggle_stremio_addon', { id, enabled });
+}
+
+export async function removeStremioAddon(id: string): Promise<void> {
+  return call<void>('remove_stremio_addon', { id });
+}
+
+export async function getStremioStreams(params: {
+  mediaType: string;
+  imdbId: string;
+  season?: number | null;
+  episode?: number | null;
+}): Promise<LoadLinksResult> {
+  if (!isTauriEnv()) return { links: [], subtitles: [] };
+  return call<LoadLinksResult>('get_stremio_streams', {
+    mediaType: params.mediaType,
+    imdbId: params.imdbId,
+    season: params.season ?? null,
+    episode: params.episode ?? null,
+  });
+}
+
+// Starter Source Catalog Sync
+export async function syncStarterCatalog(): Promise<StarterSyncSummary> {
+  if (!isTauriEnv()) {
+    return { reposAdded: 0, reposUpdated: 0, addonsAdded: 0, addonsUpdated: 0, source: 'preview' };
+  }
+  return call<StarterSyncSummary>('sync_starter_catalog');
 }

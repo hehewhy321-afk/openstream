@@ -1230,3 +1230,43 @@ fn test_apply_github_proxy_rewrite() {
     let malformed = "https://raw.githubusercontent.com/only-owner/only-repo";
     assert_eq!(apply_github_proxy(malformed, true), malformed);
 }
+
+#[test]
+fn test_sqlite_stremio_addons_and_reminders() {
+    let db = Database::open_in_memory().unwrap();
+
+    let addon = cs_core::models::StremioAddon {
+        id: "test-sub".into(),
+        name: "Test Subtitles".into(),
+        manifest_url: "https://example.com/manifest.json".into(),
+        description: Some("Subtitle addon".into()),
+        logo: None,
+        version: Some("1.0.0".into()),
+        types: vec!["movie".into(), "series".into()],
+        resources: vec!["subtitles".into()],
+        enabled: true,
+        is_official: false,
+        version_code: 1,
+        added_at: 1000,
+    };
+    db.upsert_stremio_addon(&addon).unwrap();
+    assert_eq!(db.list_stremio_addons().unwrap().len(), 1);
+    db.set_stremio_addon_enabled("test-sub", false).unwrap();
+    assert!(!db.list_stremio_addons().unwrap()[0].enabled);
+    db.delete_stremio_addon("test-sub").unwrap();
+    assert!(db.list_stremio_addons().unwrap().is_empty());
+
+    let rem = cs_core::models::EpisodeReminder {
+        id: "P1::/show".into(),
+        api_name: "P1".into(),
+        media_url: "/show".into(),
+        title: "Test Show".into(),
+        poster_url: None,
+        next_air_date: Some("2027-01-10".into()),
+        created_at: 1000,
+    };
+    assert!(db.toggle_reminder(&rem).unwrap());
+    assert_eq!(db.list_reminders().unwrap().len(), 1);
+    assert!(!db.toggle_reminder(&rem).unwrap());
+    assert!(db.list_reminders().unwrap().is_empty());
+}

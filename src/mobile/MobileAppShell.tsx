@@ -3,13 +3,17 @@ import { ArrowLeft, Delete, Fingerprint, Lock } from 'lucide-react';
 import * as api from '../api/tauri';
 import { OnboardingGuideModal } from '../components/OnboardingGuideModal';
 import { ProfileSwitcherModal } from '../components/ProfileSwitcherModal';
+import { GenreBrowseModal } from '../components/GenreBrowseModal';
+import { ShortOnTimeModal } from '../components/ShortOnTimeModal';
 import { StreamExtractorModal } from '../components/StreamExtractorModal';
 import { SurpriseMeModal } from '../components/SurpriseMeModal';
+import { UpcomingCalendarModal } from '../components/UpcomingCalendarModal';
 import { UpdateModal } from '../components/UpdateModal';
 import { VideoPlayer } from '../components/VideoPlayer';
+import { WatchStatsModal } from '../components/WatchStatsModal';
 import { useApp } from '../context/AppContext';
 import type { NavTab } from '../types/cloudstream';
-import { MobileBottomNav } from './MobileBottomNav';
+import { MiniPlayerStrip, MobileBottomNav } from './MobileBottomNav';
 import { MobileDetailsPage } from './MobileDetailsPage';
 import { MobileDownloadsPage } from './MobileDownloadsPage';
 import { MobileExtensionsPage } from './MobileExtensionsPage';
@@ -41,8 +45,20 @@ export function MobileAppShell({
     resumeTarget,
     closeResumeModal,
     activePlayback,
+    playbackMinimized,
+    minimizePlayback,
     startPlayback,
     closePlayback,
+    surpriseMeOpen,
+    setSurpriseMeOpen,
+    shortOnTimeOpen,
+    setShortOnTimeOpen,
+    statsOpen,
+    setStatsOpen,
+    upcomingOpen,
+    setUpcomingOpen,
+    genreBrowse,
+    setGenreBrowse,
     notify,
     settings,
     settingsLoaded,
@@ -187,8 +203,28 @@ export function MobileAppShell({
         setProfilePickerDismissed(true);
         return true;
       }
-      if (activePlayback) {
-        closePlayback();
+      if (activePlayback && !playbackMinimized) {
+        minimizePlayback();
+        return true;
+      }
+      if (genreBrowse) {
+        setGenreBrowse(null);
+        return true;
+      }
+      if (statsOpen) {
+        setStatsOpen(false);
+        return true;
+      }
+      if (upcomingOpen) {
+        setUpcomingOpen(false);
+        return true;
+      }
+      if (shortOnTimeOpen) {
+        setShortOnTimeOpen(false);
+        return true;
+      }
+      if (surpriseMeOpen) {
+        setSurpriseMeOpen(false);
         return true;
       }
       if (resumeTarget) {
@@ -226,6 +262,18 @@ export function MobileAppShell({
     };
   }, [
     activePlayback,
+    playbackMinimized,
+    minimizePlayback,
+    genreBrowse,
+    setGenreBrowse,
+    statsOpen,
+    setStatsOpen,
+    upcomingOpen,
+    setUpcomingOpen,
+    shortOnTimeOpen,
+    setShortOnTimeOpen,
+    surpriseMeOpen,
+    setSurpriseMeOpen,
     activeTab,
     canGoBack,
     closePlayback,
@@ -254,12 +302,12 @@ export function MobileAppShell({
   return (
     <div
       className={`flex h-screen w-screen flex-col overflow-hidden text-[var(--text-primary)] ${
-        activePlayback ? 'bg-transparent' : 'bg-[var(--bg-stage)]'
+        activePlayback && !playbackMinimized ? 'bg-transparent' : 'bg-[var(--bg-stage)]'
       }`}
     >
       <main
         className={
-          activePlayback ? 'hidden' : 'relative min-h-0 flex-1 overflow-hidden'
+          activePlayback && !playbackMinimized ? 'hidden' : 'relative min-h-0 flex-1 overflow-hidden'
         }
       >
         {mountedTabs.has('home') && (
@@ -289,7 +337,7 @@ export function MobileAppShell({
         )}
         {mountedTabs.has('extensions') && (
           <div className={tabClass('extensions')}>
-            <MobileExtensionsPage onBack={handleSubTabBack} />
+            <MobileExtensionsPage />
           </div>
         )}
         {mountedTabs.has('watch_together') && (
@@ -351,7 +399,15 @@ export function MobileAppShell({
         )}
       </main>
 
-      {!selectedMedia && !activePlayback && <MobileBottomNav />}
+      {!selectedMedia && (!activePlayback || playbackMinimized) && <MobileBottomNav />}
+      {selectedMedia && activePlayback && playbackMinimized && (
+        <div
+          style={{ bottom: 'calc(var(--cs-inset-bottom, 18px) + 12px)' }}
+          className="pointer-events-none fixed inset-x-0 z-40 flex justify-center px-3.5"
+        >
+          <MiniPlayerStrip palette={null} />
+        </div>
+      )}
 
       {resumeTarget && (
         <StreamExtractorModal
@@ -380,11 +436,17 @@ export function MobileAppShell({
           onClose={closePlayback}
           onSessionChange={startPlayback}
           mobileUi
+          minimized={playbackMinimized}
+          onMinimize={minimizePlayback}
         />
       )}
 
       <ProfileSwitcherModal />
       <SurpriseMeModal />
+      <ShortOnTimeModal />
+      <WatchStatsModal />
+      <UpcomingCalendarModal />
+      <GenreBrowseModal />
       <OnboardingGuideModal />
       <UpdateModal />
 

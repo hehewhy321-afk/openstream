@@ -26,11 +26,12 @@ import type {
   RepoPreview,
   RepositoryConfig,
   SitePlugin,
+  StremioAddon,
   SuggestedRepo,
 } from '../types/cloudstream';
 import { extractErrorMessage } from '../utils/format';
 
-type ExtTab = 'installed' | 'browse' | 'repos';
+type ExtTab = 'installed' | 'browse' | 'repos' | 'stremio';
 
 interface MobileExtensionsPageProps {
   onBack?: () => void;
@@ -53,6 +54,10 @@ export function MobileExtensionsPage({ onBack }: MobileExtensionsPageProps) {
   const [installed, setInstalled] = useState<InstalledPlugin[]>([]);
   const [repoPlugins, setRepoPlugins] = useState<SitePlugin[]>([]);
   const [suggestedRepos, setSuggestedRepos] = useState<SuggestedRepo[]>([]);
+  const [stremioAddons, setStremioAddons] = useState<StremioAddon[]>([]);
+  const [stremioInput, setStremioInput] = useState('');
+  const [stremioBusy, setStremioBusy] = useState(false);
+  const [syncingStarter, setSyncingStarter] = useState(false);
   const [updates, setUpdates] = useState<SitePlugin[]>([]);
   const [logs, setLogs] = useState<string[]>([]);
 
@@ -109,13 +114,55 @@ export function MobileExtensionsPage({ onBack }: MobileExtensionsPageProps) {
   }, [notify]);
 
   const loadExtras = useCallback(async () => {
-    const [sug, logLines] = await Promise.all([
+    const [sug, logLines, addons] = await Promise.all([
       api.fetchSuggestedRepos().catch(() => [] as SuggestedRepo[]),
       api.getRuntimeLogs().catch(() => [] as string[]),
+      api.listStremioAddons().catch(() => [] as StremioAddon[]),
     ]);
     setSuggestedRepos(sug);
     setLogs(logLines);
+    setStremioAddons(addons);
   }, []);
+
+  const handleAddStremio = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const raw = stremioInput.trim();
+    if (!raw) return;
+    setStremioBusy(true);
+    try {
+      const added = await api.addStremioAddon(raw);
+      setStremioInput('');
+      notify(`Added Stremio add-on: ${added.name}`, 'success');
+      await loadExtras();
+    } catch (err) {
+      notify(extractErrorMessage(err), 'error');
+    } finally {
+      setStremioBusy(false);
+    }
+  };
+
+  const handleSyncStarter = async () => {
+    setSyncingStarter(true);
+    try {
+      const summary = await api.syncStarterCatalog();
+      const total =
+        summary.reposAdded +
+        summary.reposUpdated +
+        summary.addonsAdded +
+        summary.addonsUpdated;
+      notify(
+        total > 0
+          ? `Synced ${total} starter source update${total === 1 ? '' : 's'} (${summary.source})`
+          : `Starter catalog is up to date (${summary.source})`,
+        'success',
+      );
+      await Promise.all([loadAll(), loadExtras()]);
+    } catch (err) {
+      notify(extractErrorMessage(err), 'error');
+    } finally {
+      setSyncingStarter(false);
+    }
+  };
 
   useEffect(() => {
     void loadAll();
@@ -385,12 +432,8 @@ export function MobileExtensionsPage({ onBack }: MobileExtensionsPageProps) {
     <div className="flex h-full flex-col bg-[var(--bg-stage)] text-[var(--text-primary)]">
       {/* Native Top Bar */}
       <div
-        style={
-          onBack
-            ? { paddingTop: 'calc(var(--cs-inset-top, 38px) + 10px)' }
-            : undefined
-        }
-        className="flex shrink-0 items-center justify-between border-b border-[var(--border-hairline)] bg-[var(--bg-sidebar)] px-3 pb-3 pt-3"
+        style={{ paddingTop: 'calc(var(--cs-inset-top, 38px) + 10px)' }}
+        className="flex shrink-0 items-center justify-between border-b border-[var(--border-hairline)] bg-[var(--bg-sidebar)] px-4 pb-3"
       >
         <div className="flex min-w-0 items-center gap-2">
           {onBack && (
@@ -436,19 +479,20 @@ export function MobileExtensionsPage({ onBack }: MobileExtensionsPageProps) {
 
       {/* Segmented Control */}
       <div className="shrink-0 px-3.5 pt-3 pb-2">
-        <div className="grid grid-cols-3 gap-1 rounded-2xl bg-[var(--bg-card)] p-1 ring-1 ring-[var(--border-hairline)]">
+        <div className="grid grid-cols-4 gap-1 rounded-2xl bg-[var(--bg-card)] p-1 ring-1 ring-[var(--border-hairline)]">
           {(
             [
-              ['installed', `Installed (${installed.length})`],
-              ['browse', `Browse (${repoPlugins.length})`],
-              ['repos', `Repos (${repos.length})`],
+              ['installed', `Installed`],
+              ['browse', `Browse`],
+              ['repos', `Repos`],
+              ['stremio', `Stremio`],
             ] as Array<[ExtTab, string]>
           ).map(([id, label]) => (
             <button
               key={id}
               type="button"
               onClick={() => setTab(id)}
-              className={`rounded-xl py-2 text-xs font-semibold transition-colors ${
+              className={`rounded-xl py-2 text-[11px] font-bold transition-colors ${
                 tab === id
                   ? 'bg-[var(--accent-brand)] text-[#14171C] shadow'
                   : 'text-[var(--text-secondary)] active:text-[var(--text-primary)]'
@@ -461,7 +505,7 @@ export function MobileExtensionsPage({ onBack }: MobileExtensionsPageProps) {
       </div>
 
       {/* Search bar for Installed & Browse */}
-      {tab !== 'repos' && (
+      {(tab === 'installed' || tab === 'browse') && (
         <div className="shrink-0 space-y-2 px-3.5 pb-2.5">
           <div className="relative">
             <Search className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-[var(--text-muted)]" />
@@ -506,7 +550,7 @@ export function MobileExtensionsPage({ onBack }: MobileExtensionsPageProps) {
       )}
 
       {/* Main Content */}
-      <div className="flex-1 overflow-y-auto px-3.5 pb-28">
+      <div className="flex-1 overflow-y-auto px-3.5 pb-32">
         {loading ? (
           <div className="flex flex-col items-center justify-center py-20 text-[var(--text-secondary)]">
             <Loader2 className="mb-2 h-7 w-7 animate-spin text-[var(--accent-brand)]" />
@@ -828,6 +872,109 @@ export function MobileExtensionsPage({ onBack }: MobileExtensionsPageProps) {
                 </div>
               )}
             </section>
+          </div>
+        )}
+
+        {/* Stremio HTTP Add-ons Tab */}
+        {tab === 'stremio' && (
+          <div className="space-y-4 pb-32">
+            <form
+              onSubmit={(e) => void handleAddStremio(e)}
+              className="rounded-2xl bg-[var(--bg-card)] p-3.5 ring-1 ring-[var(--border-hairline)]"
+            >
+              <p className="text-xs font-bold text-[var(--text-primary)]">
+                Add Stremio HTTP Add-on
+              </p>
+              <p className="mt-0.5 text-[11px] text-[var(--text-secondary)]">
+                Paste a `stremio://` or `https://.../manifest.json` URL (direct HTTP/HLS &amp; subtitles).
+              </p>
+              <div className="mt-2.5 flex gap-2">
+                <input
+                  type="text"
+                  value={stremioInput}
+                  onChange={(e) => setStremioInput(e.target.value)}
+                  placeholder="https://.../manifest.json"
+                  className="h-10 min-w-0 flex-1 rounded-xl bg-[var(--bg-control)] px-3 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:ring-1 focus:ring-[var(--accent-brand)]"
+                />
+                <button
+                  type="submit"
+                  disabled={stremioBusy || !stremioInput.trim()}
+                  className="shrink-0 rounded-xl bg-[var(--accent-brand)] px-4 text-xs font-bold text-[#14171C] disabled:opacity-50"
+                >
+                  {stremioBusy ? 'Adding...' : 'Add'}
+                </button>
+              </div>
+            </form>
+
+            <button
+              type="button"
+              disabled={syncingStarter}
+              onClick={() => void handleSyncStarter()}
+              className="inline-flex w-full items-center justify-center gap-2 rounded-2xl bg-[var(--bg-card)] py-3 text-xs font-bold text-[var(--text-primary)] ring-1 ring-[var(--border-hairline)] active:bg-[var(--bg-control)] disabled:opacity-60"
+            >
+              <RefreshCw className={`h-3.5 w-3.5 text-[var(--accent-brand)] ${syncingStarter ? 'animate-spin' : ''}`} />
+              Sync Starter Catalog
+            </button>
+
+            <div className="space-y-2">
+              {stremioAddons.length === 0 ? (
+                <p className="py-12 text-center text-xs text-[var(--text-muted)]">
+                  No Stremio add-ons installed yet. Tap Sync Starter Catalog or paste a manifest URL above.
+                </p>
+              ) : (
+                stremioAddons.map((addon) => (
+                  <div
+                    key={addon.id}
+                    className="flex items-center justify-between gap-3 rounded-2xl bg-[var(--bg-card)] p-3.5 ring-1 ring-[var(--border-hairline)]"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-1.5">
+                        <p className="truncate text-sm font-semibold text-[var(--text-primary)]">
+                          {addon.name}
+                        </p>
+                        {addon.isOfficial && (
+                          <span className="rounded-full bg-[var(--accent-brand-soft)] px-2 py-0.5 text-[9.5px] font-bold text-[var(--accent-brand)]">
+                            Starter
+                          </span>
+                        )}
+                      </div>
+                      <p className="mt-0.5 line-clamp-1 text-[11px] text-[var(--text-secondary)]">
+                        {addon.description || addon.manifestUrl}
+                      </p>
+                    </div>
+                    <div className="flex shrink-0 items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          void api
+                            .toggleStremioAddon(addon.id, !addon.enabled)
+                            .then(() => loadExtras())
+                        }
+                        className={`rounded-full px-3 py-1.5 text-[11px] font-bold ${
+                          addon.enabled
+                            ? 'bg-emerald-500/15 text-emerald-400'
+                            : 'bg-[var(--bg-control)] text-[var(--text-muted)]'
+                        }`}
+                      >
+                        {addon.enabled ? 'On' : 'Off'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          void api
+                            .removeStremioAddon(addon.id)
+                            .then(() => loadExtras())
+                        }
+                        aria-label={`Remove ${addon.name}`}
+                        className="flex h-8 w-8 items-center justify-center rounded-full bg-rose-500/12 text-rose-400"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
           </div>
         )}
       </div>

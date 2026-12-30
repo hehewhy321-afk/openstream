@@ -21,7 +21,7 @@ use uuid::Uuid;
 use crate::metadata::MetadataCache;
 use crate::native_player::NativePlayerController;
 
-const DEFAULT_HTTP_USER_AGENT: &str = "OpenStream/1.1.0";
+const DEFAULT_HTTP_USER_AGENT: &str = "OpenStream/2.0.0";
 
 /// Startup progress state exposed to the frontend via `get_runtime_boot_state`
 /// and `"runtime-status"` events.
@@ -171,6 +171,7 @@ impl AppState {
             Ok(bridge) => {
                 self.set_boot_state("loading_plugins", "Loading installed extensions...", 92);
                 self.seed_default_repo_if_needed().await;
+                self.sync_starter_catalog_on_boot();
                 self.load_enabled_plugins(&bridge).await;
                 let _ = self.emit_plugins_loaded().await;
                 self.set_boot_state("ready", "Ready", 100);
@@ -178,6 +179,7 @@ impl AppState {
             Err(err) => {
                 warn!("Android ART extension runtime could not connect on boot (non-fatal): {err}");
                 self.seed_default_repo_if_needed().await;
+                self.sync_starter_catalog_on_boot();
                 let _ = self.emit_plugins_loaded().await;
                 self.set_boot_state("error", &friendly_startup_error(&err), 0);
             }
@@ -305,6 +307,34 @@ impl AppState {
         } else {
             info!("Seeded default repository '{}'", repo.name);
         }
+    }
+
+    /// Reconciles the bundled `starter-sources.json` immediately and checks GitHub in the background.
+    fn sync_starter_catalog_on_boot(&self) {
+        let bundled = cs_core::starter_catalog::load_bundled_starter_catalog();
+        if let Err(err) =
+            cs_core::starter_catalog::reconcile_starter_catalog(&self.db, &bundled, "bundled")
+        {
+            warn!("Failed reconciling bundled starter catalog: {err}");
+        }
+        let db = Arc::clone(&self.db);
+        let client = self.http_client();
+        let use_proxy = self
+            .db
+            .get_settings()
+            .map(|s| s.use_github_proxy)
+            .unwrap_or(false);
+        tauri::async_runtime::spawn(async move {
+            if let Some(remote) =
+                cs_core::starter_catalog::fetch_remote_starter_catalog(&client, use_proxy).await
+            {
+                if let Err(err) =
+                    cs_core::starter_catalog::reconcile_starter_catalog(&db, &remote, "remote")
+                {
+                    warn!("Failed reconciling remote starter catalog: {err}");
+                }
+            }
+        });
     }
 
     /// Returns a cloned `reqwest::Client` configured with current network settings.

@@ -1,6 +1,6 @@
 use crate::models::{
-    AppSettings, BackupBundle, CollectionEntry, CustomCollection, DownloadTask, InstalledPlugin,
-    LibraryItem, RepositoryConfig, UserProfile, WatchProgress,
+    AppSettings, BackupBundle, CollectionEntry, CustomCollection, DownloadTask, EpisodeReminder,
+    InstalledPlugin, LibraryItem, RepositoryConfig, StremioAddon, UserProfile, WatchProgress,
 };
 pub use crate::paths::{clear_dex_cache, compute_storage_stats};
 use anyhow::{anyhow, Context, Result};
@@ -154,6 +154,31 @@ impl Database {
                 items_json TEXT NOT NULL DEFAULT '[]',
                 created_at INTEGER NOT NULL,
                 updated_at INTEGER NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS stremio_addons (
+                id TEXT PRIMARY KEY,
+                name TEXT NOT NULL,
+                manifest_url TEXT NOT NULL UNIQUE,
+                description TEXT,
+                logo TEXT,
+                version TEXT,
+                types_json TEXT NOT NULL DEFAULT '[]',
+                resources_json TEXT NOT NULL DEFAULT '[]',
+                enabled INTEGER NOT NULL DEFAULT 1,
+                is_official INTEGER NOT NULL DEFAULT 0,
+                version_code INTEGER NOT NULL DEFAULT 1,
+                added_at INTEGER NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS reminders (
+                id TEXT PRIMARY KEY,
+                api_name TEXT NOT NULL,
+                media_url TEXT NOT NULL,
+                title TEXT NOT NULL,
+                poster_url TEXT,
+                next_air_date TEXT,
+                created_at INTEGER NOT NULL
             );
             ",
         )
@@ -862,6 +887,149 @@ impl Database {
         Ok(())
     }
 
+    // --- Stremio Add-ons ---
+
+    pub fn list_stremio_addons(&self) -> Result<Vec<StremioAddon>> {
+        let conn = self
+            .conn
+            .lock()
+            .map_err(|e| anyhow!("DB lock poisoned: {e}"))?;
+        let mut stmt = conn.prepare(
+            "SELECT id, name, manifest_url, description, logo, version, types_json,
+                    resources_json, enabled, is_official, version_code, added_at
+             FROM stremio_addons ORDER BY is_official DESC, added_at DESC, name ASC",
+        )?;
+        let rows = stmt.query_map([], map_stremio_addon_row)?;
+        let mut out = Vec::new();
+        for r in rows {
+            out.push(r?);
+        }
+        Ok(out)
+    }
+
+    pub fn upsert_stremio_addon(&self, addon: &StremioAddon) -> Result<()> {
+        let conn = self
+            .conn
+            .lock()
+            .map_err(|e| anyhow!("DB lock poisoned: {e}"))?;
+        let types_json = serde_json::to_string(&addon.types)?;
+        let resources_json = serde_json::to_string(&addon.resources)?;
+        conn.execute(
+            "INSERT INTO stremio_addons (
+                id, name, manifest_url, description, logo, version, types_json,
+                resources_json, enabled, is_official, version_code, added_at
+             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)
+             ON CONFLICT(manifest_url) DO UPDATE SET
+                id = excluded.id,
+                name = excluded.name,
+                description = excluded.description,
+                logo = excluded.logo,
+                version = excluded.version,
+                types_json = excluded.types_json,
+                resources_json = excluded.resources_json,
+                enabled = excluded.enabled,
+                is_official = excluded.is_official,
+                version_code = excluded.version_code,
+                added_at = excluded.added_at",
+            params![
+                addon.id,
+                addon.name,
+                addon.manifest_url,
+                addon.description,
+                addon.logo,
+                addon.version,
+                types_json,
+                resources_json,
+                if addon.enabled { 1 } else { 0 },
+                if addon.is_official { 1 } else { 0 },
+                addon.version_code,
+                addon.added_at,
+            ],
+        )?;
+        Ok(())
+    }
+
+    pub fn set_stremio_addon_enabled(&self, id: &str, enabled: bool) -> Result<()> {
+        let conn = self
+            .conn
+            .lock()
+            .map_err(|e| anyhow!("DB lock poisoned: {e}"))?;
+        conn.execute(
+            "UPDATE stremio_addons SET enabled = ?1 WHERE id = ?2 OR manifest_url = ?2",
+            params![if enabled { 1 } else { 0 }, id],
+        )?;
+        Ok(())
+    }
+
+    pub fn delete_stremio_addon(&self, id: &str) -> Result<()> {
+        let conn = self
+            .conn
+            .lock()
+            .map_err(|e| anyhow!("DB lock poisoned: {e}"))?;
+        conn.execute(
+            "DELETE FROM stremio_addons WHERE id = ?1 OR manifest_url = ?1",
+            params![id],
+        )?;
+        Ok(())
+    }
+
+    // --- Episode Reminders ---
+
+    pub fn list_reminders(&self) -> Result<Vec<EpisodeReminder>> {
+        let conn = self
+            .conn
+            .lock()
+            .map_err(|e| anyhow!("DB lock poisoned: {e}"))?;
+        let mut stmt = conn.prepare(
+            "SELECT id, api_name, media_url, title, poster_url, next_air_date, created_at
+             FROM reminders ORDER BY COALESCE(next_air_date, '9999-12-31') ASC, title ASC",
+        )?;
+        let rows = stmt.query_map([], |row| {
+            Ok(EpisodeReminder {
+                id: row.get(0)?,
+                api_name: row.get(1)?,
+                media_url: row.get(2)?,
+                title: row.get(3)?,
+                poster_url: row.get(4)?,
+                next_air_date: row.get(5)?,
+                created_at: row.get(6)?,
+            })
+        })?;
+        let mut out = Vec::new();
+        for r in rows {
+            out.push(r?);
+        }
+        Ok(out)
+    }
+
+    pub fn toggle_reminder(&self, reminder: &EpisodeReminder) -> Result<bool> {
+        let conn = self
+            .conn
+            .lock()
+            .map_err(|e| anyhow!("DB lock poisoned: {e}"))?;
+        let deleted = conn.execute(
+            "DELETE FROM reminders WHERE id = ?1 OR (api_name = ?2 AND media_url = ?3)",
+            params![reminder.id, reminder.api_name, reminder.media_url],
+        )?;
+        if deleted > 0 {
+            return Ok(false);
+        }
+        conn.execute(
+            "INSERT INTO reminders (id, api_name, media_url, title, poster_url, next_air_date, created_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            params![
+                reminder.id,
+                reminder.api_name,
+                reminder.media_url,
+                reminder.title,
+                reminder.poster_url,
+                reminder.next_air_date,
+                reminder.created_at,
+            ],
+        )?;
+        Ok(true)
+    }
+
     // --- Settings ---
 
     pub fn get_settings(&self) -> Result<AppSettings> {
@@ -1030,5 +1198,28 @@ fn map_installed_plugin_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Install
         tv_types,
         language: row.get(11)?,
         installed_at: row.get(12)?,
+    })
+}
+
+fn map_stremio_addon_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<StremioAddon> {
+    let types_json: String = row.get(6)?;
+    let resources_json: String = row.get(7)?;
+    let types: Vec<String> = serde_json::from_str(&types_json).unwrap_or_default();
+    let resources: Vec<String> = serde_json::from_str(&resources_json).unwrap_or_default();
+    let enabled_int: i64 = row.get(8)?;
+    let official_int: i64 = row.get(9)?;
+    Ok(StremioAddon {
+        id: row.get(0)?,
+        name: row.get(1)?,
+        manifest_url: row.get(2)?,
+        description: row.get(3)?,
+        logo: row.get(4)?,
+        version: row.get(5)?,
+        types,
+        resources,
+        enabled: enabled_int != 0,
+        is_official: official_int != 0,
+        version_code: row.get(10)?,
+        added_at: row.get(11)?,
     })
 }

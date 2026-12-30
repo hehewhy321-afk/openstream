@@ -15,6 +15,14 @@ import {
   truncateTitle,
 } from '../utils/streamHelpers';
 import { pickBestStreamIndexForSpeed } from '../utils/stream';
+import { buildPaletteFromRgb } from '../utils/artworkColor';
+import {
+  computeMatchPercent,
+  computeWatchStats,
+  filterShortOnTimeItems,
+  normalizeStremioUrl,
+  pickNextFailoverIndex,
+} from '../utils/watchStats';
 import type { StreamLink } from '../types/cloudstream';
 
 describe('isLocalMediaPath', () => {
@@ -239,5 +247,128 @@ describe('extractItemYear', () => {
     expect(extractItemYear(undefined, 'Show [2025] S01')).toBe(2025);
     expect(extractItemYear(null, 'No Year Here')).toBeNull();
     expect(extractItemYear(1800, 'Invalid')).toBeNull();
+  });
+});
+
+describe('v2.0.0 expressive helpers', () => {
+  it('buildPaletteFromRgb creates dark backdrop, pastel accent, and WCAG contrast fg', () => {
+    const p = buildPaletteFromRgb(34, 139, 84);
+    expect(p.bg).toMatch(/^#[0-9a-f]{6}$/i);
+    expect(p.accent).toMatch(/^#[0-9a-f]{6}$/i);
+    expect(['#111827', '#FFFFFF']).toContain(p.accentFg);
+    expect(p.isDark).toBe(true);
+  });
+
+  it('computeWatchStats totals hours, weekly secs, streak, and top title', () => {
+    const now = 1_760_000_000;
+    const stats = computeWatchStats(
+      [
+        {
+          id: '1',
+          apiName: 'P1',
+          mediaUrl: '/a',
+          episodeData: 'e1',
+          title: 'Dune',
+          positionSecs: 3600,
+          durationSecs: 7200,
+          updatedAt: now - 3600,
+        },
+        {
+          id: '2',
+          apiName: 'P1',
+          mediaUrl: '/b',
+          episodeData: 'e2',
+          title: 'Apothecary Diaries',
+          season: 1,
+          episode: 2,
+          positionSecs: 1800,
+          durationSecs: 1800,
+          updatedAt: now - 86_400,
+        },
+      ],
+      [
+        {
+          id: 'lib1',
+          apiName: 'P1',
+          url: '/b',
+          name: 'Apothecary Diaries',
+          tvType: 'Anime',
+          status: 'completed',
+          updatedAt: now,
+        },
+      ],
+      now,
+    );
+    expect(stats.totalSeconds).toBe(5400);
+    expect(stats.weeklySeconds).toBe(5400);
+    expect(stats.completedCount).toBe(1);
+    expect(stats.streakDays).toBeGreaterThanOrEqual(2);
+    expect(stats.topTitle).toBe('Dune');
+    expect(stats.typeBreakdown.length).toBeGreaterThan(0);
+  });
+
+  it('filterShortOnTimeItems filters resume remaining time and full movies', () => {
+    const res = filterShortOnTimeItems(
+      40,
+      [
+        {
+          id: '1',
+          apiName: 'P1',
+          mediaUrl: '/a',
+          episodeData: 'e1',
+          title: 'Quick Ep',
+          positionSecs: 600,
+          durationSecs: 1800,
+          updatedAt: 1,
+        },
+        {
+          id: '2',
+          apiName: 'P1',
+          mediaUrl: '/b',
+          episodeData: 'e2',
+          title: 'Long Movie',
+          positionSecs: 0,
+          durationSecs: 7200,
+          updatedAt: 2,
+        },
+      ],
+      [
+        { name: 'Ep Show', url: '/s', apiName: 'P1', tvType: 'TvSeries' },
+        { name: 'Feature Film', url: '/m', apiName: 'P1', tvType: 'Movie' },
+      ],
+    );
+    expect(res.resumeMatches.map((r) => r.item.title)).toEqual(['Quick Ep']);
+    expect(res.movieMatches.map((m) => m.name)).toEqual(['Ep Show']);
+  });
+
+  it('computeMatchPercent returns bounded percentage and reason', () => {
+    const { pct, reason } = computeMatchPercent(
+      { name: 'Interstellar', url: '/i', apiName: 'P1', tvType: 'Movie', rating: 8.7 },
+      [],
+      [],
+    );
+    expect(pct).toBeGreaterThanOrEqual(64);
+    expect(pct).toBeLessThanOrEqual(98);
+    expect(reason).toBeTruthy();
+  });
+
+  it('pickNextFailoverIndex skips failed, current, torrent, and DRM links', () => {
+    const links = [
+      { url: 'https://dead.example/1.mp4', linkType: 'Video' },
+      { url: 'magnet:?xt=urn:btih:abc', linkType: 'Magnet' },
+      { url: 'https://drm.example/2.mpd', linkType: 'Dash', isDrm: true },
+      { url: 'https://live.example/3.m3u8', linkType: 'M3u8' },
+    ];
+    expect(pickNextFailoverIndex(links, new Set(['https://dead.example/1.mp4']), 0)).toBe(3);
+    expect(pickNextFailoverIndex(links, new Set(['https://live.example/3.m3u8']), 0)).toBe(-1);
+  });
+
+  it('normalizeStremioUrl converts stremio:// and bare origins to manifest.json', () => {
+    expect(normalizeStremioUrl('stremio://opensubtitles-v3.strem.io/manifest.json')).toBe(
+      'https://opensubtitles-v3.strem.io/manifest.json',
+    );
+    expect(normalizeStremioUrl('https://example.org/addon/')).toBe(
+      'https://example.org/addon/manifest.json',
+    );
   });
 });

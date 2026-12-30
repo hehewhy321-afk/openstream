@@ -3,8 +3,8 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use cs_core::models::{
-    ActorBioResult, EnrichedActor, EnrichedMediaMetadata, HomePageResponse, HomePageSection,
-    RecommendationShelf, SearchItem, SkipSegment,
+    ActorBioResult, EnrichedActor, EnrichedMediaMetadata, EpisodeReminder, HomePageResponse,
+    HomePageSection, LibraryItem, RecommendationShelf, SearchItem, SkipSegment, UpcomingRelease,
 };
 use serde::Deserialize;
 use tracing::{debug, warn};
@@ -30,6 +30,8 @@ pub struct MetadataCache {
     skip_segments: Mutex<HashMap<String, CacheEntry<Vec<SkipSegment>>>>,
     unified_home: Mutex<HashMap<String, CacheEntry<HomePageResponse>>>,
     smart_recs: Mutex<HashMap<String, CacheEntry<Vec<RecommendationShelf>>>>,
+    genre_catalog: Mutex<HashMap<String, CacheEntry<Vec<SearchItem>>>>,
+    upcoming: Mutex<HashMap<String, CacheEntry<Vec<UpcomingRelease>>>>,
 }
 
 impl MetadataCache {
@@ -2595,6 +2597,224 @@ pub async fn get_smart_recommendations_cached(
     }
 
     shelves
+}
+
+/// Fetches a genre-filtered discovery catalog from Cinemeta with 30-min caching.
+pub async fn get_genre_catalog_cached(
+    client: &reqwest::Client,
+    cache: &MetadataCache,
+    genre: &str,
+    media_type: &str,
+    kids_mode: bool,
+) -> Vec<SearchItem> {
+    let clean_genre = genre.trim();
+    let normalized_type = if media_type.eq_ignore_ascii_case("series")
+        || media_type.eq_ignore_ascii_case("tvseries")
+        || media_type.eq_ignore_ascii_case("anime")
+    {
+        "series"
+    } else {
+        "movie"
+    };
+    let effective_genre = if clean_genre.eq_ignore_ascii_case("anime") {
+        "Animation"
+    } else {
+        clean_genre
+    };
+    let key = format!(
+        "{}|{}|{}",
+        effective_genre.to_ascii_lowercase(),
+        normalized_type,
+        kids_mode
+    );
+    {
+        let now = Instant::now();
+        let mut guard = cache
+            .genre_catalog
+            .lock()
+            .unwrap_or_else(|p| p.into_inner());
+        if let Some(entry) = guard.get(&key) {
+            if entry.expires_at > now {
+                return entry.value.clone();
+            }
+        }
+        guard.remove(&key);
+    }
+
+    let items = if let Some((_, _, raw)) = fetch_genre_shelf(
+        client,
+        normalized_type,
+        effective_genre,
+        effective_genre.to_string(),
+        String::new(),
+        kids_mode,
+    )
+    .await
+    {
+        raw
+    } else {
+        Vec::new()
+    };
+
+    if !items.is_empty() {
+        let mut guard = cache
+            .genre_catalog
+            .lock()
+            .unwrap_or_else(|p| p.into_inner());
+        guard.insert(
+            key,
+            CacheEntry {
+                value: items.clone(),
+                expires_at: Instant::now() + UNIFIED_HOME_TTL,
+            },
+        );
+    }
+    items
+}
+
+#[derive(Deserialize)]
+struct TvMazeUpcomingShow {
+    #[serde(default)]
+    network: Option<TvMazeNetwork>,
+    #[serde(default)]
+    web_channel: Option<TvMazeNetwork>,
+    #[serde(rename = "_embedded", default)]
+    embedded: Option<TvMazeUpcomingEmbedded>,
+}
+
+#[derive(Deserialize)]
+struct TvMazeNetwork {
+    name: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct TvMazeUpcomingEmbedded {
+    nextepisode: Option<TvMazeNextEpisode>,
+}
+
+#[derive(Deserialize)]
+struct TvMazeNextEpisode {
+    name: Option<String>,
+    season: Option<i32>,
+    number: Option<i32>,
+    airdate: Option<String>,
+}
+
+/// Fetches upcoming episode air dates from TVMaze for series in the user's Library (6h TTL cache).
+pub async fn get_upcoming_releases_cached(
+    client: &reqwest::Client,
+    cache: &MetadataCache,
+    library: &[LibraryItem],
+    reminders: &[EpisodeReminder],
+) -> Vec<UpcomingRelease> {
+    let series_items: Vec<LibraryItem> = library
+        .iter()
+        .filter(|it| {
+            let t = it.tv_type.as_deref().unwrap_or("").to_ascii_lowercase();
+            t.contains("series") || t.contains("tv") || t.contains("anime") || t.contains("drama")
+        })
+        .take(15)
+        .cloned()
+        .collect();
+
+    let reminder_keys: HashSet<String> = reminders
+        .iter()
+        .map(|r| format!("{}::{}", r.api_name, r.media_url))
+        .collect();
+
+    let cache_key = series_items
+        .iter()
+        .map(|it| format!("{}::{}", it.api_name, it.url))
+        .collect::<Vec<_>>()
+        .join("|");
+
+    let cached_opt = {
+        let now = Instant::now();
+        let mut guard = cache.upcoming.lock().unwrap_or_else(|p| p.into_inner());
+        if let Some(entry) = guard.get(&cache_key) {
+            if entry.expires_at > now {
+                Some(entry.value.clone())
+            } else {
+                guard.remove(&cache_key);
+                None
+            }
+        } else {
+            None
+        }
+    };
+
+    let mut releases = if let Some(mut cached) = cached_opt {
+        for r in &mut cached {
+            r.reminded = reminder_keys.contains(&format!("{}::{}", r.api_name, r.media_url));
+        }
+        return cached;
+    } else {
+        Vec::new()
+    };
+
+    let mut tasks = tokio::task::JoinSet::new();
+    for item in series_items {
+        let client = client.clone();
+        tasks.spawn(async move {
+            let q = clean_title(&item.name);
+            if q.is_empty() {
+                return None;
+            }
+            let url = format!(
+                "https://api.tvmaze.com/singlesearch/shows?q={}&embed=nextepisode",
+                percent_encode(&q)
+            );
+            let resp = client.get(&url).timeout(REQUEST_TIMEOUT).send().await.ok()?;
+            if !resp.status().is_success() {
+                return None;
+            }
+            let show: TvMazeUpcomingShow = resp.json().await.ok()?;
+            let next_ep = show.embedded.and_then(|e| e.nextepisode);
+            let network = show
+                .network
+                .and_then(|n| n.name)
+                .or_else(|| show.web_channel.and_then(|n| n.name));
+            Some(UpcomingRelease {
+                api_name: item.api_name,
+                media_url: item.url,
+                title: item.name,
+                poster_url: item.poster_url,
+                next_episode_name: next_ep.as_ref().and_then(|e| e.name.clone()),
+                season: next_ep.as_ref().and_then(|e| e.season),
+                episode: next_ep.as_ref().and_then(|e| e.number),
+                air_date: next_ep.as_ref().and_then(|e| e.airdate.clone()),
+                network,
+                reminded: false,
+            })
+        });
+    }
+
+    while let Some(res) = tasks.join_next().await {
+        if let Ok(Some(mut rel)) = res {
+            rel.reminded =
+                reminder_keys.contains(&format!("{}::{}", rel.api_name, rel.media_url));
+            releases.push(rel);
+        }
+    }
+
+    releases.sort_by(|a, b| {
+        let ad = a.air_date.as_deref().unwrap_or("9999-12-31");
+        let bd = b.air_date.as_deref().unwrap_or("9999-12-31");
+        ad.cmp(bd).then_with(|| a.title.cmp(&b.title))
+    });
+
+    if !releases.is_empty() {
+        let mut guard = cache.upcoming.lock().unwrap_or_else(|p| p.into_inner());
+        guard.insert(
+            cache_key,
+            CacheEntry {
+                value: releases.clone(),
+                expires_at: Instant::now() + BIO_CACHE_TTL,
+            },
+        );
+    }
+
+    releases
 }
 
 #[cfg(test)]

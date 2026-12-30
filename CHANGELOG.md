@@ -1,5 +1,31 @@
 # Changelog
 
+## 2.0.0 — Expressive Redesign, APK Shrink, Mini-Player, Watch Stats, Smart Downloads & Stremio Sources
+
+### Added
+- **Dynamic Artwork Color Engine (`src/utils/artworkColor.ts`)**: Extracts dominant poster hues (via local image proxy + 24×24 canvas clustering with LRU cache) to dynamically tint **Home**, **Details**, **Can't Decide?**, and the **Floating Mini-Player**, toggleable under **Settings → Layout & Look → Dynamic Artwork Tinting**.
+- **Expressive UI Redesign & 4-Tab Capsule Dock**:
+  - Streamlined floating capsule navigation dock with 4 primary tabs (**Home**, **Search**, **Sources**, **Your stuff**) featuring an expanding active pill.
+  - **Home Screen**: Full-bleed hero with artwork tint, top brand header with **Stats**, **Upcoming**, and **Settings** circular pills, stacked **Pick up where you left off** cards with 12-petal scalloped play badges, **`can't decide?`** & **`short on time?`** discovery cards, **You might love these** (`XX% match` badges), **Top 10 this week** ranked shelf, and automatic Discover catalog fallback when no `.cs3` plugins are installed yet.
+  - **Details Screen**: Full-bleed vertical artwork dissolving into the dynamic artwork palette, giant pastel Resume/Watch pill with embedded progress bar, circular action row (**Save**, **Download**, **Seen it**, **Trailer**, **Cast**), and animated wavy episode progress bars (`WavyProgressBar`).
+  - **Search Screen ("Pick a mood")**: Expressive search header + illustrated full-width **Anime** and 2-column genre mood cards (**ACTION**, **COMEDY**, **Drama**, **Sci-fi & fantasy**, **Romance**, **HORROR**, **Mystery**, **Crime**) opening dedicated `GenreBrowseModal` pages.
+  - **Library → "Your stuff" Hub**: Weekly watch-time summary, 3 colored bento shortcut tiles (**Saved**, **Downloads**, **History**), custom **Your lists**, and **Watched lately** rows with animated wavy progress bars.
+- **In-App Floating Mini-Player**: Minimize active video playback (`ChevronDown` button or Android Back) seamlessly into the floating bottom capsule dock (with artwork tint, thumbnail, progress bar, Play/Pause, Close `×`, and one-tap restore) while native Media3 ExoPlayer audio keeps playing underneath (`AndroidNativePlayer.kt` `"set_minimized"` command).
+- **Discovery, Stats & Calendar Modals**:
+  - **`can't decide?` (`SurpriseMeModal.tsx`)**: Full-screen artwork-tinted swipeable poster card deck with `Anything | A movie | A series` segmented filter.
+  - **`short on time?` (`ShortOnTimeModal.tsx`)**: Scalloped minute dial with live `Done by HH:MM` clock and draggable waveform tick ruler (`15m`–`3h`) filtering resume items and movies.
+  - **Watch Stats (`WatchStatsModal.tsx`)**: Swipeable Wrapped-style stat cards with PNG **Share this card** export and category watch-time breakdown computed locally from SQLite.
+  - **Upcoming Calendar & Reminders (`UpcomingCalendarModal.tsx`)**: Next-episode air dates from TVMaze for Library series with local SQLite reminder toggles.
+- **Smart Downloads Execution**: Auto-deletes watched downloads at `≥ 90%` when enabled, auto-queues upcoming unwatched episodes at `≥ 85%` on non-cellular connections, plus **Offline Storage Limit** (`2 / 5 / 10 / 25 GB`) and **Clean Up Watched Downloads Now** in Settings.
+- **Stremio HTTP Add-on Engine & Auto-Reconciled Starter Catalog**:
+  - Native Rust Stremio add-on support (`crates/cs-core/src/stremio.rs`) for `stremio://` / `manifest.json` direct HTTP/HLS streams and subtitles with 16-byte Range liveness probing (torrent-only entries skipped).
+  - Bundled + remote `starter-sources.json` reconciled automatically by `versionCode` (`crates/cs-core/src/starter_catalog.rs`).
+  - Parallel cross-provider matching in `openUnifiedItem`, parallel Stremio resolution in `StreamExtractorModal`, and new **Stremio** tab + **Sync Starter Catalog** in **Sources**.
+
+### Changed
+- **APK Size Reduction**: Added Rust `[profile.release]` optimizations (`opt-level = "z"`, `lto = "thin"`, `codegen-units = 1`, `strip = "symbols"`, `panic = "abort"`) in `Cargo.toml`, enabled `packaging.jniLibs.useLegacyPackaging = true`, and added `androidResources.localeFilters` in `build.gradle.kts` (while preserving `isMinifyEnabled = false` for `.cs3` plugin compatibility).
+- **Android Back Handling**: Closing any full-screen modal (`GenreBrowse`, `Stats`, `Upcoming`, `ShortOnTime`, `Can't decide`) and minimizing an active fullscreen video player now precede tab navigation and exit confirmation.
+
 ## 1.1.0 — Quick Setup Redesign, Butter-Smooth Navigation, Scrubber Fix & Full Layout Settings
 
 ### Added

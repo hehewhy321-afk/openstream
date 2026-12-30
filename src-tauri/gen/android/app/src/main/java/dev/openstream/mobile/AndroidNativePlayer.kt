@@ -96,6 +96,8 @@ object AndroidNativePlayer {
     @Volatile
     private var active: Boolean = false
     @Volatile
+    private var minimizedInApp: Boolean = false
+    @Volatile
     var autoPipEnabled: Boolean = true
         private set
     @Volatile
@@ -226,6 +228,7 @@ object AndroidNativePlayer {
         // Synchronously mark active & seed snapshot so the Rust poll thread never exits on tick #1
         val gen = sessionGen.incrementAndGet()
         active = true
+        minimizedInApp = false
         lastError = null
         eofReached = false
         videoReady = false
@@ -489,6 +492,12 @@ object AndroidNativePlayer {
                         applyAudioFx()
                     }
                 }
+                "set_minimized" -> {
+                    val mini = (value as? Boolean) == true
+                    minimizedInApp = mini
+                    playerView?.visibility = if (mini) View.INVISIBLE else View.VISIBLE
+                    updatePipParams()
+                }
             }
             updateSnapshotOnMain()
         }
@@ -506,7 +515,7 @@ object AndroidNativePlayer {
 
     fun isActiveAndPlaying(): Boolean = active && (exoPlayer?.playWhenReady == true) && !eofReached
 
-    fun shouldAutoEnterPip(): Boolean = autoPipEnabled && active && !eofReached
+    fun shouldAutoEnterPip(): Boolean = autoPipEnabled && active && !eofReached && !minimizedInApp
 
     fun isEnteringPip(): Boolean = enteringPip
 
@@ -536,6 +545,7 @@ object AndroidNativePlayer {
     fun close() {
         sessionGen.incrementAndGet()
         active = false
+        minimizedInApp = false
         enteringPip = false
         videoWidth = 16
         videoHeight = 9

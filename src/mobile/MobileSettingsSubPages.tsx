@@ -495,12 +495,13 @@ export function MobileGeneralSettings() {
         />
         <ChoicePillsRow<number>
           title="Auto-Download Next Episodes"
-          subtitle="Pre-cache upcoming unwatched episodes"
+          subtitle="Pre-cache upcoming unwatched episodes on Wi-Fi"
           value={settings.autoDownloadNextEpisodes}
           options={[
             { id: 0, label: 'Off' },
             { id: 1, label: '1 Ep' },
             { id: 2, label: '2 Eps' },
+            { id: 3, label: '3 Eps' },
           ]}
           onChange={(autoDownloadNextEpisodes) => patch({ autoDownloadNextEpisodes })}
         />
@@ -510,6 +511,34 @@ export function MobileGeneralSettings() {
           checked={settings.autoDeleteWatchedDownloads}
           onChange={(autoDeleteWatchedDownloads) =>
             patch({ autoDeleteWatchedDownloads })
+          }
+        />
+        <ChoicePillsRow<number>
+          title="Offline Storage Limit"
+          subtitle="Target cap for downloaded videos"
+          value={settings.offlineStorageLimitGb ?? 10}
+          options={[
+            { id: 2, label: '2 GB' },
+            { id: 5, label: '5 GB' },
+            { id: 10, label: '10 GB' },
+            { id: 25, label: '25 GB' },
+          ]}
+          onChange={(offlineStorageLimitGb) => patch({ offlineStorageLimitGb })}
+        />
+        <ActionRow
+          title="Clean Up Watched Downloads Now"
+          subtitle="Remove finished offline videos immediately"
+          icon={Trash2}
+          onClick={() =>
+            void api
+              .cleanupOfflineDownloads()
+              .then((count) =>
+                notify(
+                  count > 0 ? `Cleaned ${count} watched download${count === 1 ? '' : 's'}` : 'No watched downloads to remove',
+                  'success',
+                ),
+              )
+              .catch(() => notify('Cleanup failed', 'error'))
           }
         />
         <ActionRow
@@ -1360,6 +1389,12 @@ export function MobileLayoutSettings() {
           subtitle="Put titles cleanly underneath posters instead of overlaying"
           checked={settings.posterTitleBelow ?? true}
           onChange={(posterTitleBelow) => patch({ posterTitleBelow })}
+        />
+        <SwitchRow
+          title="Dynamic Artwork Tinting"
+          subtitle="Tint Home, Details, and Mini-Player with poster colors"
+          checked={settings.dynamicArtworkColor ?? true}
+          onChange={(dynamicArtworkColor) => patch({ dynamicArtworkColor })}
         />
         <SwitchRow
           title="Show Quality Badges"

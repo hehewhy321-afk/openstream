@@ -136,6 +136,16 @@ pub fn run() {
             commands::get_app_version,
             commands::check_app_update,
             commands::download_and_install_update,
+            commands::get_genre_catalog,
+            commands::get_upcoming_releases,
+            commands::list_reminders,
+            commands::toggle_reminder,
+            commands::list_stremio_addons,
+            commands::add_stremio_addon,
+            commands::toggle_stremio_addon,
+            commands::remove_stremio_addon,
+            commands::get_stremio_streams,
+            commands::sync_starter_catalog,
         ])
         .build(tauri::generate_context!())
         .unwrap_or_else(|err| {

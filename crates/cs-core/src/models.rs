@@ -765,6 +765,8 @@ pub struct AppSettings {
     #[serde(default = "default_true")]
     pub search_suggestions_enabled: bool,
     #[serde(default = "default_true")]
+    pub dynamic_artwork_color: bool,
+    #[serde(default = "default_true")]
     pub show_trailers: bool,
     #[serde(default = "default_true")]
     pub show_cast_in_details: bool,
@@ -913,6 +915,7 @@ impl Default for AppSettings {
             show_poster_year: false,
             advanced_search_grouped: false,
             search_suggestions_enabled: true,
+            dynamic_artwork_color: true,
             show_trailers: true,
             show_cast_in_details: true,
             show_real_time_clock: false,
@@ -1146,4 +1149,64 @@ pub struct RecommendationShelf {
     pub subtitle: String,
     #[serde(default, deserialize_with = "deserialize_null_default")]
     pub items: Vec<SearchItem>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct StremioAddon {
+    pub id: String,
+    pub name: String,
+    pub manifest_url: String,
+    #[serde(default)]
+    pub description: Option<String>,
+    #[serde(default)]
+    pub logo: Option<String>,
+    #[serde(default)]
+    pub version: Option<String>,
+    #[serde(default, deserialize_with = "deserialize_null_default")]
+    pub types: Vec<String>,
+    #[serde(default, deserialize_with = "deserialize_null_default")]
+    pub resources: Vec<String>,
+    #[serde(default = "default_true")]
+    pub enabled: bool,
+    #[serde(default)]
+    pub is_official: bool,
+    #[serde(default)]
+    pub version_code: i64,
+    pub added_at: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct EpisodeReminder {
+    pub id: String,
+    pub api_name: String,
+    pub media_url: String,
+    pub title: String,
+    #[serde(default)]
+    pub poster_url: Option<String>,
+    #[serde(default)]
+    pub next_air_date: Option<String>,
+    pub created_at: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct UpcomingRelease {
+    pub api_name: String,
+    pub media_url: String,
+    pub title: String,
+    #[serde(default)]
+    pub poster_url: Option<String>,
+    #[serde(default)]
+    pub next_episode_name: Option<String>,
+    #[serde(default)]
+    pub season: Option<i32>,
+    #[serde(default)]
+    pub episode: Option<i32>,
+    #[serde(default)]
+    pub air_date: Option<String>,
+    #[serde(default)]
+    pub network: Option<String>,
+    pub reminded: bool,
 }

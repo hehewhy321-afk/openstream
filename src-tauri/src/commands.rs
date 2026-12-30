@@ -4,10 +4,11 @@ use std::sync::Arc;
 
 use cs_core::models::{
     ActorBioResult, AppSettings, BackupBundle, CustomCollection, DetectedPlayer,
-    DiscordPresencePayload, DownloadTask, EnrichedMediaMetadata, HomePageResponse, InstalledPlugin,
-    LibraryItem, LoadLinksResult, MediaDetails, PluginSettings, ProviderInfo, RecommendationShelf,
-    RepoPreview, RepositoryConfig, RuntimeStatus, SearchItem, SitePlugin, StorageStats,
-    SuggestedRepo, UserProfile, WatchProgress,
+    DiscordPresencePayload, DownloadTask, EnrichedMediaMetadata, EpisodeReminder,
+    HomePageResponse, InstalledPlugin, LibraryItem, LoadLinksResult, MediaDetails, PluginSettings,
+    ProviderInfo, RecommendationShelf, RepoPreview, RepositoryConfig, RuntimeStatus, SearchItem,
+    SitePlugin, StorageStats, StremioAddon, SuggestedRepo, UpcomingRelease, UserProfile,
+    WatchProgress,
 };
 use cs_core::repo::RepoManager;
 use cs_proxy::{StreamMediaInfo, WatchTogetherHostInfo};
@@ -1422,4 +1423,132 @@ pub async fn download_and_install_update(
 ) -> Result<String, String> {
     let client = state.http_client();
     updater::download_and_install(&app_handle, &client, &download_url, &asset_name).await
+}
+
+// --- Phase 3 & 4: Genre Browse, Upcoming Calendar/Reminders, Stremio Add-ons & Starter Sync ---
+
+#[tauri::command]
+pub async fn get_genre_catalog(
+    state: State<'_, AppState>,
+    genre: String,
+    media_type: String,
+    kids_mode: bool,
+) -> Result<Vec<SearchItem>, String> {
+    let client = state.http_client();
+    Ok(metadata::get_genre_catalog_cached(
+        &client,
+        &state.metadata_cache,
+        &genre,
+        &media_type,
+        kids_mode,
+    )
+    .await)
+}
+
+#[tauri::command]
+pub async fn get_upcoming_releases(
+    state: State<'_, AppState>,
+) -> Result<Vec<UpcomingRelease>, String> {
+    let library = state.db.list_library().map_err(err_str)?;
+    let reminders = state.db.list_reminders().map_err(err_str)?;
+    let client = state.http_client();
+    Ok(metadata::get_upcoming_releases_cached(
+        &client,
+        &state.metadata_cache,
+        &library,
+        &reminders,
+    )
+    .await)
+}
+
+#[tauri::command]
+pub async fn list_reminders(state: State<'_, AppState>) -> Result<Vec<EpisodeReminder>, String> {
+    state.db.list_reminders().map_err(err_str)
+}
+
+#[tauri::command]
+pub async fn toggle_reminder(
+    state: State<'_, AppState>,
+    reminder: EpisodeReminder,
+) -> Result<bool, String> {
+    state.db.toggle_reminder(&reminder).map_err(err_str)
+}
+
+#[tauri::command]
+pub async fn list_stremio_addons(state: State<'_, AppState>) -> Result<Vec<StremioAddon>, String> {
+    state.db.list_stremio_addons().map_err(err_str)
+}
+
+#[tauri::command]
+pub async fn add_stremio_addon(
+    state: State<'_, AppState>,
+    url: String,
+) -> Result<StremioAddon, String> {
+    let client = state.http_client();
+    let addon = cs_core::stremio::fetch_stremio_manifest(&client, &url)
+        .await
+        .map_err(err_str)?;
+    state.db.upsert_stremio_addon(&addon).map_err(err_str)?;
+    Ok(addon)
+}
+
+#[tauri::command]
+pub async fn toggle_stremio_addon(
+    state: State<'_, AppState>,
+    id: String,
+    enabled: bool,
+) -> Result<(), String> {
+    state
+        .db
+        .set_stremio_addon_enabled(&id, enabled)
+        .map_err(err_str)
+}
+
+#[tauri::command]
+pub async fn remove_stremio_addon(state: State<'_, AppState>, id: String) -> Result<(), String> {
+    state.db.delete_stremio_addon(&id).map_err(err_str)
+}
+
+#[tauri::command]
+pub async fn get_stremio_streams(
+    state: State<'_, AppState>,
+    media_type: String,
+    imdb_id: String,
+    season: Option<i32>,
+    episode: Option<i32>,
+) -> Result<LoadLinksResult, String> {
+    let addons = state.db.list_stremio_addons().map_err(err_str)?;
+    let client = state.http_client();
+    let (links, subtitles) = cs_core::stremio::fetch_stremio_streams(
+        &client,
+        &addons,
+        &media_type,
+        &imdb_id,
+        season,
+        episode,
+    )
+    .await;
+    Ok(LoadLinksResult { links, subtitles })
+}
+
+#[tauri::command]
+pub async fn sync_starter_catalog(
+    state: State<'_, AppState>,
+) -> Result<cs_core::starter_catalog::StarterSyncSummary, String> {
+    let use_proxy = state
+        .db
+        .get_settings()
+        .map(|s| s.use_github_proxy)
+        .unwrap_or(false);
+    let client = state.http_client();
+    if let Some(remote) =
+        cs_core::starter_catalog::fetch_remote_starter_catalog(&client, use_proxy).await
+    {
+        cs_core::starter_catalog::reconcile_starter_catalog(&state.db, &remote, "remote")
+            .map_err(err_str)
+    } else {
+        let bundled = cs_core::starter_catalog::load_bundled_starter_catalog();
+        cs_core::starter_catalog::reconcile_starter_catalog(&state.db, &bundled, "bundled")
+            .map_err(err_str)
+    }
 }

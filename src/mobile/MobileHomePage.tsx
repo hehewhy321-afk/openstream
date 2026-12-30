@@ -1,7 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowRight,
+  BarChart3,
+  Calendar,
   Check,
+  ChevronDown,
   Dices,
   Globe,
   Info,
@@ -9,14 +12,15 @@ import {
   Loader2,
   Pause,
   Play,
-  Plus,
-  Puzzle,
   RefreshCw,
+  Settings,
   SlidersHorizontal,
+  Timer,
   X,
 } from 'lucide-react';
 import { listen } from '@tauri-apps/api/event';
 import * as api from '../api/tauri';
+import { ScallopedBadge } from '../components/ExpressivePrimitives';
 import {
   countActiveHomeFilters,
   DEFAULT_HOME_FILTER,
@@ -30,15 +34,17 @@ import type {
   HomePageSection,
   SearchItem,
 } from '../types/cloudstream';
+import { extractArtworkPalette, type ArtworkPalette } from '../utils/artworkColor';
+import { extractErrorMessage } from '../utils/format';
+import { resolveQualityBadge } from '../utils/qualityBadge';
+import { extractItemYear, getMobilePosterLayout } from '../utils/streamHelpers';
+import { computeMatchPercent } from '../utils/watchStats';
 
 interface HomeSectionFoundEvent {
   requestId: string;
   apiName: string;
   sections: HomePageSection[];
 }
-import { extractErrorMessage } from '../utils/format';
-import { resolveQualityBadge } from '../utils/qualityBadge';
-import { extractItemYear, getMobilePosterLayout } from '../utils/streamHelpers';
 
 const HOME_CACHE_PREFIX = 'cs_home_cache_v2:';
 
@@ -68,10 +74,9 @@ function writeCachedFeed(provider: string, sections: HomePageSection[]) {
 
 function sectionRank(name: string): number {
   const n = name.trim().toLowerCase();
-  if (n === 'latest') return 0;
-  if (n.includes('latest')) return 1;
+  if (n.includes('trending') || n.includes('popular')) return 0;
+  if (n === 'latest' || n.includes('latest')) return 1;
   if (n.includes('recent') || n.includes('new release')) return 2;
-  if (n.includes('trending') || n.includes('popular')) return 3;
   return 10;
 }
 
@@ -88,8 +93,10 @@ function MobilePosterCard({
   showRatings = true,
   showYear = false,
   titleBelow = true,
-  widthClass = 'w-[116px] shrink-0',
+  widthClass = 'w-[122px] shrink-0',
   fluid = false,
+  matchBadge,
+  reasonSub,
 }: {
   item: SearchItem;
   onSelect: (it: SearchItem) => void;
@@ -99,6 +106,8 @@ function MobilePosterCard({
   titleBelow?: boolean;
   widthClass?: string;
   fluid?: boolean;
+  matchBadge?: number | null;
+  reasonSub?: string | null;
 }) {
   const badge = showQuality
     ? resolveQualityBadge(item.quality, item.name, item.url, item.apiName)
@@ -115,34 +124,38 @@ function MobilePosterCard({
     <button
       type="button"
       onClick={() => onSelect(item)}
-      className={`group flex flex-col text-left active:scale-[0.97] transition-transform ${
+      className={`group flex flex-col text-left transition-transform active:scale-[0.97] ${
         fluid ? 'w-full min-w-0' : widthClass
       }`}
     >
-      <div className="relative aspect-[2/3] w-full overflow-hidden rounded-xl bg-[var(--bg-card)]">
+      <div className="relative aspect-[2/3] w-full overflow-hidden rounded-[20px] bg-black/40 shadow-md ring-1 ring-white/10">
         <ProxiedImage
           src={item.posterUrl}
           referer={referer}
           alt={item.name}
           className="h-full w-full object-cover"
         />
-        {badge && (
-          <span className="keep-dark-overlay absolute top-1.5 left-1.5 rounded-md bg-black/80 px-1.5 py-0.5 text-[10px] font-bold tracking-tight text-white backdrop-blur-xs">
+        {matchBadge != null ? (
+          <span className="keep-dark-overlay absolute top-2 left-2 rounded-full bg-white/90 px-2.5 py-0.5 text-[10px] font-extrabold text-[#1a1820] shadow">
+            {matchBadge}% match
+          </span>
+        ) : badge ? (
+          <span className="keep-dark-overlay absolute top-2 left-2 rounded-lg bg-black/80 px-1.5 py-0.5 text-[10px] font-bold tracking-tight text-white backdrop-blur-xs">
             {badge.label}
           </span>
-        )}
+        ) : null}
         {yearLabel && (
-          <span className="keep-dark-overlay absolute top-1.5 right-1.5 rounded-md bg-black/75 px-1.5 py-0.5 text-[9.5px] font-semibold text-white/95 backdrop-blur-xs">
+          <span className="keep-dark-overlay absolute top-2 right-2 rounded-lg bg-black/75 px-1.5 py-0.5 text-[9.5px] font-semibold text-white/95 backdrop-blur-xs">
             {yearLabel}
           </span>
         )}
-        {ratingLabel && titleBelow && (
-          <span className="keep-dark-overlay absolute right-1.5 bottom-1.5 rounded-md bg-black/80 px-1.5 py-0.5 text-[9.5px] font-bold text-amber-300 backdrop-blur-xs">
+        {ratingLabel && titleBelow && matchBadge == null && (
+          <span className="keep-dark-overlay absolute right-2 bottom-2 rounded-lg bg-black/80 px-1.5 py-0.5 text-[9.5px] font-bold text-amber-300 backdrop-blur-xs">
             ★ {ratingLabel}
           </span>
         )}
         {!titleBelow && (
-          <div className="keep-dark-overlay absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/90 via-black/55 to-transparent px-2 pt-5 pb-1.5">
+          <div className="keep-dark-overlay absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/90 via-black/55 to-transparent px-2.5 pt-6 pb-2">
             <p className="line-clamp-2 text-[11px] leading-tight font-semibold text-white">
               {item.name}
             </p>
@@ -155,44 +168,18 @@ function MobilePosterCard({
         )}
       </div>
       {titleBelow && (
-        <p className="mt-1.5 line-clamp-2 text-[11.5px] leading-[1.3] font-medium text-[var(--text-primary)]">
-          {item.name}
-        </p>
+        <>
+          <p className="mt-1.5 line-clamp-2 text-[12px] leading-[1.28] font-bold text-white/95">
+            {item.name}
+          </p>
+          {reasonSub && (
+            <p className="mt-0.5 line-clamp-2 text-[10.5px] leading-tight text-white/60">
+              {reasonSub}
+            </p>
+          )}
+        </>
       )}
     </button>
-  );
-}
-
-function RadialProgressPlay({ pct }: { pct: number }) {
-  const r = 18;
-  const c = 2 * Math.PI * r;
-  const clamped = Math.min(100, Math.max(2, pct));
-  const offset = c - (clamped / 100) * c;
-  return (
-    <div className="relative flex h-11 w-11 items-center justify-center rounded-full bg-black/55 backdrop-blur-xs">
-      <svg className="absolute inset-0 -rotate-90" viewBox="0 0 44 44">
-        <circle
-          cx="22"
-          cy="22"
-          r={r}
-          fill="none"
-          stroke="rgba(255,255,255,0.22)"
-          strokeWidth="2.5"
-        />
-        <circle
-          cx="22"
-          cy="22"
-          r={r}
-          fill="none"
-          stroke="var(--accent-brand, #F5B82E)"
-          strokeWidth="2.5"
-          strokeDasharray={c}
-          strokeDashoffset={offset}
-          strokeLinecap="round"
-        />
-      </svg>
-      <Play className="h-4 w-4 fill-white text-white pl-0.5" />
-    </div>
   );
 }
 
@@ -201,30 +188,34 @@ export function MobileHomePage({ isActive = true }: { isActive?: boolean }) {
     providers,
     activeProvider,
     setActiveProvider,
-    runtimeBootState,
     settings,
     updateSettings,
-    library,
-    toggleLibraryBookmark,
     watchHistory,
+    library,
     openMediaDetails,
     openResumeModal,
     openUnifiedItem,
     setActiveTab,
     setSurpriseMeOpen,
+    setShortOnTimeOpen,
+    setStatsOpen,
+    setUpcomingOpen,
     isKidsMode,
     notify,
   } = useApp();
 
-  const unifiedMode = Boolean(settings.unifiedHomeEnabled);
+  // Auto-use Unified Cinemeta catalog whenever user explicitly enables it OR has zero .cs3 providers yet
+  const effectiveUnified = Boolean(settings.unifiedHomeEnabled) || providers.length === 0;
   const [sections, setSections] = useState<HomePageSection[]>(() =>
-    readCachedFeed(unifiedMode ? '__unified__' : activeProvider),
+    readCachedFeed(effectiveUnified ? '__unified__' : activeProvider),
   );
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [heroBusy, setHeroBusy] = useState(false);
   const [heroMeta, setHeroMeta] = useState<EnrichedMediaMetadata | null>(null);
   const [logoFailed, setLogoFailed] = useState(false);
+  const [heroPalette, setHeroPalette] = useState<ArtworkPalette | null>(null);
+  const [continuePalette, setContinuePalette] = useState<ArtworkPalette | null>(null);
   const [expandedSection, setExpandedSection] = useState<string | null>(null);
   const [fabSheetOpen, setFabSheetOpen] = useState(false);
   const [filterOpen, setFilterOpen] = useState(false);
@@ -244,7 +235,6 @@ export function MobileHomePage({ isActive = true }: { isActive?: boolean }) {
 
   const activeFilterCount = countActiveHomeFilters(homeFilter);
 
-  // Register Home sub-back handler so Back closes sheets/expanded section before exit prompt.
   useEffect(() => {
     const win = window as unknown as {
       __csMobileSubBackMap?: Record<string, (() => boolean) | undefined>;
@@ -281,7 +271,6 @@ export function MobileHomePage({ isActive = true }: { isActive?: boolean }) {
     [openMediaDetails, openUnifiedItem],
   );
 
-  // Listen to progressive home sections streaming from Android ART runtime
   useEffect(() => {
     if (!api.isTauriEnv()) return;
     let disposed = false;
@@ -310,7 +299,7 @@ export function MobileHomePage({ isActive = true }: { isActive?: boolean }) {
   }, []);
 
   const loadFeed = useCallback(async () => {
-    if (unifiedMode) {
+    if (effectiveUnified) {
       setLoading(true);
       setError(null);
       try {
@@ -342,14 +331,14 @@ export function MobileHomePage({ isActive = true }: { isActive?: boolean }) {
     } finally {
       if (activeRequestIdRef.current === reqId) setLoading(false);
     }
-  }, [activeProvider, isKidsMode, unifiedMode]);
+  }, [activeProvider, effectiveUnified, isKidsMode]);
 
   useEffect(() => {
-    const key = unifiedMode ? '__unified__' : activeProvider;
+    const key = effectiveUnified ? '__unified__' : activeProvider;
     const cached = readCachedFeed(key);
     if (cached.length > 0) setSections(cached);
     void loadFeed();
-  }, [activeProvider, unifiedMode, loadFeed]);
+  }, [activeProvider, effectiveUnified, loadFeed]);
 
   const heroItems = useMemo<SearchItem[]>(() => {
     const seen = new Set<string>();
@@ -369,11 +358,44 @@ export function MobileHomePage({ isActive = true }: { isActive?: boolean }) {
 
   const safeHeroIndex = heroItems.length > 0 ? heroIndex % heroItems.length : 0;
   const heroItem = heroItems[safeHeroIndex] ?? null;
+  const topResume = watchHistory[0] ?? null;
+
+  // Dynamic artwork palette for Hero
+  useEffect(() => {
+    if (!heroItem?.posterUrl || !(settings.dynamicArtworkColor ?? true)) {
+      setHeroPalette(null);
+      return;
+    }
+    let cancelled = false;
+    extractArtworkPalette(heroItem.posterUrl)
+      .then((p) => {
+        if (!cancelled) setHeroPalette(p);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [heroItem?.posterUrl, settings.dynamicArtworkColor]);
+
+  // Dynamic artwork palette for top Continue Watching card
+  useEffect(() => {
+    if (!topResume?.posterUrl || !(settings.dynamicArtworkColor ?? true)) {
+      setContinuePalette(null);
+      return;
+    }
+    let cancelled = false;
+    extractArtworkPalette(topResume.posterUrl)
+      .then((p) => {
+        if (!cancelled) setContinuePalette(p);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [topResume?.posterUrl, settings.dynamicArtworkColor]);
 
   useEffect(() => {
-    if (heroIndex >= heroItems.length && heroItems.length > 0) {
-      setHeroIndex(0);
-    }
+    if (heroIndex >= heroItems.length && heroItems.length > 0) setHeroIndex(0);
   }, [heroIndex, heroItems.length]);
 
   useEffect(() => {
@@ -389,9 +411,7 @@ export function MobileHomePage({ isActive = true }: { isActive?: boolean }) {
 
   useEffect(() => {
     return () => {
-      if (heroResumeTimerRef.current !== null) {
-        window.clearTimeout(heroResumeTimerRef.current);
-      }
+      if (heroResumeTimerRef.current !== null) window.clearTimeout(heroResumeTimerRef.current);
     };
   }, []);
 
@@ -402,15 +422,10 @@ export function MobileHomePage({ isActive = true }: { isActive?: boolean }) {
     }
     const cacheKey = `${heroItem.apiName}::${heroItem.url}`;
     setLogoFailed(false);
-    // Clear previous slide's metadata immediately so an old logo never lingers over the next slide.
     setHeroMeta(heroMetaCacheRef.current.get(cacheKey) ?? null);
-    if (heroMetaCacheRef.current.has(cacheKey)) {
-      return;
-    }
+    if (heroMetaCacheRef.current.has(cacheKey)) return;
     let cancelled = false;
-    const imdbId = heroItem.url.startsWith('cinemeta:')
-      ? heroItem.url.split(':')[2]
-      : undefined;
+    const imdbId = heroItem.url.startsWith('cinemeta:') ? heroItem.url.split(':')[2] : undefined;
     api
       .enrichMediaMetadata({
         title: heroItem.name,
@@ -433,91 +448,12 @@ export function MobileHomePage({ isActive = true }: { isActive?: boolean }) {
 
   const pauseHeroBriefly = useCallback(() => {
     setHeroPaused(true);
-    if (heroResumeTimerRef.current !== null) {
-      window.clearTimeout(heroResumeTimerRef.current);
-    }
+    if (heroResumeTimerRef.current !== null) window.clearTimeout(heroResumeTimerRef.current);
     heroResumeTimerRef.current = window.setTimeout(() => {
       heroResumeTimerRef.current = null;
       setHeroPaused(false);
     }, 3500);
   }, []);
-
-  const handleHeroTouchStart = (e: React.TouchEvent) => {
-    if (e.touches.length !== 1) return;
-    heroTouchRef.current = { x: e.touches[0].clientX, y: e.touches[0].clientY };
-    setHeroPaused(true);
-  };
-
-  const handleHeroTouchEnd = (e: React.TouchEvent) => {
-    const start = heroTouchRef.current;
-    heroTouchRef.current = null;
-    if (!start || heroItems.length <= 1 || e.changedTouches.length === 0) {
-      pauseHeroBriefly();
-      return;
-    }
-    const dx = e.changedTouches[0].clientX - start.x;
-    const dy = e.changedTouches[0].clientY - start.y;
-    if (Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy)) {
-      setHeroIndex((prev) =>
-        dx < 0
-          ? (prev + 1) % heroItems.length
-          : (prev - 1 + heroItems.length) % heroItems.length,
-      );
-    }
-    pauseHeroBriefly();
-  };
-
-  const handlePullTouchStart = (e: React.TouchEvent) => {
-    if (refreshing || e.touches.length !== 1) return;
-    const el = scrollRef.current;
-    if (!el || el.scrollTop > 2) return;
-    pullTouchRef.current = {
-      startY: e.touches[0].clientY,
-      startX: e.touches[0].clientX,
-      tracking: true,
-    };
-  };
-
-  const handlePullTouchMove = (e: React.TouchEvent) => {
-    const state = pullTouchRef.current;
-    if (!state || !state.tracking || refreshing || e.touches.length !== 1) return;
-    const el = scrollRef.current;
-    if (!el || el.scrollTop > 2) {
-      pullTouchRef.current = null;
-      setPullY(0);
-      return;
-    }
-    const dy = e.touches[0].clientY - state.startY;
-    const dx = e.touches[0].clientX - state.startX;
-    if (dy > 8 && dy > Math.abs(dx) * 1.1) {
-      setPullY(Math.min(96, dy * 0.45));
-    } else if (dy <= 0) {
-      setPullY(0);
-    }
-  };
-
-  const handlePullTouchEnd = () => {
-    const state = pullTouchRef.current;
-    pullTouchRef.current = null;
-    if (!state || refreshing) {
-      setPullY(0);
-      return;
-    }
-    if (pullY >= 64) {
-      setRefreshing(true);
-      setPullY(64);
-      void loadFeed().finally(() => {
-        setRefreshing(false);
-        setPullY(0);
-      });
-    } else {
-      setPullY(0);
-    }
-  };
-
-  const isHeroSaved = heroItem
-    ? library.some((l) => l.apiName === heroItem.apiName && l.url === heroItem.url)
-    : false;
 
   const handleHeroPlay = async () => {
     if (!heroItem) return;
@@ -579,7 +515,23 @@ export function MobileHomePage({ isActive = true }: { isActive?: boolean }) {
     [activeFilterCount, homeFilter],
   );
 
-  // Full-screen expanded category grid
+  // Curated "You might love these" & "Top 10 this week" derived from current sections
+  const { loveItems, top10Items } = useMemo(() => {
+    const all: SearchItem[] = [];
+    const seen = new Set<string>();
+    for (const sec of sections) {
+      for (const it of sec.items) {
+        if (!it.posterUrl || seen.has(it.url)) continue;
+        seen.add(it.url);
+        all.push(it);
+      }
+    }
+    return {
+      loveItems: all.slice(4, 16),
+      top10Items: all.slice(0, 10),
+    };
+  }, [sections]);
+
   if (expandedSection) {
     const sec = sections.find((s) => s.name === expandedSection);
     const items = sec ? applyFilter(sec.items, sec.name) : [];
@@ -592,14 +544,14 @@ export function MobileHomePage({ isActive = true }: { isActive?: boolean }) {
           <button
             type="button"
             onClick={() => setExpandedSection(null)}
-            className="flex h-9 w-9 items-center justify-center rounded-full bg-[var(--bg-card)] text-[var(--text-primary)] ring-1 ring-[var(--border-hairline)]"
+            className="flex h-10 w-10 items-center justify-center rounded-full bg-[var(--bg-card)] text-[var(--text-primary)] ring-1 ring-[var(--border-hairline)]"
             aria-label="Back"
           >
             <ArrowRight className="h-4 w-4 rotate-180" />
           </button>
-          <h1 className="truncate text-lg font-bold">{expandedSection}</h1>
+          <h1 className="truncate text-lg font-extrabold">{expandedSection}</h1>
         </div>
-        <div className="flex-1 overflow-y-auto px-3 pb-6">
+        <div className="flex-1 overflow-y-auto px-3.5 pb-28">
           <div className={`grid ${getMobilePosterLayout(settings.posterSize).gridColsClass}`}>
             {items.map((item, idx) => (
               <MobilePosterCard
@@ -619,105 +571,176 @@ export function MobileHomePage({ isActive = true }: { isActive?: boolean }) {
     );
   }
 
-  // Empty state (no providers installed yet)
-  if (providers.length === 0 && sections.length === 0 && !unifiedMode) {
-    const isBooting =
-      runtimeBootState.phase === 'extracting' ||
-      runtimeBootState.phase === 'starting' ||
-      runtimeBootState.phase === 'loading_plugins';
-    if (isBooting) {
-      return (
-        <div
-          style={{ paddingTop: 'calc(var(--cs-inset-top, 38px) + 12px)' }}
-          className="h-full overflow-hidden bg-[var(--bg-stage)] px-3"
-        >
-          <div className="skeleton-shimmer h-[54vh] w-full rounded-2xl" />
-          <div className="mt-5 grid grid-cols-3 gap-2.5">
-            {Array.from({ length: 6 }).map((_, i) => (
-              <div key={i} className="skeleton-shimmer aspect-[2/3] rounded-xl" />
-            ))}
-          </div>
-        </div>
-      );
-    }
-    return (
-      <div
-        style={{ paddingTop: 'calc(var(--cs-inset-top, 38px) + 12px)' }}
-        className="flex h-full flex-col items-center justify-center bg-[var(--bg-stage)] px-8 text-center text-[var(--text-primary)]"
-      >
-        <div className="mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-[var(--accent-brand-soft)] text-[var(--accent-brand)]">
-          <Puzzle className="h-7 w-7" />
-        </div>
-        <h1 className="text-xl font-bold">Welcome to OpenStream</h1>
-        <p className="mt-2 text-xs leading-relaxed text-[var(--text-secondary)]">
-          Install an extension from the pre-loaded repository to start streaming movies and shows.
-        </p>
-        <button
-          type="button"
-          onClick={() => setActiveTab('extensions')}
-          className="mt-6 rounded-full bg-[var(--accent-brand)] px-6 py-2.5 text-sm font-bold text-[var(--accent-brand-fg,#14171C)]"
-        >
-          Install Extensions
-        </button>
-      </div>
-    );
-  }
-
-  const tagline = heroMeta?.genres?.slice(0, 2).join(' • ') || (heroItem?.year ? `${heroItem.year}` : '');
+  const stageBg = heroPalette?.bg ?? 'var(--bg-stage)';
+  const heroAccent = heroPalette?.accent ?? 'var(--accent-brand)';
+  const heroAccentFg = heroPalette?.accentFg ?? 'var(--accent-brand-fg,#14171C)';
+  const heroMetaParts = [
+    heroItem?.tvType === 'TvSeries' ? 'Series' : heroItem?.tvType || 'Movie',
+    ...(heroMeta?.genres?.slice(0, 2) ?? []),
+    heroItem?.year ? String(heroItem.year) : null,
+  ].filter(Boolean);
   const heroReferer =
     heroItem?.posterHeaders?.Referer ?? heroItem?.posterHeaders?.referer ?? undefined;
+
+  const isResumingHero = Boolean(
+    heroItem &&
+      watchHistory.some(
+        (wp) => wp.title.toLowerCase() === heroItem.name.toLowerCase(),
+      ),
+  );
 
   return (
     <div
       ref={scrollRef}
+      style={{ backgroundColor: heroPalette ? stageBg : undefined }}
       onScroll={(e) => {
-        const next = e.currentTarget.scrollTop > 18;
+        const next = e.currentTarget.scrollTop > 22;
         if (next !== scrolledRef.current) {
           scrolledRef.current = next;
           setScrolled(next);
         }
       }}
-      onTouchStart={handlePullTouchStart}
-      onTouchMove={handlePullTouchMove}
-      onTouchEnd={handlePullTouchEnd}
-      onTouchCancel={handlePullTouchEnd}
-      className="relative h-full w-full overflow-y-auto bg-[var(--bg-stage)] pb-28 text-[var(--text-primary)]"
+      onTouchStart={(e) => {
+        if (refreshing || e.touches.length !== 1) return;
+        const el = scrollRef.current;
+        if (!el || el.scrollTop > 2) return;
+        pullTouchRef.current = {
+          startY: e.touches[0].clientY,
+          startX: e.touches[0].clientX,
+          tracking: true,
+        };
+      }}
+      onTouchMove={(e) => {
+        const st = pullTouchRef.current;
+        if (!st || !st.tracking || refreshing || e.touches.length !== 1) return;
+        const el = scrollRef.current;
+        if (!el || el.scrollTop > 2) {
+          pullTouchRef.current = null;
+          setPullY(0);
+          return;
+        }
+        const dy = e.touches[0].clientY - st.startY;
+        const dx = e.touches[0].clientX - st.startX;
+        if (dy > 8 && dy > Math.abs(dx) * 1.1) setPullY(Math.min(96, dy * 0.45));
+        else if (dy <= 0) setPullY(0);
+      }}
+      onTouchEnd={() => {
+        const st = pullTouchRef.current;
+        pullTouchRef.current = null;
+        if (!st || refreshing) {
+          setPullY(0);
+          return;
+        }
+        if (pullY >= 64) {
+          setRefreshing(true);
+          setPullY(64);
+          void loadFeed().finally(() => {
+            setRefreshing(false);
+            setPullY(0);
+          });
+        } else {
+          setPullY(0);
+        }
+      }}
+      className="cs-artwork-bg relative h-full w-full overflow-y-auto bg-[var(--bg-stage)] pb-32 text-white"
     >
-      {/* Subtle always-on top gradient scrim for legible status-bar icons at scrollTop 0 */}
-      <div
-        style={{ height: 'calc(var(--cs-inset-top, 38px) + 10px)' }}
-        className="pointer-events-none fixed inset-x-0 top-0 z-20 bg-gradient-to-b from-black/35 to-transparent"
-      />
-      {/* Scroll-aware progressive frosted Apple blur safe-area behind phone status bar */}
-      <div
-        style={{ height: 'calc(var(--cs-inset-top, 38px) + 24px)' }}
-        className={`home-status-blur pointer-events-none fixed inset-x-0 top-0 z-30 transition-opacity duration-250 ${
-          scrolled ? 'opacity-100' : 'opacity-0'
+      {/* Floating Top Header: Brand + Provider pill + Stats / Upcoming / Settings */}
+      <header
+        style={{
+          paddingTop: 'calc(var(--cs-inset-top, 38px) + 8px)',
+          backgroundColor: scrolled
+            ? heroPalette
+              ? `rgba(${heroPalette.bgRgb}, 0.82)`
+              : 'rgba(18, 22, 30, 0.82)'
+            : 'transparent',
+        }}
+        className={`fixed inset-x-0 top-0 z-30 flex items-center justify-between px-4 pb-2.5 transition-all duration-200 ${
+          scrolled ? 'backdrop-blur-xl shadow-sm' : ''
         }`}
-      />
-      {/* Pull-down-to-refresh floating indicator */}
+      >
+        <div className="flex min-w-0 items-center gap-2">
+          <span className="text-[22px] font-black tracking-tight text-white drop-shadow">
+            OpenStream
+          </span>
+          {providers.length > 0 && (
+            <button
+              type="button"
+              onClick={() => setFabSheetOpen(true)}
+              className="inline-flex max-w-[116px] items-center gap-1 rounded-full bg-black/35 px-2.5 py-1 text-[10.5px] font-bold text-white/95 backdrop-blur-md active:scale-95"
+            >
+              <span className="truncate">
+                {effectiveUnified ? 'Discover' : activeProvider || 'Source'}
+              </span>
+              <ChevronDown className="h-3 w-3 shrink-0" />
+            </button>
+          )}
+        </div>
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => setStatsOpen(true)}
+            aria-label="Watch stats"
+            className="flex h-9 w-9 items-center justify-center rounded-full bg-black/35 text-white backdrop-blur-md active:scale-92"
+          >
+            <BarChart3 className="h-4.5 w-4.5" />
+          </button>
+          <button
+            type="button"
+            onClick={() => setUpcomingOpen(true)}
+            aria-label="Upcoming calendar"
+            className="flex h-9 w-9 items-center justify-center rounded-full bg-black/35 text-white backdrop-blur-md active:scale-92"
+          >
+            <Calendar className="h-4.5 w-4.5" />
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab('settings')}
+            aria-label="Settings"
+            className="flex h-9 w-9 items-center justify-center rounded-full bg-black/35 text-white backdrop-blur-md active:scale-92"
+          >
+            <Settings className="h-4.5 w-4.5" />
+          </button>
+        </div>
+      </header>
+
+      {/* Pull-to-refresh badge */}
       {(pullY > 6 || refreshing) && (
         <div
           style={{
-            top: `calc(var(--cs-inset-top, 38px) + ${Math.max(8, pullY * 0.65)}px)`,
+            top: `calc(var(--cs-inset-top, 38px) + ${Math.max(44, pullY * 0.7 + 34)}px)`,
             opacity: refreshing ? 1 : Math.min(1, pullY / 56),
           }}
-          className="pointer-events-none fixed left-1/2 z-40 flex h-10 w-10 -translate-x-1/2 items-center justify-center rounded-full bg-[var(--bg-card)] shadow-xl ring-1 ring-[var(--border-hairline)] transition-opacity"
+          className="pointer-events-none fixed left-1/2 z-40 flex h-10 w-10 -translate-x-1/2 items-center justify-center rounded-full bg-black/75 shadow-xl backdrop-blur-md"
         >
           <RefreshCw
-            className={`h-4 w-4 text-[var(--accent-brand)] ${refreshing ? 'animate-spin' : ''}`}
-            style={
-              !refreshing ? { transform: `rotate(${Math.round(pullY * 4)}deg)` } : undefined
-            }
+            className={`h-4 w-4 ${refreshing ? 'animate-spin' : ''}`}
+            style={{ color: heroAccent }}
           />
         </div>
       )}
 
-      {/* Full-bleed auto-sliding vertical cinematic hero (NO top bar, NO search button!) */}
+      {/* Full-bleed Expressive Hero */}
       <div
-        onTouchStart={handleHeroTouchStart}
-        onTouchEnd={handleHeroTouchEnd}
-        className="keep-dark-overlay relative min-h-[54vh] w-full overflow-hidden bg-black"
+        onTouchStart={(e) => {
+          if (e.touches.length !== 1) return;
+          heroTouchRef.current = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+          setHeroPaused(true);
+        }}
+        onTouchEnd={(e) => {
+          const start = heroTouchRef.current;
+          heroTouchRef.current = null;
+          if (start && heroItems.length > 1 && e.changedTouches.length > 0) {
+            const dx = e.changedTouches[0].clientX - start.x;
+            const dy = e.changedTouches[0].clientY - start.y;
+            if (Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy)) {
+              setHeroIndex((prev) =>
+                dx < 0 ? (prev + 1) % heroItems.length : (prev - 1 + heroItems.length) % heroItems.length,
+              );
+            }
+          }
+          pauseHeroBriefly();
+        }}
+        className="keep-dark-overlay relative min-h-[60vh] w-full overflow-hidden"
       >
         {heroItem ? (
           <ProxiedImage
@@ -731,72 +754,59 @@ export function MobileHomePage({ isActive = true }: { isActive?: boolean }) {
           <div className="skeleton-shimmer absolute inset-0" />
         )}
 
-        {/* Smooth cinematic fade into active theme stage */}
-        <div className="pointer-events-none absolute inset-0 bg-gradient-to-b from-black/45 via-transparent to-transparent" />
+        <div className="pointer-events-none absolute inset-x-0 top-0 h-32 bg-gradient-to-b from-black/60 to-transparent" />
         <div
           style={{
-            background:
-              'linear-gradient(to top, var(--bg-stage) 0%, rgba(0,0,0,0.68) 42%, transparent 100%)',
+            background: heroPalette
+              ? `linear-gradient(to top, ${heroPalette.bg} 2%, rgba(${heroPalette.bgRgb}, 0.72) 40%, transparent 100%)`
+              : 'linear-gradient(to top, var(--bg-stage) 2%, rgba(0,0,0,0.68) 40%, transparent 100%)',
           }}
-          className="pointer-events-none absolute inset-x-0 bottom-0 h-56"
+          className="pointer-events-none absolute inset-x-0 bottom-0 h-72"
         />
 
-        {/* Hero centered title logo + tagline + Save / Play / Info + carousel dots */}
         {heroItem && (
-          <div className="relative z-10 flex min-h-[54vh] flex-col items-center justify-end px-6 pb-5 text-center">
+          <div className="relative z-10 flex min-h-[60vh] flex-col items-center justify-end px-5 pb-5 text-center">
             {heroMeta?.logoUrl && !logoFailed ? (
               <img
                 src={heroMeta.logoUrl}
                 alt={heroItem.name}
                 onError={() => setLogoFailed(true)}
-                className="mb-2 max-h-20 max-w-[72%] object-contain drop-shadow-[0_4px_18px_rgba(0,0,0,0.85)]"
+                className="mb-2.5 max-h-24 max-w-[78%] object-contain drop-shadow-[0_6px_22px_rgba(0,0,0,0.85)]"
               />
             ) : (
-              <h1 className="mb-1.5 line-clamp-2 text-3xl font-extrabold tracking-tight text-white drop-shadow-[0_4px_16px_rgba(0,0,0,0.9)]">
+              <h1 className="mb-2 line-clamp-2 text-[34px] font-black leading-[1.06] tracking-tight text-white drop-shadow-[0_4px_18px_rgba(0,0,0,0.9)]">
                 {heroItem.name}
               </h1>
             )}
-            {tagline && (
-              <p className="mb-4 text-xs font-medium text-white/85 drop-shadow">
-                {tagline}
+            {heroMetaParts.length > 0 && (
+              <p className="mb-4 text-[12.5px] font-semibold text-white/85 drop-shadow">
+                {heroMetaParts.join(' · ')}
               </p>
             )}
 
-            <div className="flex w-full max-w-[300px] items-center justify-between">
-              <button
-                type="button"
-                onClick={() => void toggleLibraryBookmark(heroItem)}
-                className="flex w-16 flex-col items-center gap-1 text-[11px] font-medium text-white/90"
-              >
-                {isHeroSaved ? (
-                  <Check className="h-5 w-5 text-[var(--accent-brand)]" />
-                ) : (
-                  <Plus className="h-5 w-5" />
-                )}
-                <span>{isHeroSaved ? 'Saved' : 'Save'}</span>
-              </button>
-
+            {/* Expressive Pastel Primary Pill + Tonal About Pill */}
+            <div className="flex w-full max-w-[330px] items-center justify-center gap-2.5">
               <button
                 type="button"
                 disabled={heroBusy}
                 onClick={() => void handleHeroPlay()}
-                className="inline-flex h-11 min-w-[120px] items-center justify-center gap-2 rounded-lg bg-[var(--accent-brand)] px-5 text-sm font-bold text-[var(--accent-brand-fg,#14171C)] shadow-lg active:scale-95 transition-transform disabled:opacity-60"
+                style={{ backgroundColor: heroAccent, color: heroAccentFg }}
+                className="inline-flex flex-[1.45] items-center justify-center gap-2 rounded-full py-3.5 text-[14px] font-extrabold shadow-xl transition-transform active:scale-96 disabled:opacity-60"
               >
                 {heroBusy ? (
-                  <Loader2 className="h-4 w-4 animate-spin" />
+                  <Loader2 className="h-4.5 w-4.5 animate-spin" />
                 ) : (
-                  <Play className="h-4 w-4 fill-[#14171C]" />
+                  <Play className="h-4.5 w-4.5 fill-current" />
                 )}
-                <span>Play</span>
+                <span>{isResumingHero ? 'Keep watching' : 'Watch now'}</span>
               </button>
-
               <button
                 type="button"
                 onClick={() => openItem(heroItem)}
-                className="flex w-16 flex-col items-center gap-1 text-[11px] font-medium text-white/90"
+                className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-full bg-white/15 py-3.5 text-[14px] font-bold text-white backdrop-blur-md transition-transform active:scale-96"
               >
-                <Info className="h-5 w-5" />
-                <span>Info</span>
+                <Info className="h-4.5 w-4.5" />
+                <span>About</span>
               </button>
             </div>
 
@@ -806,15 +816,13 @@ export function MobileHomePage({ isActive = true }: { isActive?: boolean }) {
                   <button
                     key={`${it.url}-${idx}`}
                     type="button"
-                    aria-label={`Show slide ${idx + 1}`}
+                    aria-label={`Slide ${idx + 1}`}
                     onClick={() => {
                       setHeroIndex(idx);
                       pauseHeroBriefly();
                     }}
                     className={`h-1.5 rounded-full transition-all ${
-                      idx === safeHeroIndex
-                        ? 'w-5 bg-[var(--accent-brand)]'
-                        : 'w-1.5 bg-white/40'
+                      idx === safeHeroIndex ? 'w-6 bg-white' : 'w-1.5 bg-white/35'
                     }`}
                   />
                 ))}
@@ -822,7 +830,7 @@ export function MobileHomePage({ isActive = true }: { isActive?: boolean }) {
                   type="button"
                   aria-label={heroPaused ? 'Resume slideshow' : 'Pause slideshow'}
                   onClick={() => setHeroPaused((p) => !p)}
-                  className="ml-1.5 flex h-6 w-6 items-center justify-center rounded-full bg-black/45 text-white/90 ring-1 ring-white/20 backdrop-blur-xs active:scale-90"
+                  className="ml-1.5 flex h-5 w-5 items-center justify-center rounded-full bg-black/40 text-white/85"
                 >
                   {heroPaused ? (
                     <Play className="h-2.5 w-2.5 fill-current pl-0.5" />
@@ -836,54 +844,103 @@ export function MobileHomePage({ isActive = true }: { isActive?: boolean }) {
         )}
       </div>
 
-      {/* Continue Watching horizontal shelf with radial progress ring */}
-      {watchHistory.length > 0 && (
-        <section className="mt-2 px-3.5">
+      {/* Zero-plugins gentle tip pill */}
+      {providers.length === 0 && (
+        <div className="mx-4 mt-1 mb-3 flex items-center justify-between gap-3 rounded-2xl bg-white/10 px-4 py-2.5 backdrop-blur-md">
+          <p className="text-[11.5px] font-medium text-white/90">
+            Browsing Discover catalog. Add a source to play any title.
+          </p>
           <button
             type="button"
-            onClick={() => setActiveTab('library')}
-            className="mb-2.5 flex w-full items-center justify-between text-left"
+            onClick={() => setActiveTab('extensions')}
+            style={{ backgroundColor: heroAccent, color: heroAccentFg }}
+            className="shrink-0 rounded-full px-3 py-1 text-[11px] font-extrabold"
           >
-            <h2 className="text-[16px] font-bold tracking-tight text-[var(--text-primary)]">
-              Continue Watching
-            </h2>
-            <ArrowRight className="h-4 w-4 text-[var(--text-secondary)]" />
+            Sources
           </button>
-          <div className="no-scrollbar flex gap-2.5 overflow-x-auto pb-1">
-            {watchHistory.slice(0, 12).map((wp) => {
+        </div>
+      )}
+
+      {/* Pick up where you left off (Stacked Card + Scalloped Play Badge) */}
+      {watchHistory.length > 0 && (
+        <section className="mt-2 px-4">
+          <h2 className="mb-3 text-[22px] font-black tracking-tight text-white">
+            Pick up where you left off
+          </h2>
+          <div className="no-scrollbar flex gap-3 overflow-x-auto pb-1">
+            {watchHistory.slice(0, 8).map((wp, idx) => {
               const pct =
                 wp.durationSecs > 0
-                  ? Math.round((wp.positionSecs / wp.durationSecs) * 100)
+                  ? Math.min(100, Math.round((wp.positionSecs / wp.durationSecs) * 100))
                   : 0;
-              const epTag =
-                wp.season != null && wp.episode != null
-                  ? `S${wp.season}:E${wp.episode}`
+              const remMins =
+                wp.durationSecs > wp.positionSecs
+                  ? Math.max(1, Math.ceil((wp.durationSecs - wp.positionSecs) / 60))
                   : null;
+              const epLine = [
+                wp.season != null ? `Season ${wp.season}` : null,
+                wp.episode != null ? `episode ${wp.episode}` : null,
+                remMins != null ? `${remMins} min left` : null,
+              ]
+                .filter(Boolean)
+                .join(' · ');
+              const cardBg =
+                idx === 0 && continuePalette ? continuePalette.surface : '#2d231a';
+              const badgeColor =
+                idx === 0 && continuePalette ? continuePalette.accent : '#ffd1a8';
+              const badgeFg =
+                idx === 0 && continuePalette ? continuePalette.accentFg : '#2d1a0a';
               return (
                 <button
                   key={wp.id}
                   type="button"
                   onClick={() => openResumeModal(wp)}
-                  className="flex w-[114px] shrink-0 flex-col text-left active:scale-[0.97] transition-transform"
+                  style={{ backgroundColor: cardBg }}
+                  className="relative w-[84%] max-w-[330px] shrink-0 overflow-hidden rounded-[28px] text-left shadow-xl transition-transform active:scale-[0.98]"
                 >
-                  <div className="relative aspect-[2/3] w-full overflow-hidden rounded-xl bg-[var(--bg-card)]">
+                  <div className="relative aspect-[16/10] w-full overflow-hidden">
                     <ProxiedImage
                       src={wp.posterUrl}
                       alt={wp.title}
                       className="h-full w-full object-cover"
                     />
-                    <div className="keep-dark-overlay absolute inset-0 flex items-center justify-center bg-black/25">
-                      <RadialProgressPlay pct={pct} />
-                    </div>
-                    {epTag && (
-                      <span className="keep-dark-overlay absolute bottom-2 left-1/2 -translate-x-1/2 rounded-full bg-black/80 px-2 py-0.5 text-[10px] font-semibold text-white">
-                        {epTag}
+                    <div
+                      style={{
+                        background: `linear-gradient(to top, ${cardBg} 0%, transparent 65%)`,
+                      }}
+                      className="absolute inset-0"
+                    />
+                    {pct >= 75 && (
+                      <span className="keep-dark-overlay absolute top-3 left-3 rounded-full bg-black/65 px-2.5 py-1 text-[10.5px] font-bold text-amber-200 backdrop-blur-sm">
+                        🏁 Almost finished
                       </span>
                     )}
+                    <div className="absolute inset-0 flex items-center justify-center">
+                      <ScallopedBadge bg={badgeColor} color={badgeFg} size={58}>
+                        <Play className="h-6 w-6 fill-current pl-0.5" />
+                      </ScallopedBadge>
+                    </div>
                   </div>
-                  <p className="mt-1.5 line-clamp-2 text-[11.5px] leading-[1.3] font-medium text-[var(--text-primary)]">
-                    {wp.title}
-                  </p>
+                  <div className="px-4 pt-1 pb-4">
+                    <p className="truncate text-[17px] font-extrabold text-white">
+                      {wp.title}
+                    </p>
+                    <p className="mt-0.5 truncate text-[12px] text-white/75">
+                      {epLine || wp.episodeName || 'Resume watching'}
+                    </p>
+                    <div className="mt-2.5 flex items-center gap-1.5">
+                      <div className="h-1 flex-1 overflow-hidden rounded-full bg-white/15">
+                        <div
+                          style={{ width: `${Math.max(4, pct)}%`, backgroundColor: badgeColor }}
+                          className="h-full rounded-full"
+                        />
+                      </div>
+                      <span
+                        style={{ backgroundColor: badgeColor }}
+                        className="h-1 w-1 rounded-full"
+                      />
+                    </div>
+                  </div>
                 </button>
               );
             })}
@@ -891,14 +948,114 @@ export function MobileHomePage({ isActive = true }: { isActive?: boolean }) {
         </section>
       )}
 
+      {/* Expressive Discovery Cards: "can't decide?" & "short on time?" */}
+      <section className="mt-5 space-y-2.5 px-4">
+        {(settings.showRandomButton ?? true) && (
+          <button
+            type="button"
+            onClick={() => setSurpriseMeOpen(true)}
+            className="flex w-full items-center gap-4 rounded-[28px] bg-[#5a3d5a] px-4 py-4 text-left shadow-lg transition-transform active:scale-[0.98]"
+          >
+            <ScallopedBadge bg="#f3d1f4" color="#3c1f3c" size={56}>
+              <Dices className="h-6 w-6" />
+            </ScallopedBadge>
+            <div className="min-w-0 flex-1">
+              <p className="text-[20px] font-black leading-tight text-white">
+                can&apos;t decide?
+              </p>
+              <p className="mt-0.5 text-[12.5px] font-medium text-white/80">
+                we&apos;ll pick, you get the snacks
+              </p>
+            </div>
+          </button>
+        )}
+
+        <button
+          type="button"
+          onClick={() => setShortOnTimeOpen(true)}
+          className="flex w-full items-center gap-4 rounded-[28px] bg-[#434c5e] px-4 py-4 text-left shadow-lg transition-transform active:scale-[0.98]"
+        >
+          <ScallopedBadge bg="#d8e2f8" color="#1e283b" size={56}>
+            <Timer className="h-6 w-6" />
+          </ScallopedBadge>
+          <div className="min-w-0 flex-1">
+            <p className="text-[20px] font-black leading-tight text-white">
+              short on time?
+            </p>
+            <p className="mt-0.5 text-[12.5px] font-medium text-white/80">
+              tell us how long you&apos;ve got, we&apos;ll find something that fits
+            </p>
+          </div>
+        </button>
+      </section>
+
+      {/* "You might love these" with Match % pills */}
+      {loveItems.length > 0 && (
+        <section className="mt-7 px-4">
+          <h2 className="mb-3 text-[21px] font-black tracking-tight text-white">
+            You might love these
+          </h2>
+          <div className="no-scrollbar flex gap-3 overflow-x-auto pb-1">
+            {loveItems.map((item) => {
+              const { pct, reason } = computeMatchPercent(item, watchHistory, library);
+              return (
+                <MobilePosterCard
+                  key={`love-${item.url}`}
+                  item={item}
+                  onSelect={openItem}
+                  showQuality={false}
+                  showRatings={false}
+                  matchBadge={pct}
+                  reasonSub={reason}
+                  widthClass="w-[132px] shrink-0"
+                />
+              );
+            })}
+          </div>
+        </section>
+      )}
+
+      {/* "Top 10 this week" with giant overlapping rank numerals */}
+      {top10Items.length > 0 && (
+        <section className="mt-7 px-4">
+          <h2 className="mb-3 text-[21px] font-black tracking-tight text-white">
+            Top 10 this week
+          </h2>
+          <div className="no-scrollbar flex gap-2 overflow-x-auto pb-2">
+            {top10Items.map((item, idx) => (
+              <button
+                key={`top10-${item.url}`}
+                type="button"
+                onClick={() => openItem(item)}
+                className="relative flex w-[144px] shrink-0 items-end text-left active:scale-[0.97]"
+              >
+                <span
+                  aria-hidden="true"
+                  className="cs-top10-num relative z-10 -mr-5 mb-0.5 text-[76px] text-black/80"
+                >
+                  {idx + 1}
+                </span>
+                <div className="relative aspect-[2/3] w-[112px] overflow-hidden rounded-[20px] bg-black/40 shadow-xl ring-1 ring-white/10">
+                  <ProxiedImage
+                    src={item.posterUrl}
+                    alt={item.name}
+                    className="h-full w-full object-cover"
+                  />
+                </div>
+              </button>
+            ))}
+          </div>
+        </section>
+      )}
+
       {/* Error banner */}
       {error && sections.length === 0 && (
-        <div className="mx-3.5 mt-4 rounded-2xl border border-red-500/30 bg-red-500/10 p-4 text-center">
-          <p className="text-xs text-red-400">{error}</p>
+        <div className="mx-4 mt-5 rounded-3xl border border-red-400/30 bg-red-500/10 p-4 text-center">
+          <p className="text-xs text-red-300">{error}</p>
           <button
             type="button"
             onClick={() => void loadFeed()}
-            className="mt-3 inline-flex items-center gap-1.5 rounded-full bg-[var(--accent-brand)] px-4 py-1.5 text-xs font-bold text-[var(--accent-brand-fg,#14171C)]"
+            className="mt-3 inline-flex items-center gap-1.5 rounded-full bg-white px-4 py-1.5 text-xs font-bold text-black"
           >
             <RefreshCw className="h-3.5 w-3.5" />
             Retry
@@ -906,17 +1063,17 @@ export function MobileHomePage({ isActive = true }: { isActive?: boolean }) {
         </div>
       )}
 
-      {/* Loading skeleton when no cached sections exist */}
+      {/* Loading skeletons */}
       {loading && sections.length === 0 && !error && (
-        <div className="mt-4 space-y-5 px-3.5">
+        <div className="mt-5 space-y-5 px-4">
           {[0, 1].map((row) => (
             <div key={row}>
-              <div className="skeleton-shimmer mb-2.5 h-5 w-28 rounded" />
-              <div className="flex gap-2.5 overflow-hidden">
+              <div className="skeleton-shimmer mb-3 h-5 w-32 rounded" />
+              <div className="flex gap-3 overflow-hidden">
                 {[0, 1, 2].map((c) => (
                   <div
                     key={c}
-                    className="skeleton-shimmer aspect-[2/3] w-[114px] shrink-0 rounded-xl"
+                    className="skeleton-shimmer aspect-[2/3] w-[122px] shrink-0 rounded-[20px]"
                   />
                 ))}
               </div>
@@ -925,8 +1082,8 @@ export function MobileHomePage({ isActive = true }: { isActive?: boolean }) {
         </div>
       )}
 
-      {/* Horizontal poster shelves */}
-      <div className="mt-5 space-y-5 px-3.5">
+      {/* Standard Provider / Unified Catalog Shelves */}
+      <div className="mt-7 space-y-6 px-4">
         {sections.map((sec) => {
           const items = applyFilter(sec.items, sec.name);
           if (items.length === 0) return null;
@@ -935,14 +1092,14 @@ export function MobileHomePage({ isActive = true }: { isActive?: boolean }) {
               <button
                 type="button"
                 onClick={() => setExpandedSection(sec.name)}
-                className="mb-2.5 flex w-full items-center justify-between text-left"
+                className="mb-3 flex w-full items-center justify-between text-left"
               >
-                <h2 className="text-[16px] font-bold tracking-tight text-[var(--text-primary)]">
+                <h2 className="text-[20px] font-black tracking-tight text-white">
                   {sec.name}
                 </h2>
-                <ArrowRight className="h-4 w-4 text-[var(--text-secondary)]" />
+                <ArrowRight className="h-4.5 w-4.5 text-white/60" />
               </button>
-              <div className="no-scrollbar flex gap-2.5 overflow-x-auto pb-1">
+              <div className="no-scrollbar flex gap-3 overflow-x-auto pb-1">
                 {items.slice(0, 20).map((item, idx) => (
                   <MobilePosterCard
                     key={`${item.url}-${idx}`}
@@ -961,22 +1118,22 @@ export function MobileHomePage({ isActive = true }: { isActive?: boolean }) {
         })}
       </div>
 
-      {/* Floating bottom-right Provider / Filter FAB */}
+      {/* Floating Filter / Source Switcher Button */}
       <button
         type="button"
-        aria-label="Switch provider or filter"
+        aria-label="Filter and switch source"
         onClick={() => setFabSheetOpen(true)}
-        className="liquid-glass-pill fixed right-4 bottom-[calc(92px+var(--cs-inset-bottom,18px))] z-30 flex h-13 w-13 items-center justify-center rounded-full text-[var(--text-primary)]"
+        className="liquid-glass-pill fixed right-4 bottom-[calc(92px+var(--cs-inset-bottom,18px))] z-30 flex h-12 w-12 items-center justify-center rounded-full text-white"
       >
         <ListFilter className="h-5 w-5" />
         {activeFilterCount > 0 && (
-          <span className="absolute -top-1 -right-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-[var(--accent-brand)] px-1 text-[10px] font-bold text-[var(--accent-brand-fg,#14171C)]">
+          <span className="absolute -top-1 -right-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-[var(--accent-brand)] px-1 text-[10px] font-bold text-[#14171C]">
             {activeFilterCount}
           </span>
         )}
       </button>
 
-      {/* Provider / Discovery bottom sheet */}
+      {/* Source & Discovery Sheet */}
       {fabSheetOpen && (
         <div
           className="fixed inset-0 z-50 flex items-end bg-black/70 backdrop-blur-xs"
@@ -984,10 +1141,10 @@ export function MobileHomePage({ isActive = true }: { isActive?: boolean }) {
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="liquid-glass-sheet max-h-[75vh] w-full overflow-y-auto rounded-t-3xl px-4 pt-4 pb-8 text-[var(--text-primary)]"
+            className="liquid-glass-sheet max-h-[75vh] w-full overflow-y-auto rounded-t-[32px] px-4 pt-4 pb-8 text-[var(--text-primary)]"
           >
             <div className="mb-4 flex items-center justify-between">
-              <h3 className="text-base font-bold">Source &amp; Discovery</h3>
+              <h3 className="text-base font-extrabold">Source &amp; Discovery</h3>
               <button
                 type="button"
                 onClick={() => setFabSheetOpen(false)}
@@ -997,8 +1154,7 @@ export function MobileHomePage({ isActive = true }: { isActive?: boolean }) {
               </button>
             </div>
 
-            {/* Quick actions */}
-            <div className={`mb-4 grid gap-2 ${(settings.showRandomButton ?? true) ? 'grid-cols-3' : 'grid-cols-2'}`}>
+            <div className="mb-4 grid grid-cols-3 gap-2">
               <button
                 type="button"
                 onClick={() => {
@@ -1010,69 +1166,70 @@ export function MobileHomePage({ isActive = true }: { isActive?: boolean }) {
                 <SlidersHorizontal className="h-4 w-4 text-[var(--accent-brand)]" />
                 <span>Filter</span>
               </button>
-              {(settings.showRandomButton ?? true) && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setFabSheetOpen(false);
-                    setSurpriseMeOpen(true);
-                  }}
-                  className="flex flex-col items-center gap-1.5 rounded-2xl bg-[var(--bg-control)] py-3 text-[11px] font-semibold"
-                >
-                  <Dices className="h-4 w-4 text-[var(--accent-brand)]" />
-                  <span>Surprise</span>
-                </button>
-              )}
+              <button
+                type="button"
+                onClick={() => {
+                  setFabSheetOpen(false);
+                  setSurpriseMeOpen(true);
+                }}
+                className="flex flex-col items-center gap-1.5 rounded-2xl bg-[var(--bg-control)] py-3 text-[11px] font-semibold"
+              >
+                <Dices className="h-4 w-4 text-[var(--accent-brand)]" />
+                <span>Pick one</span>
+              </button>
               <button
                 type="button"
                 onClick={() => {
                   setFabSheetOpen(false);
                   void updateSettings({
                     ...settings,
-                    unifiedHomeEnabled: !unifiedMode,
+                    unifiedHomeEnabled: !settings.unifiedHomeEnabled,
                   });
                 }}
                 className={`flex flex-col items-center gap-1.5 rounded-2xl py-3 text-[11px] font-semibold ${
-                  unifiedMode
+                  settings.unifiedHomeEnabled
                     ? 'bg-[var(--accent-brand)] text-[#14171C]'
                     : 'bg-[var(--bg-control)]'
                 }`}
               >
                 <Globe className="h-4 w-4" />
-                <span>{unifiedMode ? 'Unified On' : 'Unified'}</span>
+                <span>{settings.unifiedHomeEnabled ? 'Discover On' : 'Discover'}</span>
               </button>
             </div>
 
-            {/* Installed providers list */}
-            <p className="mb-2 px-1 text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-              Providers
-            </p>
-            <div className="space-y-1">
-              {providers.map((p) => {
-                const selected = !unifiedMode && p.name === activeProvider;
-                return (
-                  <button
-                    key={p.name}
-                    type="button"
-                    onClick={() => {
-                      setFabSheetOpen(false);
-                      if (unifiedMode) {
-                        void updateSettings({ ...settings, unifiedHomeEnabled: false });
-                      }
-                      setActiveProvider(p.name);
-                    }}
-                    className={`flex w-full items-center justify-between rounded-2xl px-4 py-3 text-left text-sm ${
-                      selected
-                        ? 'bg-[var(--accent-brand-soft)] font-semibold text-[var(--accent-brand)]'
-                        : 'bg-[var(--bg-card)] text-[var(--text-primary)]'
-                    }`}
-                  >
-                    <span className="truncate">{p.name}</span>
-                    {selected && <Check className="h-4 w-4 shrink-0" />}
-                  </button>
-                );
-              })}
-            </div>
+            {providers.length > 0 && (
+              <>
+                <p className="mb-2 px-1 text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                  Installed Providers
+                </p>
+                <div className="space-y-1">
+                  {providers.map((p) => {
+                    const selected = !settings.unifiedHomeEnabled && p.name === activeProvider;
+                    return (
+                      <button
+                        key={p.name}
+                        type="button"
+                        onClick={() => {
+                          setFabSheetOpen(false);
+                          if (settings.unifiedHomeEnabled) {
+                            void updateSettings({ ...settings, unifiedHomeEnabled: false });
+                          }
+                          setActiveProvider(p.name);
+                        }}
+                        className={`flex w-full items-center justify-between rounded-2xl px-4 py-3 text-left text-sm ${
+                          selected
+                            ? 'bg-[var(--accent-brand-soft)] font-semibold text-[var(--accent-brand)]'
+                            : 'bg-[var(--bg-card)] text-[var(--text-primary)]'
+                        }`}
+                      >
+                        <span className="truncate">{p.name}</span>
+                        {selected && <Check className="h-4 w-4 shrink-0" />}
+                      </button>
+                    );
+                  })}
+                </div>
+              </>
+            )}
 
             <button
               type="button"

@@ -1,0 +1,27 @@
+{
+  "schemaVersion": 1,
+  "updatedAt": "2026-12-30T00:00:00Z",
+  "repositories": [
+    {
+      "id": "starter-raghav",
+      "name": "raghav repo",
+      "url": "https://raw.githubusercontent.com/KSHITIJ8473/raghav/builds/repo.json",
+      "description": "Default curated community repository for movies, series, and regional providers.",
+      "versionCode": 1,
+      "status": 1
+    }
+  ],
+  "stremioAddons": [
+    {
+      "id": "official-opensubtitles-v3",
+      "name": "OpenSubtitles v3",
+      "manifestUrl": "https://opensubtitles-v3.strem.io/manifest.json",
+      "description": "Public multi-language subtitles via the Stremio protocol.",
+      "version": "1.0.0",
+      "versionCode": 1,
+      "status": 1,
+      "types": ["movie", "series"],
+      "resources": ["subtitles"]
+    }
+  ]
+}

@@ -118,6 +118,12 @@ interface AppContextValue {
   openResumeModal: (target: ResumeTarget | WatchProgress) => void;
   closeResumeModal: () => void;
   activePlayback: PlaybackSession | null;
+  playbackMinimized: boolean;
+  minimizePlayback: () => void;
+  restorePlayback: () => void;
+  miniPlayerSnapshot: { paused: boolean; timePos: number; duration: number };
+  setMiniPlayerSnapshot: (next: { paused: boolean; timePos: number; duration: number }) => void;
+  toggleMiniPlayerPause: () => void;
   startPlayback: (session: PlaybackSession) => void;
   registerStreamExtraction: (
     streamId: string,
@@ -145,6 +151,14 @@ interface AppContextValue {
   setCommandPaletteOpen: (open: boolean) => void;
   surpriseMeOpen: boolean;
   setSurpriseMeOpen: (open: boolean) => void;
+  shortOnTimeOpen: boolean;
+  setShortOnTimeOpen: (open: boolean) => void;
+  statsOpen: boolean;
+  setStatsOpen: (open: boolean) => void;
+  upcomingOpen: boolean;
+  setUpcomingOpen: (open: boolean) => void;
+  genreBrowse: { id: string; label: string; color: string; mediaType?: 'movie' | 'series' } | null;
+  setGenreBrowse: (g: { id: string; label: string; color: string; mediaType?: 'movie' | 'series' } | null) => void;
   profileModalOpen: boolean;
   setProfileModalOpen: (open: boolean) => void;
   openUnifiedItem: (item: SearchItem) => Promise<void>;
@@ -292,6 +306,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [history, setHistory] = useState<NavHistoryEntry[]>([]);
   const [resumeTarget, setResumeTarget] = useState<ResumeTarget | null>(null);
   const [activePlayback, setActivePlayback] = useState<PlaybackSession | null>(null);
+  const [playbackMinimized, setPlaybackMinimized] = useState<boolean>(false);
+  const [miniPlayerSnapshot, setMiniPlayerSnapshot] = useState<{
+    paused: boolean;
+    timePos: number;
+    duration: number;
+  }>({ paused: false, timePos: 0, duration: 0 });
   const [globalSearchQuery, setGlobalSearchQuery] = useState<string>('');
   const [pendingRepoPreviewUrl, setPendingRepoPreviewUrl] = useState<string | null>(null);
   const [homeRefreshNonce, setHomeRefreshNonce] = useState<number>(0);
@@ -299,6 +319,15 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [collections, setCollections] = useState<CustomCollection[]>([]);
   const [commandPaletteOpen, setCommandPaletteOpen] = useState<boolean>(false);
   const [surpriseMeOpen, setSurpriseMeOpen] = useState<boolean>(false);
+  const [shortOnTimeOpen, setShortOnTimeOpen] = useState<boolean>(false);
+  const [statsOpen, setStatsOpen] = useState<boolean>(false);
+  const [upcomingOpen, setUpcomingOpen] = useState<boolean>(false);
+  const [genreBrowse, setGenreBrowse] = useState<{
+    id: string;
+    label: string;
+    color: string;
+    mediaType?: 'movie' | 'series';
+  } | null>(null);
   const [profileModalOpen, setProfileModalOpen] = useState<boolean>(false);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
 
@@ -963,7 +992,21 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const startPlayback = useCallback((session: PlaybackSession) => {
+    setPlaybackMinimized(false);
+    setMiniPlayerSnapshot({ paused: false, timePos: session.startSecs ?? 0, duration: 0 });
     setActivePlayback(session);
+  }, []);
+
+  const minimizePlayback = useCallback(() => {
+    setPlaybackMinimized(true);
+  }, []);
+
+  const restorePlayback = useCallback(() => {
+    setPlaybackMinimized(false);
+  }, []);
+
+  const toggleMiniPlayerPause = useCallback(() => {
+    window.dispatchEvent(new CustomEvent('cs-mini-toggle-pause'));
   }, []);
 
   const registerStreamExtraction = useCallback(
@@ -990,6 +1033,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   );
 
   const closePlayback = useCallback(() => {
+    setPlaybackMinimized(false);
     setActivePlayback(null);
     refreshWatchHistory();
   }, [refreshWatchHistory]);
@@ -1029,29 +1073,38 @@ export function AppProvider({ children }: { children: ReactNode }) {
       });
       const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, '');
       const targetNorm = norm(item.name);
-      for (const prov of ordered.slice(0, 6)) {
-        try {
-          const hits = await api.searchProvider(prov.name, item.name);
-          if (hits.length > 0) {
-            const exact =
-              hits.find(
-                (h) =>
-                  norm(h.name) === targetNorm &&
-                  (!item.year || !h.year || Math.abs(h.year - item.year) <= 1),
-              ) ??
-              hits.find((h) => norm(h.name).includes(targetNorm)) ??
-              hits[0];
-            openMediaDetails(exact.apiName, exact.url, {
-              ...exact,
-              posterUrl: exact.posterUrl ?? item.posterUrl,
-              rating: exact.rating ?? item.rating,
-              year: exact.year ?? item.year,
-            });
-            return;
+      // Search up to 6 enabled providers in parallel for fast cross-source matching.
+      const candidates = ordered.slice(0, 6);
+      const settled = await Promise.allSettled(
+        candidates.map((prov) =>
+          api.searchProvider(prov.name, item.name).then((hits) => ({ prov, hits })),
+        ),
+      );
+      let bestMatch: SearchItem | null = null;
+      let bestScore = -1;
+      for (const res of settled) {
+        if (res.status !== 'fulfilled' || !res.value.hits.length) continue;
+        for (const h of res.value.hits) {
+          const hn = norm(h.name);
+          let score = 0;
+          if (hn === targetNorm) score += 10;
+          else if (hn.includes(targetNorm) || targetNorm.includes(hn)) score += 5;
+          if (item.year && h.year && Math.abs(h.year - item.year) <= 1) score += 4;
+          if (res.value.prov.name === activeProviderRef.current) score += 2;
+          if (score > bestScore) {
+            bestScore = score;
+            bestMatch = h;
           }
-        } catch {
-          // continue trying next provider
         }
+      }
+      if (bestMatch) {
+        openMediaDetails(bestMatch.apiName, bestMatch.url, {
+          ...bestMatch,
+          posterUrl: bestMatch.posterUrl ?? item.posterUrl,
+          rating: bestMatch.rating ?? item.rating,
+          year: bestMatch.year ?? item.year,
+        });
+        return;
       }
       triggerGlobalSearch(item.name);
       notify(`No instant match — showing global search for "${item.name}"`, 'info');
@@ -1101,6 +1154,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
         openResumeModal,
         closeResumeModal,
         activePlayback,
+        playbackMinimized,
+        minimizePlayback,
+        restorePlayback,
+        miniPlayerSnapshot,
+        setMiniPlayerSnapshot,
+        toggleMiniPlayerPause,
         startPlayback,
         registerStreamExtraction,
         closePlayback,
@@ -1125,6 +1184,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
         setCommandPaletteOpen,
         surpriseMeOpen,
         setSurpriseMeOpen,
+        shortOnTimeOpen,
+        setShortOnTimeOpen,
+        statsOpen,
+        setStatsOpen,
+        upcomingOpen,
+        setUpcomingOpen,
+        genreBrowse,
+        setGenreBrowse,
         profileModalOpen,
         setProfileModalOpen,
         openUnifiedItem,

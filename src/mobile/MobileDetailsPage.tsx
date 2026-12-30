@@ -4,10 +4,10 @@ import {
   ArrowUpDown,
   Bookmark,
   Cast,
+  Check,
   Download,
+  Film,
   FolderPlus,
-  Globe,
-  Heart,
   Loader2,
   Play,
   Search,
@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import * as api from '../api/tauri';
 import { CastSheetModal, type CastMediaPayload } from '../components/CastSheetModal';
+import { WavyProgressBar } from '../components/ExpressivePrimitives';
 import { ProxiedImage } from '../components/ProxiedImage';
 import { useApp } from '../context/AppContext';
 import type {
@@ -25,6 +26,7 @@ import type {
   MediaDetails,
   RecommendationShelf,
 } from '../types/cloudstream';
+import { extractArtworkPalette, type ArtworkPalette } from '../utils/artworkColor';
 import { extractErrorMessage, LIBRARY_STATUS_LABELS } from '../utils/format';
 
 interface MobileDetailsPageProps {
@@ -53,7 +55,6 @@ export function MobileDetailsPage({ apiName, url }: MobileDetailsPageProps) {
     refreshLibrary,
     openResumeModal,
     openMediaDetails,
-    setActiveTab,
     isKidsMode,
     settings,
     notify,
@@ -62,6 +63,8 @@ export function MobileDetailsPage({ apiName, url }: MobileDetailsPageProps) {
   const [details, setDetails] = useState<MediaDetails | null>(null);
   const [meta, setMeta] = useState<EnrichedMediaMetadata | null>(null);
   const [shelves, setShelves] = useState<RecommendationShelf[]>([]);
+  const [palette, setPalette] = useState<ArtworkPalette | null>(null);
+  const [logoFailed, setLogoFailed] = useState(false);
   const [loading, setLoading] = useState(true);
   const [plotExpanded, setPlotExpanded] = useState(false);
   const [selectedSeason, setSelectedSeason] = useState<number>(1);
@@ -74,7 +77,6 @@ export function MobileDetailsPage({ apiName, url }: MobileDetailsPageProps) {
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const scrollKey = `${apiName}::${url}`;
 
-  // Restore saved scroll position when returning to this Details screen.
   useEffect(() => {
     if (!details) return;
     const saved = detailsScrollCache.get(scrollKey);
@@ -85,7 +87,6 @@ export function MobileDetailsPage({ apiName, url }: MobileDetailsPageProps) {
     }
   }, [details, scrollKey]);
 
-  // Register Details sub-back handler so Back closes actor modal / status sheet first.
   useEffect(() => {
     const win = window as unknown as {
       __csMobileSubBackMap?: Record<string, (() => boolean) | undefined>;
@@ -116,12 +117,21 @@ export function MobileDetailsPage({ apiName, url }: MobileDetailsPageProps) {
     [apiName, library, url],
   );
 
+  const latestProgress = useMemo(() => {
+    return (
+      watchHistory
+        .filter((wp) => wp.apiName === apiName && wp.mediaUrl === url)
+        .sort((a, b) => b.updatedAt - a.updatedAt)[0] ?? null
+    );
+  }, [apiName, url, watchHistory]);
+
   useEffect(() => {
     let cancelled = false;
     setLoading(true);
     setDetails(null);
     setMeta(null);
     setShelves([]);
+    setLogoFailed(false);
 
     api
       .getMediaDetails(apiName, url)
@@ -131,8 +141,7 @@ export function MobileDetailsPage({ apiName, url }: MobileDetailsPageProps) {
         const firstSeason = res.episodes.find((e) => e.season != null)?.season ?? 1;
         setSelectedSeason(firstSeason);
 
-        const imdbId =
-          res.externalIds?.imdb ?? res.externalIds?.imdbid ?? undefined;
+        const imdbId = res.externalIds?.imdb ?? res.externalIds?.imdbid ?? undefined;
         api
           .enrichMediaMetadata({
             title: res.name,
@@ -172,6 +181,24 @@ export function MobileDetailsPage({ apiName, url }: MobileDetailsPageProps) {
     };
   }, [apiName, isKidsMode, notify, url]);
 
+  // Dynamic artwork palette
+  useEffect(() => {
+    const src = meta?.backdropUrl || details?.backgroundPosterUrl || details?.posterUrl;
+    if (!src || !(settings.dynamicArtworkColor ?? true)) {
+      setPalette(null);
+      return;
+    }
+    let cancelled = false;
+    extractArtworkPalette(src)
+      .then((p) => {
+        if (!cancelled) setPalette(p);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [details?.backgroundPosterUrl, details?.posterUrl, meta?.backdropUrl, settings.dynamicArtworkColor]);
+
   const setLibraryStatus = useCallback(
     async (status: LibraryStatus | null) => {
       if (!details) return;
@@ -205,6 +232,10 @@ export function MobileDetailsPage({ apiName, url }: MobileDetailsPageProps) {
 
   const handlePlay = (episodeIndex?: number) => {
     if (!details) return;
+    if (episodeIndex == null && latestProgress) {
+      openResumeModal(latestProgress);
+      return;
+    }
     if (details.movieData && episodeIndex == null) {
       openResumeModal({
         apiName: details.apiName,
@@ -354,8 +385,7 @@ export function MobileDetailsPage({ apiName, url }: MobileDetailsPageProps) {
     const map = new Map<string, number>();
     for (const wp of watchHistory) {
       if (wp.apiName === apiName && wp.mediaUrl === url && wp.durationSecs > 0) {
-        const pct = Math.min(100, Math.max(0, Math.round((wp.positionSecs / wp.durationSecs) * 100)));
-        map.set(wp.episodeData, pct);
+        map.set(wp.episodeData, Math.min(100, Math.max(0, Math.round((wp.positionSecs / wp.durationSecs) * 100))));
       }
     }
     return map;
@@ -380,12 +410,12 @@ export function MobileDetailsPage({ apiName, url }: MobileDetailsPageProps) {
       <div className="flex h-full flex-col bg-[var(--bg-stage)] text-[var(--text-primary)]">
         <div
           style={{ paddingTop: 'calc(var(--cs-inset-top, 38px) + 10px)' }}
-          className="flex items-center px-3 pb-2"
+          className="flex items-center px-4 pb-2"
         >
           <button
             type="button"
             onClick={goBack}
-            className="flex h-9 w-9 items-center justify-center rounded-full bg-[var(--bg-control)] text-[var(--text-primary)]"
+            className="flex h-10 w-10 items-center justify-center rounded-full bg-[var(--bg-control)] text-[var(--text-primary)]"
           >
             <ArrowLeft className="h-5 w-5" />
           </button>
@@ -399,126 +429,215 @@ export function MobileDetailsPage({ apiName, url }: MobileDetailsPageProps) {
 
   const backdropSrc = meta?.backdropUrl || details.backgroundPosterUrl || details.posterUrl;
   const isMovie = Boolean(details.movieData) || details.episodes.length === 0;
-  const ratingText = details.rating ? `${details.rating.toFixed(1)}/10.0` : null;
+  const bg = palette?.bg ?? 'var(--bg-stage)';
+  const surface = palette?.surface ?? 'rgba(255,255,255,0.1)';
+  const accent = palette?.accent ?? 'var(--accent-brand)';
+  const accentFg = palette?.accentFg ?? 'var(--accent-brand-fg,#14171C)';
+
+  const resumePct =
+    latestProgress && latestProgress.durationSecs > 0
+      ? Math.min(100, Math.round((latestProgress.positionSecs / latestProgress.durationSecs) * 100))
+      : 0;
+  const resumeRemMins =
+    latestProgress && latestProgress.durationSecs > latestProgress.positionSecs
+      ? Math.max(1, Math.ceil((latestProgress.durationSecs - latestProgress.positionSecs) / 60))
+      : null;
+
+  const metaParts = [
+    settings.showRatings && details.rating ? `★ ${details.rating.toFixed(1)}` : null,
+    details.year ? String(details.year) : null,
+    !isMovie ? `${seasons.length} season${seasons.length === 1 ? '' : 's'}` : details.durationMinutes ? `${details.durationMinutes} min` : null,
+    details.apiName,
+  ].filter(Boolean);
 
   return (
     <div
       ref={scrollRef}
-      onScroll={(e) => {
-        detailsScrollCache.set(scrollKey, e.currentTarget.scrollTop);
-      }}
-      className="relative h-full w-full overflow-y-auto bg-[var(--bg-stage)] pb-24 text-[var(--text-primary)]"
+      style={{ backgroundColor: palette ? bg : undefined }}
+      onScroll={(e) => detailsScrollCache.set(scrollKey, e.currentTarget.scrollTop)}
+      className="cs-artwork-bg relative h-full w-full overflow-y-auto bg-[var(--bg-stage)] pb-28 text-white"
     >
-      {/* Top Action Bar */}
+      {/* Floating Back & Share buttons */}
       <div
-        style={{
-          paddingTop: 'calc(var(--cs-inset-top, 38px) + 10px)',
-          backgroundColor: 'color-mix(in srgb, var(--bg-stage) 85%, transparent)',
-        }}
-        className="sticky top-0 z-30 flex items-center justify-between px-2.5 pb-2 backdrop-blur-md"
+        style={{ paddingTop: 'calc(var(--cs-inset-top, 38px) + 10px)' }}
+        className="pointer-events-none fixed inset-x-0 top-0 z-30 flex items-center justify-between px-4"
       >
         <button
           type="button"
           onClick={goBack}
           aria-label="Back"
-          className="flex h-9 w-9 items-center justify-center rounded-full text-[var(--text-primary)] active:bg-[var(--bg-control)]"
+          className="pointer-events-auto flex h-10 w-10 items-center justify-center rounded-full bg-black/40 text-white backdrop-blur-md active:scale-92"
         >
           <ArrowLeft className="h-5 w-5" />
         </button>
-        <div className="flex items-center gap-1">
+        <button
+          type="button"
+          onClick={() => void handleShare()}
+          aria-label="Share"
+          className="pointer-events-auto flex h-10 w-10 items-center justify-center rounded-full bg-black/40 text-white backdrop-blur-md active:scale-92"
+        >
+          <Share2 className="h-5 w-5" />
+        </button>
+      </div>
+
+      {/* Full-bleed vertical hero artwork dissolving into palette */}
+      <div className="keep-dark-overlay relative min-h-[52vh] w-full overflow-hidden">
+        <ProxiedImage
+          src={backdropSrc}
+          alt={details.name}
+          className="absolute inset-0 h-full w-full object-cover object-top"
+        />
+        <div
+          style={{
+            background: palette
+              ? `linear-gradient(to top, ${palette.bg} 2%, rgba(${palette.bgRgb}, 0.72) 45%, transparent 100%)`
+              : 'linear-gradient(to top, var(--bg-stage) 2%, rgba(0,0,0,0.65) 45%, transparent 100%)',
+          }}
+          className="pointer-events-none absolute inset-x-0 bottom-0 h-56"
+        />
+        <div className="relative z-10 flex min-h-[52vh] flex-col items-center justify-end px-6 pb-3 text-center">
+          {meta?.logoUrl && !logoFailed ? (
+            <img
+              src={meta.logoUrl}
+              alt={details.name}
+              onError={() => setLogoFailed(true)}
+              className="mb-2 max-h-24 max-w-[82%] object-contain drop-shadow-[0_6px_22px_rgba(0,0,0,0.85)]"
+            />
+          ) : (
+            <h1 className="mb-2 text-[32px] font-black leading-tight tracking-tight text-white drop-shadow-lg">
+              {details.name}
+            </h1>
+          )}
+          <p className="text-[12.5px] font-semibold text-white/85">
+            {metaParts.join(' · ')}
+          </p>
+        </div>
+      </div>
+
+      <div className="px-4 pt-3">
+        {/* Giant Full-width Expressive Resume / Watch CTA */}
+        <button
+          type="button"
+          onClick={() => handlePlay(undefined)}
+          style={{ backgroundColor: accent, color: accentFg }}
+          className="flex w-full items-center gap-4 rounded-[30px] px-5 py-4 text-left shadow-xl transition-transform active:scale-[0.98]"
+        >
+          <Play className="h-6 w-6 shrink-0 fill-current" />
+          <div className="min-w-0 flex-1">
+            <p className="text-[17px] font-black leading-tight">
+              {latestProgress ? 'Keep watching' : isMovie ? 'Watch movie' : `Play Episode ${details.episodes[0]?.episode ?? 1}`}
+            </p>
+            {latestProgress ? (
+              <>
+                <p className="mt-0.5 truncate text-[12px] font-semibold opacity-80">
+                  {[
+                    latestProgress.season != null ? `Season ${latestProgress.season}` : null,
+                    latestProgress.episode != null ? `episode ${latestProgress.episode}` : null,
+                    resumeRemMins != null ? `${resumeRemMins} min left` : null,
+                  ]
+                    .filter(Boolean)
+                    .join(' · ')}
+                </p>
+                <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-black/20">
+                  <div
+                    style={{ width: `${Math.max(4, resumePct)}%`, backgroundColor: accentFg }}
+                    className="h-full rounded-full"
+                  />
+                </div>
+              </>
+            ) : (
+              <p className="mt-0.5 text-[12px] font-medium opacity-75">
+                Tap to resolve best available stream
+              </p>
+            )}
+          </div>
+        </button>
+
+        {/* Circular Action Row */}
+        <div className="mt-5 flex items-start justify-around gap-1 text-center">
+          <button
+            type="button"
+            onClick={() => setStatusSheetOpen(true)}
+            className="flex w-16 flex-col items-center gap-1.5 active:scale-95"
+          >
+            <span
+              style={{ backgroundColor: savedEntry ? accent : surface, color: savedEntry ? accentFg : '#fff' }}
+              className="flex h-13 w-13 items-center justify-center rounded-full"
+            >
+              <Bookmark className={`h-5 w-5 ${savedEntry ? 'fill-current' : ''}`} />
+            </span>
+            <span className="text-[11px] font-semibold text-white/85">
+              {savedEntry ? LIBRARY_STATUS_LABELS[savedEntry.status] : 'Save'}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => handleDownload(isMovie ? undefined : 0)}
+            className="flex w-16 flex-col items-center gap-1.5 active:scale-95"
+          >
+            <span style={{ backgroundColor: surface }} className="flex h-13 w-13 items-center justify-center rounded-full text-white">
+              <Download className="h-5 w-5" />
+            </span>
+            <span className="text-[11px] font-semibold text-white/85">Download</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() =>
+              void setLibraryStatus(savedEntry?.status === 'completed' ? null : 'completed')
+            }
+            className="flex w-16 flex-col items-center gap-1.5 active:scale-95"
+          >
+            <span
+              style={{
+                backgroundColor: savedEntry?.status === 'completed' ? accent : surface,
+                color: savedEntry?.status === 'completed' ? accentFg : '#fff',
+              }}
+              className="flex h-13 w-13 items-center justify-center rounded-full"
+            >
+              <Check className="h-5 w-5" />
+            </span>
+            <span className="text-[11px] font-semibold text-white/85">Seen it</span>
+          </button>
+
+          {(settings.showTrailers ?? true) && details.trailerUrl ? (
+            <button
+              type="button"
+              onClick={() => {
+                try {
+                  window.open(details.trailerUrl!, '_blank', 'noopener,noreferrer');
+                } catch {
+                  notify('Could not open trailer', 'error');
+                }
+              }}
+              className="flex w-16 flex-col items-center gap-1.5 active:scale-95"
+            >
+              <span style={{ backgroundColor: surface }} className="flex h-13 w-13 items-center justify-center rounded-full text-white">
+                <Film className="h-5 w-5" />
+              </span>
+              <span className="text-[11px] font-semibold text-white/85">Trailer</span>
+            </button>
+          ) : null}
+
           <button
             type="button"
             disabled={castBusy}
             onClick={() => void handleOpenCast()}
-            aria-label="Cast"
-            className="flex h-9 w-9 items-center justify-center rounded-full text-[var(--text-primary)] active:bg-[var(--bg-control)] disabled:opacity-50"
+            className="flex w-16 flex-col items-center gap-1.5 active:scale-95 disabled:opacity-50"
           >
-            {castBusy ? (
-              <Loader2 className="h-4 w-4 animate-spin text-[var(--accent-brand)]" />
-            ) : (
-              <Cast className="h-5 w-5" />
-            )}
-          </button>
-          <button
-            type="button"
-            onClick={() => void setLibraryStatus(savedEntry?.status === 'favorite' ? null : 'favorite')}
-            aria-label="Favorite"
-            className="flex h-9 w-9 items-center justify-center rounded-full text-[var(--text-primary)] active:bg-[var(--bg-control)]"
-          >
-            <Heart
-              className={`h-5 w-5 ${
-                savedEntry?.status === 'favorite' ? 'fill-rose-500 text-rose-500' : ''
-              }`}
-            />
-          </button>
-          <button
-            type="button"
-            onClick={() => void handleShare()}
-            aria-label="Share"
-            className="flex h-9 w-9 items-center justify-center rounded-full text-[var(--text-primary)] active:bg-[var(--bg-control)]"
-          >
-            <Share2 className="h-5 w-5" />
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              try {
-                window.open(details.url, '_blank', 'noopener,noreferrer');
-              } catch {
-                // ignore
-              }
-            }}
-            aria-label="Open source URL"
-            className="flex h-9 w-9 items-center justify-center rounded-full text-[var(--text-primary)] active:bg-[var(--bg-control)]"
-          >
-            <Globe className="h-5 w-5" />
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveTab('search')}
-            aria-label="Search"
-            className="flex h-9 w-9 items-center justify-center rounded-full text-[var(--text-primary)] active:bg-[var(--bg-control)]"
-          >
-            <Search className="h-5 w-5" />
+            <span style={{ backgroundColor: surface }} className="flex h-13 w-13 items-center justify-center rounded-full text-white">
+              {castBusy ? <Loader2 className="h-5 w-5 animate-spin" /> : <Cast className="h-5 w-5" />}
+            </span>
+            <span className="text-[11px] font-semibold text-white/85">Cast</span>
           </button>
         </div>
-      </div>
 
-      {/* Edge-to-edge 16:9 backdrop */}
-      <div className="keep-dark-overlay relative aspect-[16/10] w-full overflow-hidden bg-[var(--bg-card)]">
-        <ProxiedImage
-          src={backdropSrc}
-          alt={details.name}
-          className="h-full w-full object-cover"
-        />
-        <div
-          style={{
-            background: 'linear-gradient(to top, var(--bg-stage) 0%, transparent 100%)',
-          }}
-          className="pointer-events-none absolute inset-x-0 bottom-0 h-20"
-        />
-      </div>
-
-      {/* Title, Meta & Plot */}
-      <div className="px-4 pt-2">
-        <h1 className="text-2xl font-extrabold tracking-tight text-[var(--text-primary)]">
-          {details.name}
-        </h1>
-        <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-[var(--text-secondary)]">
-          <span className="rounded-md bg-[var(--bg-control)] px-2 py-0.5 font-semibold text-[var(--text-primary)]">
-            {details.apiName}
-          </span>
-          <span>{isMovie ? 'Movie' : 'Series'}</span>
-          {details.year && <span>{details.year}</span>}
-          {settings.showRatings && ratingText && (
-            <span className="text-[var(--accent-brand)] font-semibold">{ratingText}</span>
-          )}
-        </div>
-
+        {/* Plot */}
         {(details.plot || meta?.description) && (
           <p
             onClick={() => setPlotExpanded((v) => !v)}
-            className={`mt-3 text-[13px] leading-relaxed text-[var(--text-secondary)] ${
+            className={`mt-5 text-[14px] leading-relaxed text-white/85 ${
               plotExpanded ? '' : 'line-clamp-4'
             }`}
           >
@@ -526,9 +645,24 @@ export function MobileDetailsPage({ apiName, url }: MobileDetailsPageProps) {
           </p>
         )}
 
-        {/* Circular Cast Row */}
+        {/* Genre Chips */}
+        {genres.length > 0 && (
+          <div className="no-scrollbar mt-4 flex gap-2 overflow-x-auto">
+            {genres.map((g) => (
+              <span
+                key={g}
+                style={{ backgroundColor: surface }}
+                className="shrink-0 rounded-full px-3.5 py-1.5 text-xs font-semibold text-white/90"
+              >
+                {g}
+              </span>
+            ))}
+          </div>
+        )}
+
+        {/* Cast Row */}
         {(settings.showCastInDetails ?? true) && castList.length > 0 && (
-          <div className="no-scrollbar mt-5 flex gap-3.5 overflow-x-auto pb-1">
+          <div className="no-scrollbar mt-6 flex gap-3.5 overflow-x-auto pb-1">
             {castList.map((actor) => (
               <button
                 key={actor.name}
@@ -539,92 +673,30 @@ export function MobileDetailsPage({ apiName, url }: MobileDetailsPageProps) {
                     .then((bio) => setActorModal(bio))
                     .catch(() => {})
                 }
-                className="flex w-[78px] shrink-0 flex-col items-center text-center"
+                className="flex w-[76px] shrink-0 flex-col items-center text-center"
               >
-                <div className="h-[68px] w-[68px] overflow-hidden rounded-full bg-[var(--bg-control)]">
+                <div style={{ backgroundColor: surface }} className="h-[66px] w-[66px] overflow-hidden rounded-full">
                   {actor.imageUrl ? (
-                    <ProxiedImage
-                      src={actor.imageUrl}
-                      alt={actor.name}
-                      className="h-full w-full object-cover"
-                    />
+                    <ProxiedImage src={actor.imageUrl} alt={actor.name} className="h-full w-full object-cover" />
                   ) : (
-                    <div className="flex h-full w-full items-center justify-center text-sm font-bold text-[var(--text-muted)]">
+                    <div className="flex h-full w-full items-center justify-center text-sm font-bold text-white/70">
                       {actor.name.slice(0, 1)}
                     </div>
                   )}
                 </div>
-                <p className="mt-1.5 line-clamp-2 text-[11px] font-semibold leading-tight text-[var(--text-primary)]">
+                <p className="mt-1.5 line-clamp-2 text-[11px] font-semibold leading-tight text-white">
                   {actor.name}
                 </p>
-                {actor.role && (
-                  <p className="line-clamp-1 text-[10px] text-[var(--text-muted)]">
-                    {actor.role}
-                  </p>
-                )}
               </button>
             ))}
           </div>
         )}
 
-        {/* Genre Pills */}
-        {genres.length > 0 && (
-          <div className="no-scrollbar mt-4 flex gap-2 overflow-x-auto">
-            {genres.map((g) => (
-              <span
-                key={g}
-                className="shrink-0 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-card)] px-3.5 py-1.5 text-xs font-medium text-[var(--text-primary)]"
-              >
-                {g}
-              </span>
-            ))}
-          </div>
-        )}
-
-        {/* Primary Play & Download Buttons */}
-        <div className="mt-5 grid grid-cols-2 gap-2.5">
-          <button
-            type="button"
-            onClick={() => handlePlay(isMovie ? undefined : 0)}
-            className="flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-[var(--accent-brand)] px-3 text-sm font-bold text-[var(--accent-brand-fg,#14171C)] transition-transform active:scale-[0.98]"
-          >
-            <Play className="h-4 w-4 shrink-0 fill-[var(--accent-brand-fg,#14171C)]" />
-            <span className="truncate">
-              {isMovie ? 'Play Movie' : `Play Ep ${details.episodes[0]?.episode ?? 1}`}
-            </span>
-          </button>
-          <button
-            type="button"
-            onClick={() => handleDownload(isMovie ? undefined : 0)}
-            className="flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-[var(--bg-card)] px-3 text-sm font-semibold text-[var(--text-primary)] ring-1 ring-[var(--border-hairline)] transition-transform active:scale-[0.98]"
-          >
-            <Download className="h-4 w-4 shrink-0 text-[var(--accent-brand)]" />
-            <span>Download</span>
-          </button>
-        </div>
-
-        {(settings.showTrailers ?? true) && details.trailerUrl && (
-          <button
-            type="button"
-            onClick={() => {
-              try {
-                window.open(details.trailerUrl!, '_blank', 'noopener,noreferrer');
-              } catch {
-                notify('Could not open trailer URL', 'error');
-              }
-            }}
-            className="mt-2.5 flex h-10 w-full items-center justify-center gap-2 rounded-xl bg-[var(--bg-control)] text-xs font-semibold text-[var(--text-primary)] active:scale-[0.98]"
-          >
-            <Play className="h-3.5 w-3.5 text-[var(--accent-brand)]" />
-            Watch Trailer
-          </button>
-        )}
-
-        {/* Episodes List for TV Series */}
+        {/* Episodes with Wavy Progress Bars */}
         {!isMovie && details.episodes.length > 0 && (
-          <div className="mt-6">
+          <div className="mt-7">
             <div className="mb-3 flex items-center justify-between gap-2">
-              <h2 className="text-base font-bold">
+              <h2 className="text-[20px] font-black">
                 Episodes ({seasonEpisodes.length})
               </h2>
               <div className="flex items-center gap-1.5">
@@ -632,10 +704,10 @@ export function MobileDetailsPage({ apiName, url }: MobileDetailsPageProps) {
                   <button
                     type="button"
                     onClick={() => setEpisodeSortDesc((v) => !v)}
-                    aria-label="Reverse episode order"
-                    className="inline-flex items-center gap-1 rounded-lg bg-[var(--bg-control)] px-2.5 py-1 text-[11px] font-semibold text-[var(--text-primary)]"
+                    style={{ backgroundColor: surface }}
+                    className="inline-flex items-center gap-1 rounded-full px-3 py-1.5 text-[11px] font-bold text-white"
                   >
-                    <ArrowUpDown className="h-3 w-3 text-[var(--accent-brand)]" />
+                    <ArrowUpDown className="h-3 w-3" />
                     {episodeSortDesc ? 'Newest' : 'Oldest'}
                   </button>
                 )}
@@ -643,10 +715,11 @@ export function MobileDetailsPage({ apiName, url }: MobileDetailsPageProps) {
                   <select
                     value={selectedSeason}
                     onChange={(e) => setSelectedSeason(Number(e.target.value))}
-                    className="rounded-lg bg-[var(--bg-control)] px-2.5 py-1 text-xs font-semibold text-[var(--text-primary)] focus:outline-none"
+                    style={{ backgroundColor: surface }}
+                    className="rounded-full px-3 py-1.5 text-xs font-bold text-white focus:outline-none"
                   >
                     {seasons.map((s) => (
-                      <option key={s} value={s}>
+                      <option key={s} value={s} className="bg-[#181c22]">
                         Season {s}
                       </option>
                     ))}
@@ -654,73 +727,74 @@ export function MobileDetailsPage({ apiName, url }: MobileDetailsPageProps) {
                 )}
               </div>
             </div>
+
             {details.episodes.length > 5 && (
-              <div className="relative mb-2.5">
-                <Search className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-[var(--text-muted)]" />
+              <div className="relative mb-3">
+                <Search className="pointer-events-none absolute top-1/2 left-3.5 h-3.5 w-3.5 -translate-y-1/2 text-white/50" />
                 <input
                   type="search"
                   value={episodeFilter}
                   onChange={(e) => setEpisodeFilter(e.target.value)}
-                  placeholder="Filter episodes by number or title..."
-                  className="h-9 w-full rounded-full bg-[var(--bg-control)] pr-3 pl-8 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:ring-1 focus:ring-[var(--accent-brand)]"
+                  placeholder="Filter episodes..."
+                  style={{ backgroundColor: surface }}
+                  className="h-10 w-full rounded-full pr-4 pl-9 text-xs text-white placeholder:text-white/50 focus:outline-none"
                 />
               </div>
             )}
-            <div className="space-y-2">
+
+            <div className="space-y-2.5">
               {seasonEpisodes.map(({ ep, idx }) => {
                 const epPct = progressByEpData.get(ep.data) ?? 0;
                 return (
-                <div
-                  key={`${ep.data}-${idx}`}
-                  className="flex w-full items-center gap-2.5 rounded-2xl bg-[var(--bg-card)] p-2.5 ring-1 ring-[var(--border-hairline)]"
-                >
-                  <button
-                    type="button"
-                    onClick={() => handlePlay(idx)}
-                    className="flex min-w-0 flex-1 items-center gap-3 text-left active:opacity-80"
+                  <div
+                    key={`${ep.data}-${idx}`}
+                    style={{ backgroundColor: surface }}
+                    className="flex items-center gap-2.5 rounded-[24px] p-2.5"
                   >
-                    <div className="keep-dark-overlay relative h-14 w-24 shrink-0 overflow-hidden rounded-lg bg-[var(--bg-control)]">
-                      <ProxiedImage
-                        src={ep.posterUrl || details.posterUrl}
-                        alt={ep.name || `Ep ${ep.episode ?? idx + 1}`}
-                        className="h-full w-full object-cover"
-                      />
-                      <span className="absolute inset-0 flex items-center justify-center bg-black/35">
-                        <Play className="h-4 w-4 fill-white text-white" />
-                      </span>
-                      {epPct > 0 && (
-                        <div className="absolute inset-x-0 bottom-0 h-1 bg-black/50">
-                          <div
-                            className="h-full bg-[var(--accent-brand)]"
-                            style={{ width: `${epPct}%` }}
-                          />
-                        </div>
-                      )}
-                    </div>
-                    <div className="min-w-0 flex-1">
-                      <p className="truncate text-xs font-bold text-[var(--text-primary)]">
-                        {ep.episode != null ? `${ep.episode}. ` : ''}
-                        {ep.name || `Episode ${idx + 1}`}
-                      </p>
-                      {ep.description && (
-                        <p className="mt-0.5 line-clamp-2 text-[11px] text-[var(--text-secondary)]">
-                          {ep.description}
+                    <button
+                      type="button"
+                      onClick={() => handlePlay(idx)}
+                      className="flex min-w-0 flex-1 items-center gap-3 text-left active:opacity-85"
+                    >
+                      <div className="keep-dark-overlay relative h-15 w-25 shrink-0 overflow-hidden rounded-2xl bg-black/40">
+                        <ProxiedImage
+                          src={ep.posterUrl || details.posterUrl}
+                          alt={ep.name || `Ep ${ep.episode ?? idx + 1}`}
+                          className="h-full w-full object-cover"
+                        />
+                        <span className="absolute inset-0 flex items-center justify-center bg-black/35">
+                          <Play className="h-4.5 w-4.5 fill-white text-white" />
+                        </span>
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-[13.5px] font-bold text-white">
+                          {ep.episode != null ? `${ep.episode}. ` : ''}
+                          {ep.name || `Episode ${idx + 1}`}
                         </p>
-                      )}
-                    </div>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      handleDownload(idx);
-                    }}
-                    aria-label={`Download ${ep.name || `Episode ${idx + 1}`}`}
-                    className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[var(--bg-control)] text-[var(--text-primary)] active:scale-95 active:bg-[var(--accent-brand-soft)]"
-                  >
-                    <Download className="h-4 w-4 text-[var(--accent-brand)]" />
-                  </button>
-                </div>
+                        {ep.description && (
+                          <p className="mt-0.5 line-clamp-1 text-[11.5px] text-white/70">
+                            {ep.description}
+                          </p>
+                        )}
+                        {epPct > 0 && (
+                          <div className="mt-1.5">
+                            <WavyProgressBar percent={epPct} color={accent} height={8} />
+                          </div>
+                        )}
+                      </div>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleDownload(idx);
+                      }}
+                      aria-label={`Download ${ep.name || `Episode ${idx + 1}`}`}
+                      className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-white/10 text-white active:scale-92"
+                    >
+                      <Download className="h-4 w-4" />
+                    </button>
+                  </div>
                 );
               })}
             </div>
@@ -730,24 +804,20 @@ export function MobileDetailsPage({ apiName, url }: MobileDetailsPageProps) {
         {/* Smart Recommendations */}
         {shelves.map((shelf) =>
           shelf.items.length > 0 ? (
-            <section key={shelf.title} className="mt-6">
-              <h2 className="mb-2.5 text-base font-bold">{shelf.title}</h2>
+            <section key={shelf.title} className="mt-7">
+              <h2 className="mb-3 text-[19px] font-black">{shelf.title}</h2>
               <div className="no-scrollbar flex gap-2.5 overflow-x-auto pb-1">
                 {shelf.items.slice(0, 12).map((item, idx) => (
                   <button
                     key={`${item.url}-${idx}`}
                     type="button"
                     onClick={() => openMediaDetails(item.apiName, item.url, item)}
-                    className="flex w-[108px] shrink-0 flex-col text-left"
+                    className="flex w-[112px] shrink-0 flex-col text-left active:scale-[0.97]"
                   >
-                    <div className="aspect-[2/3] w-full overflow-hidden rounded-xl bg-[var(--bg-card)]">
-                      <ProxiedImage
-                        src={item.posterUrl}
-                        alt={item.name}
-                        className="h-full w-full object-cover"
-                      />
+                    <div className="aspect-[2/3] w-full overflow-hidden rounded-[18px] bg-black/40">
+                      <ProxiedImage src={item.posterUrl} alt={item.name} className="h-full w-full object-cover" />
                     </div>
-                    <p className="mt-1 line-clamp-2 text-[11px] text-[var(--text-primary)]">
+                    <p className="mt-1.5 line-clamp-2 text-[11.5px] font-semibold text-white/90">
                       {item.name}
                     </p>
                   </button>
@@ -758,21 +828,7 @@ export function MobileDetailsPage({ apiName, url }: MobileDetailsPageProps) {
         )}
       </div>
 
-      {/* Floating bottom-right Status/Bookmark pill */}
-      <button
-        type="button"
-        onClick={() => setStatusSheetOpen(true)}
-        className="liquid-glass-pill fixed right-4 bottom-5 z-30 inline-flex items-center gap-2 rounded-full px-4 py-3 text-xs font-semibold text-[var(--text-primary)]"
-      >
-        <Bookmark
-          className={`h-4 w-4 ${savedEntry ? 'fill-[var(--accent-brand)] text-[var(--accent-brand)]' : ''}`}
-        />
-        <span>
-          {savedEntry ? LIBRARY_STATUS_LABELS[savedEntry.status] : 'Save'}
-        </span>
-      </button>
-
-      {/* Status selector sheet */}
+      {/* Status Selector Sheet */}
       {statusSheetOpen && (
         <div
           className="fixed inset-0 z-50 flex items-end bg-black/70"
@@ -780,10 +836,10 @@ export function MobileDetailsPage({ apiName, url }: MobileDetailsPageProps) {
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="liquid-glass-sheet w-full rounded-t-3xl px-4 pt-4 pb-8 text-[var(--text-primary)]"
+            className="liquid-glass-sheet w-full rounded-t-[32px] px-4 pt-4 pb-8 text-[var(--text-primary)]"
           >
             <div className="mb-3 flex items-center justify-between">
-              <h3 className="text-base font-bold">Watch Status</h3>
+              <h3 className="text-base font-extrabold">Save to Library</h3>
               <button
                 type="button"
                 onClick={() => setStatusSheetOpen(false)}
@@ -816,10 +872,10 @@ export function MobileDetailsPage({ apiName, url }: MobileDetailsPageProps) {
                   Remove from Library
                 </button>
               )}
-              {collections.length > 0 && details && (
+              {collections.length > 0 && (
                 <div className="mt-3 border-t border-[var(--border-hairline)] pt-3">
                   <p className="mb-2 px-1 text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
-                    Add to Collection
+                    Add to List
                   </p>
                   <div className="flex flex-wrap gap-1.5">
                     {collections.map((col) => (
@@ -853,7 +909,6 @@ export function MobileDetailsPage({ apiName, url }: MobileDetailsPageProps) {
         </div>
       )}
 
-      {/* Actor Bio modal */}
       {actorModal && (
         <div
           className="fixed inset-0 z-50 flex items-end bg-black/75"
@@ -861,7 +916,7 @@ export function MobileDetailsPage({ apiName, url }: MobileDetailsPageProps) {
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="max-h-[75vh] w-full overflow-y-auto rounded-t-3xl bg-[var(--bg-elevated)] p-5 text-[var(--text-primary)]"
+            className="max-h-[75vh] w-full overflow-y-auto rounded-t-[32px] bg-[var(--bg-elevated)] p-5 text-[var(--text-primary)]"
           >
             <div className="mb-3 flex items-center justify-between">
               <h3 className="text-lg font-bold">{actorModal.name}</h3>

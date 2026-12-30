@@ -397,6 +397,7 @@ export interface AppSettings {
   showPosterYear: boolean;
   advancedSearchGrouped: boolean;
   searchSuggestionsEnabled: boolean;
+  dynamicArtworkColor: boolean;
   showTrailers: boolean;
   showCastInDetails: boolean;
   showRealTimeClock: boolean;
@@ -529,6 +530,7 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   showPosterYear: false,
   advancedSearchGrouped: false,
   searchSuggestionsEnabled: true,
+  dynamicArtworkColor: true,
   showTrailers: true,
   showCastInDetails: true,
   showRealTimeClock: false,
@@ -887,6 +889,52 @@ export interface RecommendationShelf {
   title: string;
   subtitle: string;
   items: SearchItem[];
+}
+
+export interface StremioAddon {
+  id: string;
+  name: string;
+  manifestUrl: string;
+  description?: string | null;
+  logo?: string | null;
+  version?: string | null;
+  types: string[];
+  resources: string[];
+  enabled: boolean;
+  isOfficial: boolean;
+  versionCode: number;
+  addedAt: number;
+}
+
+export interface StarterSyncSummary {
+  reposAdded: number;
+  reposUpdated: number;
+  addonsAdded: number;
+  addonsUpdated: number;
+  source: string;
+}
+
+export interface EpisodeReminder {
+  id: string;
+  apiName: string;
+  mediaUrl: string;
+  title: string;
+  posterUrl?: string | null;
+  nextAirDate?: string | null;
+  createdAt: number;
+}
+
+export interface UpcomingRelease {
+  apiName: string;
+  mediaUrl: string;
+  title: string;
+  posterUrl?: string | null;
+  nextEpisodeName?: string | null;
+  season?: number | null;
+  episode?: number | null;
+  airDate?: string | null;
+  network?: string | null;
+  reminded: boolean;
 }
 
 export interface UpdateCheckResult {

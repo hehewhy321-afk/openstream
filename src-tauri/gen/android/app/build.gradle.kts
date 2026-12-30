@@ -40,6 +40,9 @@ val syncSharedCs3Kotlin = tasks.register<Sync>("syncSharedCs3Kotlin") {
 android {
     compileSdk = 37
     namespace = "dev.openstream.mobile"
+    androidResources {
+        localeFilters += listOf("en", "hi", "ne", "es", "fr", "de", "pt", "ja", "ko", "zh")
+    }
     defaultConfig {
         manifestPlaceholders["usesCleartextTraffic"] = "true"
         applicationId = "dev.openstream.mobile"
@@ -101,6 +104,9 @@ android {
         }
     }
     packaging {
+        jniLibs {
+            useLegacyPackaging = true
+        }
         resources {
             excludes += listOf(
                 "META-INF/INDEX.LIST",

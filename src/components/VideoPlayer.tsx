@@ -7,6 +7,7 @@ import {
   Captions,
   Cast,
   Check,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   Copy,
@@ -75,6 +76,8 @@ interface VideoPlayerProps {
   onClose: () => void;
   onSessionChange: (next: PlaybackSession) => void;
   mobileUi?: boolean;
+  minimized?: boolean;
+  onMinimize?: () => void;
 }
 
 const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2];
@@ -385,8 +388,10 @@ export function VideoPlayer({
   onClose,
   onSessionChange,
   mobileUi = false,
+  minimized = false,
+  onMinimize,
 }: VideoPlayerProps) {
-  const { settings, notify } = useApp();
+  const { settings, notify, setMiniPlayerSnapshot } = useApp();
   const wt = useWatchTogether();
   const containerRef = useRef<HTMLDivElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
@@ -1184,12 +1189,104 @@ export function VideoPlayer({
   const isNativeTransparent = nativeActive && nativeVideoReady;
 
   useEffect(() => {
-    if (isNativeTransparent) {
+    if (isNativeTransparent && !minimized) {
       document.documentElement.classList.add('cs-native-video-active');
     } else {
       document.documentElement.classList.remove('cs-native-video-active');
     }
-  }, [isNativeTransparent]);
+  }, [isNativeTransparent, minimized]);
+
+  // Keep native ExoPlayer alive (audio continues) while hiding SurfaceView when minimized in-app.
+  useEffect(() => {
+    if (!nativeActiveRef.current) return;
+    void api.nativePlayerCommand('set_minimized', minimized).catch(() => {});
+    if (minimized) {
+      void api.setScreenOrientation('portrait').catch(() => {});
+      void api.setWindowFullscreen(false).catch(() => {});
+    }
+  }, [minimized]);
+
+  // Keep floating mini-player snapshot synced.
+  useEffect(() => {
+    setMiniPlayerSnapshot({
+      paused: !playing,
+      timePos: currentTime,
+      duration,
+    });
+  }, [currentTime, duration, playing, setMiniPlayerSnapshot]);
+
+  // Smart Downloads: auto-delete watched downloads at >= 90% and auto-queue next episode(s) at >= 85%.
+  const smartCleanupRanRef = useRef<string | null>(null);
+  const smartQueueRanRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!duration || duration < 60) return;
+    const pct = currentTime / duration;
+    const epKey = `${session.apiName}::${session.episodeData}`;
+
+    if (
+      settings.autoDeleteWatchedDownloads &&
+      pct >= 0.9 &&
+      smartCleanupRanRef.current !== epKey
+    ) {
+      smartCleanupRanRef.current = epKey;
+      void api.cleanupOfflineDownloads([session.title]).catch(() => {});
+    }
+
+    const nextCount = settings.autoDownloadNextEpisodes ?? 0;
+    if (
+      nextCount > 0 &&
+      pct >= 0.85 &&
+      smartQueueRanRef.current !== epKey &&
+      session.episodes &&
+      session.currentEpisodeIndex != null
+    ) {
+      smartQueueRanRef.current = epKey;
+      const conn = (navigator as unknown as { connection?: { type?: string } }).connection;
+      if (conn?.type === 'cellular') return;
+      const upcoming = session.episodes.slice(
+        session.currentEpisodeIndex + 1,
+        session.currentEpisodeIndex + 1 + nextCount,
+      );
+      if (upcoming.length === 0) return;
+      void (async () => {
+        try {
+          const existing = await api.listDownloads();
+          const existingLabels = new Set(
+            existing.map((d) => `${d.title}::${d.episodeName || ''}`.toLowerCase()),
+          );
+          for (const ep of upcoming) {
+            const epLabel = ep.name || `Episode ${ep.episode ?? ''}`;
+            const key = `${session.title}::${epLabel}`.toLowerCase();
+            if (existingLabels.has(key)) continue;
+            const res = await api.getStreamLinks(session.apiName, ep.data);
+            const direct = res.links.find((l) => isPlayableStreamLink(l));
+            if (!direct) continue;
+            await api.startDownload({
+              title: session.title,
+              episodeName: epLabel,
+              url: direct.url,
+              headers: direct.headers,
+              referer: direct.referer ?? null,
+            });
+            notify(`Auto-downloading ${epLabel}`, 'info');
+          }
+        } catch {
+          // non-fatal smart download failure
+        }
+      })();
+    }
+  }, [
+    currentTime,
+    duration,
+    notify,
+    session.apiName,
+    session.currentEpisodeIndex,
+    session.episodeData,
+    session.episodes,
+    session.title,
+    settings.autoDeleteWatchedDownloads,
+    settings.autoDownloadNextEpisodes,
+  ]);
 
   // Attach Native 4K Engine (libmpv) or Web Player (hls.js / HTML5 <video>)
   useEffect(() => {
@@ -3453,17 +3550,30 @@ export function VideoPlayer({
     [clearLockHideTimer, controlsLocked, lockPromptVisible, revealHud, revealLockPrompt, seekBy],
   );
 
+  // Listen for mini-player Play/Pause button events.
+  useEffect(() => {
+    const onMiniToggle = () => {
+      togglePlay();
+    };
+    window.addEventListener('cs-mini-toggle-pause', onMiniToggle);
+    return () => window.removeEventListener('cs-mini-toggle-pause', onMiniToggle);
+  }, [togglePlay]);
+
   return (
     <div
       ref={containerRef}
       onMouseEnter={mobileUi ? undefined : revealHud}
       onMouseMove={mobileUi ? undefined : handlePointerMove}
       onMouseLeave={mobileUi ? undefined : handleContainerMouseLeave}
-      className={`cs-native-player-overlay fixed inset-0 ${
-        isPopupMode ? 'z-[100]' : 'z-[60]'
-      } flex flex-col select-none ${
-        isNativeTransparent ? 'bg-transparent' : 'bg-black'
-      } ${showHud ? '' : 'cursor-none'}`}
+      className={
+        minimized
+          ? 'hidden'
+          : `cs-native-player-overlay fixed inset-0 ${
+              isPopupMode ? 'z-[100]' : 'z-[60]'
+            } flex flex-col select-none ${
+              isNativeTransparent ? 'bg-transparent' : 'bg-black'
+            } ${showHud ? '' : 'cursor-none'}`
+      }
     >
       {/* Video Surface */}
       <div
@@ -4022,14 +4132,26 @@ export function VideoPlayer({
                 onClick={(e) => e.stopPropagation()}
                 className="flex items-center justify-between bg-gradient-to-b from-black/85 via-black/40 to-transparent px-4 pt-3 pb-6"
               >
-                <button
-                  type="button"
-                  onClick={handleClose}
-                  aria-label="Back"
-                  className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-white active:bg-white/15"
-                >
-                  <ArrowLeft className="h-5 w-5" />
-                </button>
+                <div className="flex shrink-0 items-center gap-0.5">
+                  <button
+                    type="button"
+                    onClick={handleClose}
+                    aria-label="Back"
+                    className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-white active:bg-white/15"
+                  >
+                    <ArrowLeft className="h-5 w-5" />
+                  </button>
+                  {onMinimize && (
+                    <button
+                      type="button"
+                      onClick={onMinimize}
+                      aria-label="Minimize to mini-player"
+                      className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-white/90 active:bg-white/15"
+                    >
+                      <ChevronDown className="h-5 w-5" />
+                    </button>
+                  )}
+                </div>
                 <div className="min-w-0 flex-1 px-3 text-center">
                   {(settings.showPlayerInfo ?? true) && (
                     <p className="truncate text-[11px] font-medium text-white/80">
