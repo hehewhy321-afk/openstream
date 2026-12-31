@@ -987,7 +987,7 @@ pub async fn fetch_stremio_streams(
     }
 
     // Keep ALL valid HTTP/HLS streams (no destructive 2.5s Range probe) and sort highest quality first.
-    links.sort_by(|a, b| b.quality.unwrap_or(0).cmp(&a.quality.unwrap_or(0)));
+    links.sort_by_key(|a| std::cmp::Reverse(a.quality.unwrap_or(0)));
 
     (links, subtitles)
 }
