@@ -483,12 +483,12 @@ export function MobileGeneralSettings() {
         />
         <ChoicePillsRow<number>
           title="Concurrent Connections"
-          subtitle="Parallel HTTP Range connections per download"
+          subtitle="Parallel connections per download for maximum speed"
           value={settings.downloadConcurrentConnections || 4}
           options={[
-            { id: 1, label: '1' },
             { id: 2, label: '2' },
             { id: 4, label: '4' },
+            { id: 6, label: '6' },
             { id: 8, label: '8' },
           ]}
           onChange={(downloadConcurrentConnections) =>

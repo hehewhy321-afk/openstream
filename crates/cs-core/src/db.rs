@@ -204,6 +204,25 @@ impl Database {
             "TEXT NOT NULL DEFAULT 'default'",
         )?;
         ensure_column_exists(&conn, "downloads", "poster_url", "TEXT")?;
+        ensure_column_exists(
+            &conn,
+            "downloads",
+            "headers_json",
+            "TEXT NOT NULL DEFAULT '{}'",
+        )?;
+        ensure_column_exists(&conn, "downloads", "referer", "TEXT")?;
+        ensure_column_exists(
+            &conn,
+            "downloads",
+            "resumable",
+            "INTEGER NOT NULL DEFAULT 0",
+        )?;
+        ensure_column_exists(
+            &conn,
+            "downloads",
+            "expired",
+            "INTEGER NOT NULL DEFAULT 0",
+        )?;
 
         Ok(())
     }
@@ -820,6 +839,7 @@ impl Database {
                 if file_path.is_file() {
                     let _ = std::fs::remove_file(file_path);
                 }
+                crate::downloads::DownloadManager::cleanup_sidecar_files(&task.output_path);
                 let _ = self.delete_download(&task.id);
                 removed += 1;
             } else {
@@ -837,6 +857,7 @@ impl Database {
                 if file_path.is_file() {
                     let _ = std::fs::remove_file(file_path);
                 }
+                crate::downloads::DownloadManager::cleanup_sidecar_files(&task.output_path);
                 let _ = self.delete_download(&task.id);
                 total_bytes = total_bytes.saturating_sub(file_size);
                 removed += 1;
@@ -855,12 +876,17 @@ impl Database {
             .map_err(|e| anyhow!("DB lock poisoned: {e}"))?;
         let mut stmt = conn.prepare(
             "SELECT id, title, episode_name, url, output_path, status,
-                    bytes_downloaded, total_bytes, percent, error, created_at, poster_url
+                    bytes_downloaded, total_bytes, percent, error, created_at, poster_url,
+                    headers_json, referer, resumable, expired
              FROM downloads ORDER BY created_at DESC",
         )?;
         let rows = stmt.query_map([], |row| {
             let bytes_downloaded: i64 = row.get(6)?;
             let total_bytes: Option<i64> = row.get(7)?;
+            let headers_json: String = row.get(12)?;
+            let headers = serde_json::from_str(&headers_json).unwrap_or_default();
+            let resumable_int: i64 = row.get(14)?;
+            let expired_int: i64 = row.get(15)?;
             Ok(DownloadTask {
                 id: row.get(0)?,
                 title: row.get(1)?,
@@ -874,6 +900,13 @@ impl Database {
                 percent: row.get(8)?,
                 error: row.get(9)?,
                 created_at: row.get(10)?,
+                speed_bps: 0,
+                eta_secs: None,
+                active_connections: 0,
+                resumable: resumable_int != 0,
+                expired: expired_int != 0,
+                headers,
+                referer: row.get(13)?,
             })
         })?;
         let mut out = Vec::new();
@@ -888,11 +921,13 @@ impl Database {
             .conn
             .lock()
             .map_err(|e| anyhow!("DB lock poisoned: {e}"))?;
+        let headers_json = serde_json::to_string(&task.headers).unwrap_or_else(|_| "{}".to_string());
         conn.execute(
             "INSERT INTO downloads (
                 id, title, episode_name, poster_url, url, output_path, status,
-                bytes_downloaded, total_bytes, percent, error, created_at
-             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)
+                bytes_downloaded, total_bytes, percent, error, created_at,
+                headers_json, referer, resumable, expired
+             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)
              ON CONFLICT(id) DO UPDATE SET
                 title = excluded.title,
                 episode_name = excluded.episode_name,
@@ -904,7 +939,11 @@ impl Database {
                 total_bytes = excluded.total_bytes,
                 percent = excluded.percent,
                 error = excluded.error,
-                created_at = excluded.created_at",
+                created_at = excluded.created_at,
+                headers_json = excluded.headers_json,
+                referer = excluded.referer,
+                resumable = excluded.resumable,
+                expired = excluded.expired",
             params![
                 task.id,
                 task.title,
@@ -918,9 +957,25 @@ impl Database {
                 task.percent,
                 task.error,
                 task.created_at,
+                headers_json,
+                task.referer,
+                if task.resumable { 1 } else { 0 },
+                if task.expired { 1 } else { 0 },
             ],
         )?;
         Ok(())
+    }
+
+    pub fn mark_interrupted_downloads_paused(&self) -> Result<usize> {
+        let conn = self
+            .conn
+            .lock()
+            .map_err(|e| anyhow!("DB lock poisoned: {e}"))?;
+        let updated = conn.execute(
+            "UPDATE downloads SET status = 'paused' WHERE status IN ('downloading', 'queued')",
+            [],
+        )?;
+        Ok(updated)
     }
 
     pub fn delete_download(&self, id: &str) -> Result<()> {

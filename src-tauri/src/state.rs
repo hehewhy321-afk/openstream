@@ -108,6 +108,9 @@ impl AppState {
             Arc::clone(&db),
             http_client.clone(),
         ));
+        if let Err(err) = downloads.recover_interrupted_tasks() {
+            warn!("Failed to mark interrupted downloads as paused on startup: {err}");
+        }
 
         let jar_path = Some(PathBuf::from("android-art"));
 

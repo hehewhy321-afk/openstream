@@ -1,5 +1,31 @@
 # Changelog
 
+## 2.6.0 — High-Speed Multi-Connection Downloads, Pause/Resume & Smart Checkpoint Retry
+
+### Added
+- **Multi-Connection Accelerated Download Engine** (`crates/cs-core/src/downloads.rs`):
+  - Replaced single-stream direct downloads with **parallel HTTP `Range` chunked downloading** (IDM/1DM-style) using configurable `downloadConcurrentConnections` (2–8 parallel workers, dynamic 256 KiB / 2 MiB / 4 MiB chunks, and pre-allocated `.part` files with atomic `.state.json` checkpoints).
+  - Replaced sequential 1-by-1 HLS downloading with a **parallel ordered HLS `.m3u8` segment downloader** (concurrent segment fetching via `buffered(concurrency)` with per-segment retries and atomic `.hls.json` checkpoints). Bypassed `ffmpeg -version` probing so Android always runs the fast, resumable Rust HLS engine.
+  - Enforced the `maxConcurrentDownloads` concurrency queue with immediate cancellation/pause support for queued tasks.
+- **Pause, Resume & Auto-Recovery** (`crates/cs-core/src/downloads.rs`, `db.rs`, `src-tauri/src/commands.rs`, `src/api/tauri.ts`):
+  - Added full `paused` status plus `pause_download`, `resume_download`, `pause_all_downloads`, and `resume_all_downloads` commands.
+  - Paused downloads preserve `<file>.part` and checkpoint metadata (`.state.json` / `.hls.json`) so resuming picks up at the exact saved chunk/segment without re-downloading already completed bytes.
+  - App startup now automatically recovers any leftover `downloading`/`queued` tasks from a previous force-close/kill into `paused` so they can be resumed with one tap.
+- **Live Download Speed, ETA & Advanced Downloads UI** (`src/mobile/MobileDownloadsPage.tsx`, `src/utils/downloadGroups.ts`, `src/utils/format.ts`, `src/mobile/MobileSettingsSubPages.tsx`):
+  - Added live EWMA **download speed** (`MB/s` / `KB/s`), **ETA**, and **parallel connections badge** (`4×` / `8×`) hydrated in-memory without thrashing SQLite.
+  - Added a **Paused** filter chip, **Pause all** / **Resume all** quick header actions, inline **Pause / Resume / Cancel / Retry** buttons on both main cards and the Series Episodes bottom sheet, and a clear **Link expired** warning badge when an upstream stream returns HTTP 401/403/404/410.
+  - Updated Settings → Downloads **Concurrent Connections** options to `2`, `4`, `6`, `8`.
+
+### Fixed
+- **Smart Failure Retry Preserving Progress & Headers** (`crates/cs-core/src/models.rs`, `db.rs`, `downloads.rs`):
+  - Persisted `headers_json`, `referer`, `resumable`, and `expired` in SQLite (via backward-compatible `ensure_column_exists` migrations) so paused or failed downloads retain authentication headers and referer across retries and app restarts.
+  - Stopped deleting `.part` files on network failures; `retry_download` now resumes directly from the saved checkpoint unless the task was explicitly cancelled or the server rejects `Range` / changes file size or `ETag`.
+  - Sidecar files (`.part`, `.state.json`, `.hls.json`) are now cleaned up only on explicit Cancel, Delete, or automatic offline pruning.
+
+### Tests
+- Added Rust integration tests for multi-connection Range integrity, pause/resume without re-fetching completed chunks, failed retry preserving progress and custom headers/referer, expired-link (`410 Gone`) detection, and parallel HLS resume.
+- Added frontend unit tests for `formatSpeed`, `formatEta`, and `groupDownloads` `'paused'` status ranking.
+
 ## 2.5.0 — CloudStream Movie/TV `TmdbProvider`, Full Stremio Support, Faster Streaming & Direct Cinema HUD (Fixes #1)
 
 ### Fixed

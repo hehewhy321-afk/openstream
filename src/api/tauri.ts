@@ -746,6 +746,22 @@ export async function startDownload(params: {
   });
 }
 
+export async function pauseDownload(id: string): Promise<DownloadTask> {
+  return call<DownloadTask>('pause_download', { id });
+}
+
+export async function resumeDownload(id: string): Promise<DownloadTask> {
+  return call<DownloadTask>('resume_download', { id });
+}
+
+export async function pauseAllDownloads(): Promise<number> {
+  return call<number>('pause_all_downloads');
+}
+
+export async function resumeAllDownloads(): Promise<number> {
+  return call<number>('resume_all_downloads');
+}
+
 export async function cancelDownload(id: string): Promise<void> {
   return call<void>('cancel_download', { id });
 }

@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AlertTriangle,
   Cast,
   ChevronRight,
   Download,
   Film,
   Link2,
   Loader2,
+  Pause,
   Play,
   RotateCw,
   Trash2,
@@ -25,9 +27,22 @@ import {
   normalizeDownloadGroupKey,
   type DownloadGroup,
 } from '../utils/downloadGroups';
-import { extractErrorMessage, formatBytes } from '../utils/format';
+import { extractErrorMessage, formatBytes, formatEta, formatSpeed } from '../utils/format';
 
-type DownloadFilter = 'all' | 'active' | 'ready' | 'failed';
+type DownloadFilter = 'all' | 'active' | 'paused' | 'ready' | 'failed';
+
+function isTaskExpired(task: DownloadTask): boolean {
+  if (task.expired) return true;
+  const err = (task.error || '').toLowerCase();
+  return err.includes('expired') || err.includes('http 403') || err.includes('http 410') || err.includes('http 404') || err.includes('http 401');
+}
+
+function taskPercent(task: DownloadTask): number {
+  if (task.totalBytes && task.totalBytes > 0) {
+    return Math.min(100, (task.bytesDownloaded / task.totalBytes) * 100);
+  }
+  return Math.min(100, Math.max(0, task.percent || 0));
+}
 
 const POSTER_CACHE_KEY = 'cs_dl_poster_cache_v1';
 
@@ -123,11 +138,20 @@ export function MobileDownloadsPage() {
     }
   }, []);
 
+  const hasActive = useMemo(
+    () => tasks.some((t) => t.status === 'queued' || t.status === 'downloading'),
+    [tasks],
+  );
+
   useEffect(() => {
     void loadData();
-    const id = window.setInterval(loadData, 1500);
-    return () => window.clearInterval(id);
   }, [loadData]);
+
+  useEffect(() => {
+    const intervalMs = hasActive ? 1000 : 3000;
+    const id = window.setInterval(loadData, intervalMs);
+    return () => window.clearInterval(id);
+  }, [hasActive, loadData]);
 
   const groups = useMemo(() => groupDownloads(tasks), [tasks]);
 
@@ -212,15 +236,25 @@ export function MobileDownloadsPage() {
     [tasks],
   );
 
+  const pausedTasks = useMemo(
+    () =>
+      tasks
+        .filter((t) => t.status === 'paused')
+        .sort((a, b) => b.createdAt - a.createdAt),
+    [tasks],
+  );
+
   const counts = useMemo(() => {
     const active = activeTasks.length;
+    const paused = pausedTasks.length;
     const ready = groups.filter((g) => g.completedCount > 0).length;
     const failed = tasks.filter((t) => t.status === 'failed' || t.status === 'cancelled').length;
-    return { all: groups.length, active, ready, failed };
-  }, [activeTasks.length, groups, tasks]);
+    return { all: groups.length, active, paused, ready, failed };
+  }, [activeTasks.length, pausedTasks.length, groups, tasks]);
 
   const visibleGroups = useMemo(() => {
     if (filter === 'active') return groups.filter((g) => g.activeCount > 0);
+    if (filter === 'paused') return groups.filter((g) => g.pausedCount > 0);
     if (filter === 'ready') return groups.filter((g) => g.completedCount > 0);
     if (filter === 'failed') return groups.filter((g) => g.failedCount > 0);
     return groups;
@@ -266,6 +300,51 @@ export function MobileDownloadsPage() {
     });
   };
 
+  const handlePause = async (id: string) => {
+    setBusyId(id);
+    try {
+      await api.pauseDownload(id);
+      await loadData();
+    } catch (err) {
+      notify(extractErrorMessage(err), 'error');
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleResume = async (id: string) => {
+    setBusyId(id);
+    try {
+      await api.resumeDownload(id);
+      notify('Resuming download…', 'info');
+      await loadData();
+    } catch (err) {
+      notify(extractErrorMessage(err), 'error');
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handlePauseAll = async () => {
+    try {
+      const n = await api.pauseAllDownloads();
+      if (n > 0) notify(`Paused ${n} download${n === 1 ? '' : 's'}`, 'info');
+      await loadData();
+    } catch (err) {
+      notify(extractErrorMessage(err), 'error');
+    }
+  };
+
+  const handleResumeAll = async () => {
+    try {
+      const n = await api.resumeAllDownloads();
+      if (n > 0) notify(`Resumed ${n} download${n === 1 ? '' : 's'}`, 'info');
+      await loadData();
+    } catch (err) {
+      notify(extractErrorMessage(err), 'error');
+    }
+  };
+
   const handleCancel = async (id: string) => {
     setBusyId(id);
     try {
@@ -278,11 +357,17 @@ export function MobileDownloadsPage() {
     }
   };
 
-  const handleRetry = async (id: string) => {
-    setBusyId(id);
+  const handleRetry = async (task: DownloadTask) => {
+    setBusyId(task.id);
     try {
-      await api.retryDownload(id);
-      notify('Retrying download…', 'info');
+      await api.retryDownload(task.id);
+      const pct = Math.round(taskPercent(task));
+      notify(
+        task.status !== 'cancelled' && pct > 0
+          ? `Resuming from ${pct}%…`
+          : 'Retrying download…',
+        'info',
+      );
       await loadData();
     } catch (err) {
       notify(extractErrorMessage(err), 'error');
@@ -362,8 +447,12 @@ export function MobileDownloadsPage() {
     if (!task) return;
     if (task.status === 'completed') {
       playOfflineTask(task, resolvePoster(group));
+    } else if (task.status === 'paused') {
+      void handleResume(task.id);
+    } else if (task.status === 'downloading' || task.status === 'queued') {
+      void handlePause(task.id);
     } else if (task.status === 'failed' || task.status === 'cancelled') {
-      void handleRetry(task.id);
+      void handleRetry(task);
     }
   };
 
@@ -397,6 +486,26 @@ export function MobileDownloadsPage() {
             Downloads
           </h1>
           <div className="flex items-center gap-2">
+            {counts.active > 0 && (
+              <button
+                type="button"
+                onClick={() => void handlePauseAll()}
+                className="inline-flex items-center gap-1 rounded-full bg-amber-500/15 px-2.5 py-1 text-[11px] font-semibold text-amber-300 active:scale-95"
+              >
+                <Pause className="h-3 w-3" />
+                Pause all
+              </button>
+            )}
+            {counts.paused > 0 && (
+              <button
+                type="button"
+                onClick={() => void handleResumeAll()}
+                className="inline-flex items-center gap-1 rounded-full bg-[var(--accent-brand-soft)] px-2.5 py-1 text-[11px] font-semibold text-[var(--accent-brand)] active:scale-95"
+              >
+                <Play className="h-3 w-3 fill-current" />
+                Resume all
+              </button>
+            )}
             {counts.failed > 0 && (
               <button
                 type="button"
@@ -431,6 +540,7 @@ export function MobileDownloadsPage() {
             [
               ['all', `All${counts.all > 0 ? ` · ${counts.all}` : ''}`],
               ['active', `Active${counts.active > 0 ? ` · ${counts.active}` : ''}`],
+              ['paused', `Paused${counts.paused > 0 ? ` · ${counts.paused}` : ''}`],
               ['ready', `Ready${counts.ready > 0 ? ` · ${counts.ready}` : ''}`],
               ['failed', `Failed${counts.failed > 0 ? ` · ${counts.failed}` : ''}`],
             ] as Array<[DownloadFilter, string]>
@@ -481,17 +591,94 @@ export function MobileDownloadsPage() {
                   Downloading now
                 </p>
                 {activeTasks.map((task) => {
-                  const pct =
-                    task.totalBytes && task.totalBytes > 0
-                      ? Math.min(100, (task.bytesDownloaded / task.totalBytes) * 100)
-                      : Math.min(100, Math.max(0, task.percent || 0));
+                  const pct = taskPercent(task);
                   const busy = busyId === task.id;
+                  const eta = task.etaSecs != null && task.etaSecs > 0 ? formatEta(task.etaSecs) : '';
+                  const conns = task.activeConnections ?? 0;
                   return (
                     <div
                       key={`active-${task.id}`}
                       className="rounded-2xl bg-[var(--bg-card)] px-3.5 py-3 ring-1 ring-[var(--border-hairline)]"
                     >
-                      <div className="flex items-center justify-between gap-3">
+                      <div className="flex items-center justify-between gap-2.5">
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-1.5">
+                            <p className="truncate text-[13px] font-bold text-[var(--text-primary)]">
+                              {task.title}
+                              {task.episodeName ? (
+                                <span className="font-medium text-[var(--text-secondary)]">
+                                  {' '}· {task.episodeName}
+                                </span>
+                              ) : null}
+                            </p>
+                            {conns > 1 && (
+                              <span className="shrink-0 rounded-md bg-[var(--accent-brand-soft)] px-1.5 py-0.5 text-[9.5px] font-bold text-[var(--accent-brand)]">
+                                {conns}×
+                              </span>
+                            )}
+                          </div>
+                          <p className="mt-0.5 text-[11px] text-[var(--text-secondary)]">
+                            {formatBytes(task.bytesDownloaded)}
+                            {task.totalBytes ? ` / ${formatBytes(task.totalBytes)}` : ''} ·{' '}
+                            <span className="font-semibold text-[var(--accent-brand)]">
+                              {task.status === 'queued' ? 'Queued' : `${pct.toFixed(0)}%`}
+                            </span>
+                            {task.status === 'downloading' && (task.speedBps ?? 0) > 0 && (
+                              <> · {formatSpeed(task.speedBps)}</>
+                            )}
+                            {task.status === 'downloading' && eta && (
+                              <> · {eta} left</>
+                            )}
+                          </p>
+                        </div>
+                        <div className="flex shrink-0 items-center gap-1.5">
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => void handlePause(task.id)}
+                            aria-label="Pause download"
+                            className="flex h-8 w-8 items-center justify-center rounded-full bg-[var(--bg-control)] text-[var(--text-primary)] active:scale-92 disabled:opacity-40"
+                          >
+                            <Pause className="h-3.5 w-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => void handleCancel(task.id)}
+                            aria-label="Cancel download"
+                            className="flex h-8 w-8 items-center justify-center rounded-full bg-rose-500/12 text-rose-400 active:scale-92 disabled:opacity-40"
+                          >
+                            <XCircle className="h-4 w-4" />
+                          </button>
+                        </div>
+                      </div>
+                      <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-[var(--bg-control)]">
+                        <div
+                          className="h-full rounded-full bg-[var(--accent-brand)] transition-[width] duration-300"
+                          style={{ width: `${Math.max(4, pct)}%` }}
+                        />
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+
+            {/* Paused Quick Rows */}
+            {(filter === 'all' || filter === 'paused') && pausedTasks.length > 0 && (
+              <div className="space-y-2 pb-1">
+                <p className="px-0.5 text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
+                  Paused
+                </p>
+                {pausedTasks.map((task) => {
+                  const pct = taskPercent(task);
+                  const busy = busyId === task.id;
+                  return (
+                    <div
+                      key={`paused-${task.id}`}
+                      className="rounded-2xl bg-[var(--bg-card)] px-3.5 py-3 ring-1 ring-amber-400/20"
+                    >
+                      <div className="flex items-center justify-between gap-2.5">
                         <div className="min-w-0 flex-1">
                           <p className="truncate text-[13px] font-bold text-[var(--text-primary)]">
                             {task.title}
@@ -504,24 +691,35 @@ export function MobileDownloadsPage() {
                           <p className="mt-0.5 text-[11px] text-[var(--text-secondary)]">
                             {formatBytes(task.bytesDownloaded)}
                             {task.totalBytes ? ` / ${formatBytes(task.totalBytes)}` : ''} ·{' '}
-                            <span className="font-semibold text-[var(--accent-brand)]">
-                              {task.status === 'queued' ? 'Queued' : `${pct.toFixed(0)}%`}
+                            <span className="font-semibold text-amber-300">
+                              Paused at {pct.toFixed(0)}%
                             </span>
                           </p>
                         </div>
-                        <button
-                          type="button"
-                          disabled={busy}
-                          onClick={() => void handleCancel(task.id)}
-                          aria-label="Cancel download"
-                          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-amber-500/12 text-amber-400 active:scale-92 disabled:opacity-40"
-                        >
-                          <XCircle className="h-4 w-4" />
-                        </button>
+                        <div className="flex shrink-0 items-center gap-1.5">
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => void handleResume(task.id)}
+                            aria-label="Resume download"
+                            className="flex h-8 w-8 items-center justify-center rounded-full bg-[var(--accent-brand)] text-[#14171C] active:scale-92 disabled:opacity-40"
+                          >
+                            <Play className="h-3.5 w-3.5 fill-current pl-0.5" />
+                          </button>
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => void handleDelete(task.id)}
+                            aria-label="Delete download"
+                            className="flex h-8 w-8 items-center justify-center rounded-full text-[var(--text-muted)] active:bg-rose-500/15 active:text-rose-400 disabled:opacity-40"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
                       </div>
-                      <div className="mt-2 h-1 w-full overflow-hidden rounded-full bg-[var(--bg-control)]">
+                      <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-[var(--bg-control)]">
                         <div
-                          className="h-full rounded-full bg-[var(--accent-brand)] transition-[width] duration-300"
+                          className="h-full rounded-full bg-amber-400/80 transition-[width] duration-300"
                           style={{ width: `${Math.max(4, pct)}%` }}
                         />
                       </div>
@@ -548,16 +746,25 @@ export function MobileDownloadsPage() {
                       : singleTask?.status === 'completed'
                         ? 'Ready offline'
                         : singleTask?.status === 'downloading'
-                          ? 'Downloading'
-                          : singleTask?.status === 'queued'
-                            ? 'Queued'
-                            : 'Failed',
+                          ? `${taskPercent(singleTask).toFixed(0)}%${(singleTask.speedBps ?? 0) > 0 ? ` · ${formatSpeed(singleTask.speedBps)}` : ''}`
+                          : singleTask?.status === 'paused'
+                            ? `Paused · ${taskPercent(singleTask).toFixed(0)}%`
+                            : singleTask?.status === 'queued'
+                              ? 'Queued'
+                              : singleTask && isTaskExpired(singleTask)
+                                ? 'Link expired'
+                                : singleTask && taskPercent(singleTask) > 0
+                                  ? `Failed at ${taskPercent(singleTask).toFixed(0)}%`
+                                  : 'Failed',
                     group.totalBytes > 0 ? formatBytes(group.totalBytes) : null,
+                    group.pausedCount > 0 && group.isSeries ? `${group.pausedCount} paused` : null,
                     group.failedCount > 0 && group.isSeries ? `${group.failedCount} failed` : null,
                   ].filter(Boolean);
 
                   const isSeriesActive = group.activeCount > 0;
+                  const isSeriesPaused = group.pausedCount > 0;
                   const busySingle = singleTask ? busyId === singleTask.id : false;
+                  const singleExpired = singleTask ? isTaskExpired(singleTask) : false;
 
                   return (
                     <div
@@ -604,9 +811,11 @@ export function MobileDownloadsPage() {
                               className={`h-1.5 w-1.5 rounded-full ${
                                 isSeriesActive
                                   ? 'bg-[var(--accent-brand)] animate-pulse'
-                                  : group.completedCount > 0
-                                    ? 'bg-emerald-400'
-                                    : 'bg-rose-400'
+                                  : isSeriesPaused
+                                    ? 'bg-amber-400'
+                                    : group.completedCount > 0
+                                      ? 'bg-emerald-400'
+                                      : 'bg-rose-400'
                               }`}
                             />
                             <span className="text-[11px] font-semibold text-[var(--text-muted)]">
@@ -614,9 +823,15 @@ export function MobileDownloadsPage() {
                                 ? 'Series · Tap for episodes'
                                 : singleTask?.status === 'completed'
                                   ? 'Movie · Tap to play'
-                                  : singleTask?.status === 'failed' || singleTask?.status === 'cancelled'
-                                    ? 'Tap to retry'
-                                    : 'In progress'}
+                                  : singleTask?.status === 'paused'
+                                    ? 'Tap to resume'
+                                    : singleTask?.status === 'failed' || singleTask?.status === 'cancelled'
+                                      ? singleExpired
+                                        ? 'Link expired · Re-fetch source'
+                                        : taskPercent(singleTask) > 0
+                                          ? 'Tap to resume from saved point'
+                                          : 'Tap to retry'
+                                      : 'In progress'}
                             </span>
                           </div>
                         </div>
@@ -652,17 +867,48 @@ export function MobileDownloadsPage() {
                             <Trash2 className="h-4 w-4" />
                           </button>
                         </div>
+                      ) : singleTask?.status === 'paused' ? (
+                        <div className="mr-1 flex shrink-0 items-center gap-1">
+                          <button
+                            type="button"
+                            disabled={busySingle}
+                            onClick={() => void handleResume(singleTask.id)}
+                            aria-label={`Resume ${group.title}`}
+                            className="flex h-9 w-9 items-center justify-center rounded-full bg-[var(--accent-brand)] text-[#14171C] shadow-sm active:scale-92"
+                          >
+                            {busySingle ? (
+                              <Loader2 className="h-4 w-4 animate-spin" />
+                            ) : (
+                              <Play className="h-4 w-4 fill-current pl-0.5" />
+                            )}
+                          </button>
+                          <button
+                            type="button"
+                            disabled={busySingle}
+                            onClick={() => void handleDelete(singleTask.id)}
+                            aria-label={`Delete ${group.title}`}
+                            className="flex h-8 w-8 items-center justify-center rounded-full text-[var(--text-muted)] active:bg-rose-500/15 active:text-rose-400"
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </button>
+                        </div>
                       ) : singleTask && (singleTask.status === 'failed' || singleTask.status === 'cancelled') ? (
                         <div className="mr-1 flex shrink-0 items-center gap-1">
                           <button
                             type="button"
                             disabled={busySingle}
-                            onClick={() => void handleRetry(singleTask.id)}
+                            onClick={() => void handleRetry(singleTask)}
                             aria-label={`Retry ${group.title}`}
-                            className="flex h-9 w-9 items-center justify-center rounded-full bg-[var(--accent-brand-soft)] text-[var(--accent-brand)] active:scale-92"
+                            className={`flex h-9 w-9 items-center justify-center rounded-full active:scale-92 ${
+                              singleExpired
+                                ? 'bg-amber-500/15 text-amber-300'
+                                : 'bg-[var(--accent-brand-soft)] text-[var(--accent-brand)]'
+                            }`}
                           >
                             {busySingle ? (
                               <Loader2 className="h-4 w-4 animate-spin" />
+                            ) : singleExpired ? (
+                              <AlertTriangle className="h-4 w-4" />
                             ) : (
                               <RotateCw className="h-4 w-4" />
                             )}
@@ -675,6 +921,18 @@ export function MobileDownloadsPage() {
                             className="flex h-8 w-8 items-center justify-center rounded-full text-[var(--text-muted)] active:bg-rose-500/15 active:text-rose-400"
                           >
                             <Trash2 className="h-4 w-4" />
+                          </button>
+                        </div>
+                      ) : singleTask && (singleTask.status === 'downloading' || singleTask.status === 'queued') ? (
+                        <div className="mr-1 flex shrink-0 items-center gap-1">
+                          <button
+                            type="button"
+                            disabled={busySingle}
+                            onClick={() => void handlePause(singleTask.id)}
+                            aria-label={`Pause ${group.title}`}
+                            className="flex h-9 w-9 items-center justify-center rounded-full bg-[var(--bg-control)] text-[var(--text-primary)] active:scale-92"
+                          >
+                            <Pause className="h-4 w-4" />
                           </button>
                         </div>
                       ) : null}
@@ -785,12 +1043,13 @@ export function MobileDownloadsPage() {
                 {selectedGroup.tasks.map((task) => {
                   const isDone = task.status === 'completed';
                   const isActive = task.status === 'queued' || task.status === 'downloading';
+                  const isPaused = task.status === 'paused';
                   const isFailed = task.status === 'failed' || task.status === 'cancelled';
-                  const pct =
-                    task.totalBytes && task.totalBytes > 0
-                      ? Math.min(100, (task.bytesDownloaded / task.totalBytes) * 100)
-                      : Math.min(100, Math.max(0, task.percent || 0));
+                  const expired = isTaskExpired(task);
+                  const pct = taskPercent(task);
                   const busy = busyId === task.id;
+                  const eta = task.etaSecs != null && task.etaSecs > 0 ? formatEta(task.etaSecs) : '';
+                  const conns = task.activeConnections ?? 0;
                   const epSize =
                     isDone && task.totalBytes && task.totalBytes > task.bytesDownloaded
                       ? task.totalBytes
@@ -811,22 +1070,37 @@ export function MobileDownloadsPage() {
                         }}
                         className="min-w-0 flex-1 text-left disabled:opacity-90"
                       >
-                        <p className="truncate text-[13.5px] font-bold text-[var(--text-primary)]">
-                          {task.episodeName || task.title}
-                        </p>
+                        <div className="flex items-center gap-1.5">
+                          <p className="truncate text-[13.5px] font-bold text-[var(--text-primary)]">
+                            {task.episodeName || task.title}
+                          </p>
+                          {isActive && conns > 1 && (
+                            <span className="shrink-0 rounded bg-[var(--accent-brand-soft)] px-1 py-0.5 text-[9px] font-bold text-[var(--accent-brand)]">
+                              {conns}×
+                            </span>
+                          )}
+                        </div>
                         <p className="mt-0.5 text-[11.5px] text-[var(--text-secondary)]">
                           {isDone
                             ? `${formatBytes(epSize)} · Ready offline`
                             : isActive
-                              ? `${pct.toFixed(0)}% · ${formatBytes(task.bytesDownloaded)}`
-                              : task.status === 'cancelled'
-                                ? 'Cancelled'
-                                : 'Failed'}
+                              ? `${pct.toFixed(0)}% · ${formatBytes(task.bytesDownloaded)}${(task.speedBps ?? 0) > 0 ? ` · ${formatSpeed(task.speedBps)}` : ''}${eta ? ` · ${eta}` : ''}`
+                              : isPaused
+                                ? `Paused at ${pct.toFixed(0)}% · ${formatBytes(task.bytesDownloaded)}`
+                                : task.status === 'cancelled'
+                                  ? 'Cancelled'
+                                  : expired
+                                    ? 'Link expired · Re-fetch source'
+                                    : pct > 0
+                                      ? `Failed at ${pct.toFixed(0)}% · Tap retry to resume`
+                                      : 'Failed'}
                         </p>
-                        {isActive && (
+                        {(isActive || isPaused) && (
                           <div className="mt-1.5 h-1 w-full overflow-hidden rounded-full bg-[var(--bg-control)]">
                             <div
-                              className="h-full rounded-full bg-[var(--accent-brand)] transition-[width]"
+                              className={`h-full rounded-full transition-[width] ${
+                                isPaused ? 'bg-amber-400/80' : 'bg-[var(--accent-brand)]'
+                              }`}
                               style={{ width: `${Math.max(4, pct)}%` }}
                             />
                           </div>
@@ -866,26 +1140,54 @@ export function MobileDownloadsPage() {
                           </>
                         )}
                         {isActive && (
+                          <>
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() => void handlePause(task.id)}
+                              aria-label="Pause download"
+                              className="flex h-8 w-8 items-center justify-center rounded-full bg-[var(--bg-control)] text-[var(--text-primary)] active:scale-92"
+                            >
+                              <Pause className="h-3.5 w-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() => void handleCancel(task.id)}
+                              aria-label="Cancel download"
+                              className="flex h-8 w-8 items-center justify-center rounded-full bg-rose-500/15 text-rose-400 active:scale-92"
+                            >
+                              <XCircle className="h-3.5 w-3.5" />
+                            </button>
+                          </>
+                        )}
+                        {isPaused && (
                           <button
                             type="button"
                             disabled={busy}
-                            onClick={() => void handleCancel(task.id)}
-                            aria-label="Cancel download"
-                            className="flex h-8 w-8 items-center justify-center rounded-full bg-amber-500/15 text-amber-400 active:scale-92"
+                            onClick={() => void handleResume(task.id)}
+                            aria-label="Resume download"
+                            className="flex h-8 w-8 items-center justify-center rounded-full bg-[var(--accent-brand)] text-[#14171C] active:scale-92"
                           >
-                            <XCircle className="h-3.5 w-3.5" />
+                            <Play className="h-3.5 w-3.5 fill-current pl-0.5" />
                           </button>
                         )}
                         {isFailed && (
                           <button
                             type="button"
                             disabled={busy}
-                            onClick={() => void handleRetry(task.id)}
+                            onClick={() => void handleRetry(task)}
                             aria-label="Retry download"
-                            className="flex h-8 w-8 items-center justify-center rounded-full bg-[var(--accent-brand-soft)] text-[var(--accent-brand)] active:scale-92"
+                            className={`flex h-8 w-8 items-center justify-center rounded-full active:scale-92 ${
+                              expired
+                                ? 'bg-amber-500/15 text-amber-300'
+                                : 'bg-[var(--accent-brand-soft)] text-[var(--accent-brand)]'
+                            }`}
                           >
                             {busy ? (
                               <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                            ) : expired ? (
+                              <AlertTriangle className="h-3.5 w-3.5" />
                             ) : (
                               <RotateCw className="h-3.5 w-3.5" />
                             )}

@@ -366,6 +366,13 @@ fn test_sqlite_crud_all_tables() {
         percent: 0.0,
         error: None,
         created_at: 5000,
+        speed_bps: 0,
+        eta_secs: None,
+        active_connections: 0,
+        resumable: false,
+        expired: false,
+        headers: HashMap::new(),
+        referer: None,
     };
     db.upsert_download(&dl).unwrap();
     assert_eq!(db.list_downloads().unwrap().len(), 1);
@@ -1316,6 +1323,13 @@ fn test_delete_watch_progress_and_download_poster_url() {
         percent: 100.0,
         error: None,
         created_at: 2000,
+        speed_bps: 0,
+        eta_secs: None,
+        active_connections: 0,
+        resumable: false,
+        expired: false,
+        headers: HashMap::new(),
+        referer: None,
     };
     db.upsert_download(&dl).unwrap();
     let listed = db.list_downloads().unwrap();
@@ -1674,4 +1688,565 @@ fn test_merge_sync_bundle_latest_updated_at_wins() {
     assert_eq!(after_settings.theme, "amoled");
     assert_eq!(after_settings.sync_folder_path.as_deref(), Some("/local/sync"));
     assert!(after_settings.auto_sync_folder);
+}
+
+fn parse_range_header(req: &str, total: usize) -> Option<(usize, usize)> {
+    for line in req.lines() {
+        let low = line.to_ascii_lowercase();
+        if let Some(rest) = low.strip_prefix("range:") {
+            let trimmed = rest.trim();
+            if let Some(spec) = trimmed.strip_prefix("bytes=") {
+                let (s_str, e_str) = spec.split_once('-')?;
+                let start = s_str.trim().parse::<usize>().ok()?;
+                let end = if e_str.trim().is_empty() {
+                    total.saturating_sub(1)
+                } else {
+                    e_str.trim().parse::<usize>().ok()?.min(total.saturating_sub(1))
+                };
+                if start <= end && start < total {
+                    return Some((start, end));
+                }
+            }
+        }
+    }
+    None
+}
+
+fn deterministic_payload(len: usize) -> Vec<u8> {
+    (0..len).map(|i| ((i * 31 + 17) % 251) as u8).collect()
+}
+
+#[tokio::test]
+async fn test_download_manager_multiconnection_range_and_integrity() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    let total_len = 1536 * 1024; // 1.5 MiB -> 6 chunks of 256 KiB
+    let payload = Arc::new(deterministic_payload(total_len));
+    let range_hits = Arc::new(AtomicUsize::new(0));
+    let payload_c = Arc::clone(&payload);
+    let hits_c = Arc::clone(&range_hits);
+
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://127.0.0.1:{}", listener.local_addr().unwrap().port());
+
+    tokio::spawn(async move {
+        while let Ok((mut socket, _)) = listener.accept().await {
+            let p = Arc::clone(&payload_c);
+            let h = Arc::clone(&hits_c);
+            tokio::spawn(async move {
+                let mut buf = vec![0u8; 4096];
+                let n = socket.read(&mut buf).await.unwrap_or(0);
+                let req = String::from_utf8_lossy(&buf[..n]);
+                if let Some((start, end)) = parse_range_header(&req, p.len()) {
+                    h.fetch_add(1, Ordering::AcqRel);
+                    let slice = &p[start..=end];
+                    let hdr = format!(
+                        "HTTP/1.1 206 Partial Content\r\nContent-Type: video/mp4\r\nContent-Length: {}\r\nContent-Range: bytes {}-{}/{}\r\nAccept-Ranges: bytes\r\nETag: \"v1\"\r\nConnection: close\r\n\r\n",
+                        slice.len(),
+                        start,
+                        end,
+                        p.len()
+                    );
+                    let _ = socket.write_all(hdr.as_bytes()).await;
+                    let _ = socket.write_all(slice).await;
+                } else {
+                    let resp = http_ok("video/mp4", &p);
+                    let _ = socket.write_all(&resp).await;
+                }
+            });
+        }
+    });
+
+    let tmp = TempDir::new().unwrap();
+    let db = Arc::new(Database::open(&tmp.path().join("dl_multi.db")).unwrap());
+    let mut settings = db.get_settings().unwrap();
+    settings.download_concurrent_connections = 4;
+    db.save_settings(&settings).unwrap();
+
+    let mgr = DownloadManager::new(Arc::clone(&db), reqwest::Client::new());
+    let task = mgr
+        .start_download(
+            "Range Movie".into(),
+            None,
+            format!("{base}/range.mp4"),
+            tmp.path(),
+            None,
+            None,
+            None,
+        )
+        .await
+        .unwrap();
+
+    let mut completed = None;
+    for _ in 0..80 {
+        tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+        if let Some(t) = db.list_downloads().unwrap().into_iter().find(|x| x.id == task.id) {
+            if t.status == "completed" {
+                completed = Some(t);
+                break;
+            }
+            if t.status == "failed" {
+                panic!("Download unexpectedly failed: {:?}", t.error);
+            }
+        }
+    }
+    let done = completed.expect("Download should complete");
+    assert!(done.resumable);
+    assert_eq!(done.bytes_downloaded, total_len as u64);
+    assert_eq!(done.percent, 100.0);
+    // 1 probe + 6 chunks = 7 range hits
+    assert!(range_hits.load(Ordering::Acquire) >= 6);
+    assert_eq!(std::fs::read(&done.output_path).unwrap(), *payload);
+    assert!(!std::path::PathBuf::from(format!("{}.state.json", done.output_path)).exists());
+    assert!(!std::path::PathBuf::from(format!("{}.part", done.output_path)).exists());
+}
+
+#[tokio::test]
+async fn test_download_manager_pause_and_resume_from_checkpoint() {
+    let total_len = 1536 * 1024; // 6 chunks of 256 KiB
+    let payload = Arc::new(deterministic_payload(total_len));
+    let requested_ranges: Arc<std::sync::Mutex<Vec<(usize, usize)>>> =
+        Arc::new(std::sync::Mutex::new(Vec::new()));
+    let throttle_enabled = Arc::new(std::sync::atomic::AtomicBool::new(true));
+
+    let payload_c = Arc::clone(&payload);
+    let ranges_c = Arc::clone(&requested_ranges);
+    let throttle_c = Arc::clone(&throttle_enabled);
+
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://127.0.0.1:{}", listener.local_addr().unwrap().port());
+
+    tokio::spawn(async move {
+        while let Ok((mut socket, _)) = listener.accept().await {
+            let p = Arc::clone(&payload_c);
+            let rlog = Arc::clone(&ranges_c);
+            let th = Arc::clone(&throttle_c);
+            tokio::spawn(async move {
+                let mut buf = vec![0u8; 4096];
+                let n = socket.read(&mut buf).await.unwrap_or(0);
+                let req = String::from_utf8_lossy(&buf[..n]);
+                if let Some((start, end)) = parse_range_header(&req, p.len()) {
+                    if end > start {
+                        rlog.lock().unwrap().push((start, end));
+                    }
+                    let slice = &p[start..=end];
+                    let hdr = format!(
+                        "HTTP/1.1 206 Partial Content\r\nContent-Type: video/mp4\r\nContent-Length: {}\r\nContent-Range: bytes {}-{}/{}\r\nAccept-Ranges: bytes\r\nETag: \"pause-v1\"\r\nConnection: close\r\n\r\n",
+                        slice.len(),
+                        start,
+                        end,
+                        p.len()
+                    );
+                    if socket.write_all(hdr.as_bytes()).await.is_err() {
+                        return;
+                    }
+                    if th.load(std::sync::atomic::Ordering::Acquire) && end > start {
+                        // Let chunks 0..1 finish fast, then pace later chunks so pause deterministically catches mid-flight work
+                        let delay_ms = if start >= 512 * 1024 { 120 } else { 5 };
+                        for chunk in slice.chunks(32 * 1024) {
+                            if socket.write_all(chunk).await.is_err() {
+                                return;
+                            }
+                            tokio::time::sleep(std::time::Duration::from_millis(delay_ms)).await;
+                        }
+                    } else {
+                        let _ = socket.write_all(slice).await;
+                    }
+                }
+            });
+        }
+    });
+
+    let tmp = TempDir::new().unwrap();
+    let db = Arc::new(Database::open(&tmp.path().join("dl_pause.db")).unwrap());
+    let mut settings = db.get_settings().unwrap();
+    settings.download_concurrent_connections = 2;
+    db.save_settings(&settings).unwrap();
+
+    let mgr = DownloadManager::new(Arc::clone(&db), reqwest::Client::new());
+    let task = mgr
+        .start_download(
+            "Pause Movie".into(),
+            None,
+            format!("{base}/pause.mp4"),
+            tmp.path(),
+            None,
+            None,
+            None,
+        )
+        .await
+        .unwrap();
+
+    // Wait until at least 1 chunk is completed and checkpointed
+    let mut saw_progress = false;
+    for _ in 0..80 {
+        tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+        if let Some(t) = db.list_downloads().unwrap().into_iter().find(|x| x.id == task.id) {
+            if t.bytes_downloaded >= 256 * 1024 {
+                saw_progress = true;
+                break;
+            }
+        }
+    }
+    assert!(saw_progress, "Expected at least one completed chunk before pause");
+
+    let paused = mgr.pause_download(&task.id).unwrap();
+    assert_eq!(paused.status, "paused");
+
+    // Wait briefly for worker flush
+    tokio::time::sleep(std::time::Duration::from_millis(120)).await;
+    let paused_db = db
+        .list_downloads()
+        .unwrap()
+        .into_iter()
+        .find(|x| x.id == task.id)
+        .unwrap();
+    assert_eq!(paused_db.status, "paused");
+    assert!(paused_db.bytes_downloaded >= 256 * 1024);
+    assert!(std::path::PathBuf::from(format!("{}.part", paused_db.output_path)).exists());
+    assert!(std::path::PathBuf::from(format!("{}.state.json", paused_db.output_path)).exists());
+
+    // Remember which chunks finished, clear request log, disable throttle, and resume
+    let state_json: serde_json::Value = serde_json::from_slice(
+        &std::fs::read(format!("{}.state.json", paused_db.output_path)).unwrap(),
+    )
+    .unwrap();
+    let completed_before: Vec<u64> = state_json["completedChunks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|v| v.as_u64().unwrap())
+        .collect();
+    assert!(!completed_before.is_empty());
+
+    requested_ranges.lock().unwrap().clear();
+    throttle_enabled.store(false, std::sync::atomic::Ordering::Release);
+
+    mgr.resume_download(&task.id, tmp.path()).await.unwrap();
+
+    let mut done_opt = None;
+    for _ in 0..80 {
+        tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+        if let Some(t) = db.list_downloads().unwrap().into_iter().find(|x| x.id == task.id) {
+            if t.status == "completed" {
+                done_opt = Some(t);
+                break;
+            }
+            if t.status == "failed" {
+                panic!("Resumed download failed: {:?}", t.error);
+            }
+        }
+    }
+    let done = done_opt.expect("Resumed download should complete");
+    assert_eq!(std::fs::read(&done.output_path).unwrap(), *payload);
+
+    // Ensure none of the already-completed chunks were re-downloaded on resume
+    let after_ranges = requested_ranges.lock().unwrap().clone();
+    for idx in completed_before {
+        let start = (idx as usize) * (256 * 1024);
+        assert!(
+            !after_ranges.iter().any(|(s, _)| *s == start),
+            "Completed chunk {idx} (start={start}) should not be re-fetched on resume!"
+        );
+    }
+}
+
+#[tokio::test]
+async fn test_download_manager_failed_retry_preserves_progress_and_headers() {
+    let total_len = 1536 * 1024; // 6 chunks of 256 KiB
+    let payload = Arc::new(deterministic_payload(total_len));
+    let fail_after_first = Arc::new(std::sync::atomic::AtomicBool::new(true));
+    let requested_after_retry: Arc<std::sync::Mutex<Vec<usize>>> =
+        Arc::new(std::sync::Mutex::new(Vec::new()));
+    let seen_headers_ok = Arc::new(std::sync::atomic::AtomicBool::new(true));
+
+    let payload_c = Arc::clone(&payload);
+    let fail_c = Arc::clone(&fail_after_first);
+    let after_c = Arc::clone(&requested_after_retry);
+    let hdr_ok_c = Arc::clone(&seen_headers_ok);
+
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://127.0.0.1:{}", listener.local_addr().unwrap().port());
+
+    tokio::spawn(async move {
+        while let Ok((mut socket, _)) = listener.accept().await {
+            let p = Arc::clone(&payload_c);
+            let f = Arc::clone(&fail_c);
+            let a = Arc::clone(&after_c);
+            let h_ok = Arc::clone(&hdr_ok_c);
+            tokio::spawn(async move {
+                let mut buf = vec![0u8; 4096];
+                let n = socket.read(&mut buf).await.unwrap_or(0);
+                let req = String::from_utf8_lossy(&buf[..n]).to_ascii_lowercase();
+                if !req.contains("x-token: secret-retry") || !req.contains("referer: https://cdn.ref/") {
+                    h_ok.store(false, std::sync::atomic::Ordering::Release);
+                    let _ = socket
+                        .write_all(b"HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+                        .await;
+                    return;
+                }
+                if let Some((start, end)) = parse_range_header(&req, p.len()) {
+                    let failing = f.load(std::sync::atomic::Ordering::Acquire);
+                    if !failing && end > start {
+                        a.lock().unwrap().push(start);
+                    }
+                    if failing && start >= 512 * 1024 {
+                        let _ = socket
+                            .write_all(b"HTTP/1.1 500 Internal Server Error\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+                            .await;
+                        return;
+                    }
+                    let slice = &p[start..=end];
+                    let hdr = format!(
+                        "HTTP/1.1 206 Partial Content\r\nContent-Type: video/mp4\r\nContent-Length: {}\r\nContent-Range: bytes {}-{}/{}\r\nAccept-Ranges: bytes\r\nETag: \"retry-v1\"\r\nConnection: close\r\n\r\n",
+                        slice.len(),
+                        start,
+                        end,
+                        p.len()
+                    );
+                    let _ = socket.write_all(hdr.as_bytes()).await;
+                    let _ = socket.write_all(slice).await;
+                }
+            });
+        }
+    });
+
+    let tmp = TempDir::new().unwrap();
+    let db = Arc::new(Database::open(&tmp.path().join("dl_retry.db")).unwrap());
+    let mut settings = db.get_settings().unwrap();
+    settings.download_concurrent_connections = 2;
+    db.save_settings(&settings).unwrap();
+
+    let mgr = DownloadManager::new(Arc::clone(&db), reqwest::Client::new());
+    let mut headers = HashMap::new();
+    headers.insert("x-token".into(), "secret-retry".into());
+
+    let task = mgr
+        .start_download(
+            "Retry Movie".into(),
+            None,
+            format!("{base}/retry.mp4"),
+            tmp.path(),
+            Some(headers),
+            Some("https://cdn.ref/".into()),
+            None,
+        )
+        .await
+        .unwrap();
+
+    // Wait for failure after chunks 0 & 1 complete
+    let mut failed_opt = None;
+    for _ in 0..200 {
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        if let Some(t) = db.list_downloads().unwrap().into_iter().find(|x| x.id == task.id) {
+            if t.status == "failed" {
+                failed_opt = Some(t);
+                break;
+            }
+        }
+    }
+    let failed = failed_opt.expect("First attempt should fail");
+    assert!(!failed.expired);
+    assert!(failed.bytes_downloaded >= 512 * 1024);
+    assert!(std::path::PathBuf::from(format!("{}.part", failed.output_path)).exists());
+
+    // Now heal the server and call retry_download — must preserve headers AND skip chunks 0..1!
+    fail_after_first.store(false, std::sync::atomic::Ordering::Release);
+    mgr.retry_download(&task.id, tmp.path()).await.unwrap();
+
+    let mut done_opt = None;
+    for _ in 0..100 {
+        tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+        if let Some(t) = db.list_downloads().unwrap().into_iter().find(|x| x.id == task.id) {
+            if t.status == "completed" {
+                done_opt = Some(t);
+                break;
+            }
+            if t.status == "failed" {
+                panic!("Retry unexpectedly failed: {:?}", t.error);
+            }
+        }
+    }
+    let done = done_opt.expect("Retry should complete");
+    assert!(seen_headers_ok.load(std::sync::atomic::Ordering::Acquire));
+    assert_eq!(std::fs::read(&done.output_path).unwrap(), *payload);
+    let retried_starts = requested_after_retry.lock().unwrap().clone();
+    assert!(!retried_starts.contains(&0));
+    assert!(!retried_starts.contains(&(256 * 1024)));
+}
+
+#[tokio::test]
+async fn test_download_manager_expired_link_detection() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://127.0.0.1:{}", listener.local_addr().unwrap().port());
+
+    tokio::spawn(async move {
+        while let Ok((mut socket, _)) = listener.accept().await {
+            tokio::spawn(async move {
+                let mut buf = vec![0u8; 1024];
+                let _ = socket.read(&mut buf).await;
+                let _ = socket
+                    .write_all(b"HTTP/1.1 410 Gone\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+                    .await;
+            });
+        }
+    });
+
+    let tmp = TempDir::new().unwrap();
+    let db = Arc::new(Database::open(&tmp.path().join("dl_exp.db")).unwrap());
+    let mgr = DownloadManager::new(Arc::clone(&db), reqwest::Client::new());
+
+    let task = mgr
+        .start_download(
+            "Expired Movie".into(),
+            None,
+            format!("{base}/expired.mp4"),
+            tmp.path(),
+            None,
+            None,
+            None,
+        )
+        .await
+        .unwrap();
+
+    let mut failed_opt = None;
+    for _ in 0..60 {
+        tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+        if let Some(t) = db.list_downloads().unwrap().into_iter().find(|x| x.id == task.id) {
+            if t.status == "failed" {
+                failed_opt = Some(t);
+                break;
+            }
+        }
+    }
+    let failed = failed_opt.expect("Should mark 410 as failed");
+    assert!(failed.expired);
+    assert!(
+        failed
+            .error
+            .as_deref()
+            .unwrap_or("")
+            .to_ascii_lowercase()
+            .contains("expired")
+    );
+}
+
+#[tokio::test]
+async fn test_download_manager_hls_parallel_and_resume() {
+    let seg_data: Arc<Vec<Vec<u8>>> = Arc::new(
+        (0..8usize)
+            .map(|i| vec![(i as u8) + 10; 16 * 1024])
+            .collect(),
+    );
+    let fail_seg_5 = Arc::new(std::sync::atomic::AtomicBool::new(true));
+    let seg_hits_after: Arc<std::sync::Mutex<Vec<usize>>> =
+        Arc::new(std::sync::Mutex::new(Vec::new()));
+
+    let seg_c = Arc::clone(&seg_data);
+    let fail_c = Arc::clone(&fail_seg_5);
+    let hits_c = Arc::clone(&seg_hits_after);
+
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://127.0.0.1:{}", listener.local_addr().unwrap().port());
+
+    tokio::spawn(async move {
+        while let Ok((mut socket, _)) = listener.accept().await {
+            let sd = Arc::clone(&seg_c);
+            let f5 = Arc::clone(&fail_c);
+            let ha = Arc::clone(&hits_c);
+            tokio::spawn(async move {
+                let mut buf = vec![0u8; 4096];
+                let n = socket.read(&mut buf).await.unwrap_or(0);
+                let req = String::from_utf8_lossy(&buf[..n]);
+                let path = req
+                    .lines()
+                    .next()
+                    .and_then(|l| l.split_whitespace().nth(1))
+                    .unwrap_or("/");
+                if path == "/playlist.m3u8" {
+                    let mut body = String::from("#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:4\n");
+                    for i in 0..8 {
+                        body.push_str(&format!("#EXTINF:4.0,\n/seg_{i}.ts\n"));
+                    }
+                    body.push_str("#EXT-X-ENDLIST\n");
+                    let resp = http_ok("application/vnd.apple.mpegurl", body.as_bytes());
+                    let _ = socket.write_all(&resp).await;
+                } else if let Some(idx_str) = path.strip_prefix("/seg_").and_then(|s| s.strip_suffix(".ts")) {
+                    let idx: usize = idx_str.parse().unwrap();
+                    let failing = f5.load(std::sync::atomic::Ordering::Acquire);
+                    if !failing {
+                        ha.lock().unwrap().push(idx);
+                    }
+                    if failing && idx == 5 {
+                        let _ = socket
+                            .write_all(b"HTTP/1.1 500 Internal Server Error\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+                            .await;
+                        return;
+                    }
+                    let resp = http_ok("video/mp2t", &sd[idx]);
+                    let _ = socket.write_all(&resp).await;
+                }
+            });
+        }
+    });
+
+    let tmp = TempDir::new().unwrap();
+    let db = Arc::new(Database::open(&tmp.path().join("dl_hls.db")).unwrap());
+    let mut settings = db.get_settings().unwrap();
+    settings.download_concurrent_connections = 3;
+    db.save_settings(&settings).unwrap();
+
+    let mgr = DownloadManager::new(Arc::clone(&db), reqwest::Client::new());
+    let task = mgr
+        .start_download(
+            "HLS Show".into(),
+            Some("Ep 1".into()),
+            format!("{base}/playlist.m3u8"),
+            tmp.path(),
+            None,
+            None,
+            None,
+        )
+        .await
+        .unwrap();
+
+    let mut failed_opt = None;
+    for _ in 0..200 {
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        if let Some(t) = db.list_downloads().unwrap().into_iter().find(|x| x.id == task.id) {
+            if t.status == "failed" {
+                failed_opt = Some(t);
+                break;
+            }
+        }
+    }
+    let failed = failed_opt.expect("HLS attempt 1 should fail at seg 5");
+    assert!(failed.bytes_downloaded >= 5 * 16 * 1024);
+    assert!(std::path::PathBuf::from(format!("{}.hls.json", failed.output_path)).exists());
+
+    fail_seg_5.store(false, std::sync::atomic::Ordering::Release);
+    mgr.retry_download(&task.id, tmp.path()).await.unwrap();
+
+    let mut done_opt = None;
+    for _ in 0..100 {
+        tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+        if let Some(t) = db.list_downloads().unwrap().into_iter().find(|x| x.id == task.id) {
+            if t.status == "completed" {
+                done_opt = Some(t);
+                break;
+            }
+            if t.status == "failed" {
+                panic!("HLS retry failed: {:?}", t.error);
+            }
+        }
+    }
+    let done = done_opt.expect("HLS retry should complete");
+    let expected: Vec<u8> = seg_data.iter().flat_map(|v| v.iter().copied()).collect();
+    assert_eq!(std::fs::read(&done.output_path).unwrap(), expected);
+
+    // Segments 0..4 must not be re-fetched on resume
+    let hits = seg_hits_after.lock().unwrap().clone();
+    for seg_i in 0..5 {
+        assert!(!hits.contains(&seg_i), "Segment {seg_i} should not be re-fetched on resume");
+    }
 }

@@ -252,6 +252,7 @@ export interface WatchProgress {
 export type DownloadStatus =
   | 'queued'
   | 'downloading'
+  | 'paused'
   | 'completed'
   | 'failed'
   | 'cancelled';
@@ -269,6 +270,12 @@ export interface DownloadTask {
   percent: number;
   error?: string | null;
   createdAt: number;
+  speedBps?: number;
+  etaSecs?: number | null;
+  activeConnections?: number;
+  resumable?: boolean;
+  expired?: boolean;
+  referer?: string | null;
 }
 
 export type ThemeName = 'system' | 'light' | 'dark' | 'serivia' | 'amoled' | 'slate';

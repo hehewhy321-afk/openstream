@@ -1388,7 +1388,7 @@ pub async fn cleanup_offline_downloads(
 
 #[tauri::command]
 pub async fn list_downloads(state: State<'_, AppState>) -> Result<Vec<DownloadTask>, String> {
-    state.db.list_downloads().map_err(err_str)
+    state.downloads.list_downloads().map_err(err_str)
 }
 
 #[tauri::command]
@@ -1426,6 +1426,46 @@ pub async fn start_download(
 }
 
 #[tauri::command]
+pub async fn pause_download(state: State<'_, AppState>, id: String) -> Result<DownloadTask, String> {
+    state.downloads.pause_download(&id).map_err(err_str)
+}
+
+#[tauri::command]
+pub async fn resume_download(state: State<'_, AppState>, id: String) -> Result<DownloadTask, String> {
+    let settings = state.db.get_settings().unwrap_or_default();
+    let download_dir = if settings.download_dir.trim().is_empty() {
+        state.paths.downloads_dir.clone()
+    } else {
+        PathBuf::from(settings.download_dir.trim())
+    };
+    state
+        .downloads
+        .resume_download(&id, &download_dir)
+        .await
+        .map_err(err_str)
+}
+
+#[tauri::command]
+pub async fn pause_all_downloads(state: State<'_, AppState>) -> Result<usize, String> {
+    state.downloads.pause_all_downloads().map_err(err_str)
+}
+
+#[tauri::command]
+pub async fn resume_all_downloads(state: State<'_, AppState>) -> Result<usize, String> {
+    let settings = state.db.get_settings().unwrap_or_default();
+    let download_dir = if settings.download_dir.trim().is_empty() {
+        state.paths.downloads_dir.clone()
+    } else {
+        PathBuf::from(settings.download_dir.trim())
+    };
+    state
+        .downloads
+        .resume_all_downloads(&download_dir)
+        .await
+        .map_err(err_str)
+}
+
+#[tauri::command]
 pub async fn cancel_download(state: State<'_, AppState>, id: String) -> Result<(), String> {
     state.downloads.cancel_download(&id).map_err(err_str)
 }
@@ -1454,6 +1494,7 @@ pub async fn delete_download(state: State<'_, AppState>, id: String) -> Result<(
             if p.exists() {
                 let _ = std::fs::remove_file(p);
             }
+            cs_core::downloads::DownloadManager::cleanup_sidecar_files(&task.output_path);
         }
     }
     state.db.delete_download(&id).map_err(err_str)

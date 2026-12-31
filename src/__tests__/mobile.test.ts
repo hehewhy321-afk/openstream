@@ -19,6 +19,7 @@ import { buildPaletteFromRgb, getLikedTitles, setTitleLike } from '../utils/artw
 import { encodeProfileFace, parseProfileFace } from '../components/MascotAvatar';
 import { computeNextChromeHidden } from '../utils/chromeScroll';
 import { groupDownloads } from '../utils/downloadGroups';
+import { formatEta, formatSpeed } from '../utils/format';
 import {
   formatMergeSummary,
   groupAiringCalendarItems,
@@ -746,5 +747,49 @@ describe('source matching & quality buckets', () => {
     expect(filterLinksByQualityBucket(links, '1080')).toHaveLength(1);
     expect(filterLinksByQualityBucket(links, 'sd')).toHaveLength(1);
     expect(filterLinksByQualityBucket(links, 'all')).toHaveLength(4);
+  });
+});
+
+describe('advanced downloads helpers', () => {
+  it('formats live download speed and ETA cleanly', () => {
+    expect(formatSpeed(0)).toBe('0 B/s');
+    expect(formatSpeed(1024 * 512)).toBe('512 KB/s');
+    expect(formatSpeed(4.5 * 1024 * 1024)).toBe('4.5 MB/s');
+    expect(formatEta(null)).toBe('');
+    expect(formatEta(42)).toBe('42s');
+    expect(formatEta(125)).toBe('2m 05s');
+    expect(formatEta(3720)).toBe('1h 02m');
+  });
+
+  it('tracks paused tasks and ranks primaryStatus correctly in groupDownloads', () => {
+    const groups = groupDownloads([
+      {
+        id: 'p1',
+        title: 'Show Paused',
+        episodeName: 'Ep 1',
+        url: 'https://cdn/1.mp4',
+        outputPath: '/tmp/1.mp4',
+        status: 'paused',
+        bytesDownloaded: 500,
+        totalBytes: 1000,
+        percent: 50,
+        createdAt: 100,
+      },
+      {
+        id: 'c1',
+        title: 'Movie Done',
+        url: 'https://cdn/m.mp4',
+        outputPath: '/tmp/m.mp4',
+        status: 'completed',
+        bytesDownloaded: 1000,
+        totalBytes: 1000,
+        percent: 100,
+        createdAt: 200,
+      },
+    ]);
+    expect(groups[0].title).toBe('Show Paused');
+    expect(groups[0].primaryStatus).toBe('paused');
+    expect(groups[0].pausedCount).toBe(1);
+    expect(groups[1].primaryStatus).toBe('completed');
   });
 });

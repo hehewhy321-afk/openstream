@@ -24,6 +24,23 @@ export function formatBytes(bytes?: number | null): string {
   return `${val >= 100 || idx === 0 ? val.toFixed(0) : val.toFixed(1)} ${units[idx]}`;
 }
 
+export function formatSpeed(bps?: number | null): string {
+  if (bps == null || !Number.isFinite(bps) || bps <= 0) return '0 B/s';
+  return `${formatBytes(bps)}/s`;
+}
+
+export function formatEta(secs?: number | null): string {
+  if (secs == null || !Number.isFinite(secs) || secs < 0) return '';
+  const total = Math.ceil(secs);
+  if (total === 0) return '0s';
+  const hrs = Math.floor(total / 3600);
+  const mins = Math.floor((total % 3600) / 60);
+  const rem = total % 60;
+  if (hrs > 0) return `${hrs}h ${String(mins).padStart(2, '0')}m`;
+  if (mins > 0) return `${mins}m ${String(rem).padStart(2, '0')}s`;
+  return `${rem}s`;
+}
+
 export function formatRelativeTime(epochSecs: number): string {
   if (!epochSecs) return '';
   const now = Math.floor(Date.now() / 1000);

@@ -7,14 +7,16 @@ export interface DownloadGroup {
   tasks: DownloadTask[];
   completedTasks: DownloadTask[];
   activeTasks: DownloadTask[];
+  pausedTasks: DownloadTask[];
   failedTasks: DownloadTask[];
   completedCount: number;
   activeCount: number;
+  pausedCount: number;
   failedCount: number;
   totalBytes: number;
   isSeries: boolean;
   latestCreatedAt: number;
-  primaryStatus: 'downloading' | 'queued' | 'completed' | 'failed';
+  primaryStatus: 'downloading' | 'queued' | 'paused' | 'completed' | 'failed';
 }
 
 export function normalizeDownloadGroupKey(title: string): string {
@@ -73,6 +75,7 @@ export function groupDownloads(tasks: DownloadTask[]): DownloadGroup[] {
   for (const [key, rawTasks] of map.entries()) {
     const sorted = [...rawTasks].sort(compareEpisodeTasks);
     const activeTasks = sorted.filter((t) => t.status === 'queued' || t.status === 'downloading');
+    const pausedTasks = sorted.filter((t) => t.status === 'paused');
     const completedTasks = sorted.filter((t) => t.status === 'completed');
     const failedTasks = sorted.filter((t) => t.status === 'failed' || t.status === 'cancelled');
 
@@ -92,9 +95,11 @@ export function groupDownloads(tasks: DownloadTask[]): DownloadGroup[] {
       ? 'downloading'
       : activeTasks.length > 0
         ? 'queued'
-        : completedTasks.length > 0
-          ? 'completed'
-          : 'failed';
+        : pausedTasks.length > 0
+          ? 'paused'
+          : completedTasks.length > 0
+            ? 'completed'
+            : 'failed';
 
     const displayTitle = sorted.find((t) => t.title.trim().length > 0)?.title.trim() || 'Untitled';
 
@@ -105,9 +110,11 @@ export function groupDownloads(tasks: DownloadTask[]): DownloadGroup[] {
       tasks: sorted,
       completedTasks,
       activeTasks,
+      pausedTasks,
       failedTasks,
       completedCount: completedTasks.length,
       activeCount: activeTasks.length,
+      pausedCount: pausedTasks.length,
       failedCount: failedTasks.length,
       totalBytes,
       isSeries,
@@ -117,7 +124,7 @@ export function groupDownloads(tasks: DownloadTask[]): DownloadGroup[] {
   }
 
   const statusRank = (s: DownloadGroup['primaryStatus']) =>
-    s === 'downloading' ? 0 : s === 'queued' ? 1 : s === 'completed' ? 2 : 3;
+    s === 'downloading' ? 0 : s === 'queued' ? 1 : s === 'paused' ? 2 : s === 'completed' ? 3 : 4;
 
   return groups.sort((a, b) => {
     const r = statusRank(a.primaryStatus) - statusRank(b.primaryStatus);

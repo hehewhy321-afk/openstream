@@ -558,6 +558,20 @@ pub struct DownloadTask {
     #[serde(default)]
     pub error: Option<String>,
     pub created_at: i64,
+    #[serde(default)]
+    pub speed_bps: u64,
+    #[serde(default)]
+    pub eta_secs: Option<u64>,
+    #[serde(default)]
+    pub active_connections: u32,
+    #[serde(default)]
+    pub resumable: bool,
+    #[serde(default)]
+    pub expired: bool,
+    #[serde(default, skip_serializing_if = "HashMap::is_empty")]
+    pub headers: HashMap<String, String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub referer: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
