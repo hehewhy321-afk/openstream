@@ -36,6 +36,12 @@ import {
   savePlayerBrightness,
 } from '../utils/playerBrightness';
 import {
+  filterLinksByQualityBucket,
+  getLinkQualityBucket,
+  providerMatchesMediaType,
+  scoreProviderMatch,
+} from '../utils/sourceMatching';
+import {
   computeMatchPercent,
   computeWatchStats,
   filterShortOnTimeItems,
@@ -691,5 +697,54 @@ describe('player brightness persistence', () => {
         value: prev,
       });
     }
+  });
+});
+
+describe('source matching & quality buckets', () => {
+  it('filters providers by media type so movies skip anime-only plugins', () => {
+    const animeOnly = {
+      name: 'AnimePahe',
+      mainUrl: 'https://animepahe.example',
+      lang: 'en',
+      hasMainPage: true,
+      hasQuickSearch: false,
+      supportedTypes: ['Anime', 'OVA'],
+      sourcePlugin: 'animepahe',
+    };
+    const moviesProv = {
+      name: 'StreamPlay',
+      mainUrl: 'https://streamplay.example',
+      lang: 'en',
+      hasMainPage: true,
+      hasQuickSearch: false,
+      supportedTypes: ['Movie', 'TvSeries'],
+      sourcePlugin: 'streamplay',
+    };
+    expect(providerMatchesMediaType(animeOnly, 'Movie')).toBe(false);
+    expect(providerMatchesMediaType(moviesProv, 'Movie')).toBe(true);
+    expect(providerMatchesMediaType(animeOnly, 'Anime')).toBe(true);
+  });
+
+  it('scores exact title + year strictly higher than loose substrings', () => {
+    const exact = { name: 'Dune', url: '/dune', apiName: 'P1', tvType: 'Movie', year: 2021 };
+    const wrongYear = { name: 'Dune', url: '/dune-1984', apiName: 'P1', tvType: 'Movie', year: 1984 };
+    const unrelated = { name: 'Planet of the Apes', url: '/apes', apiName: 'P1', tvType: 'Movie', year: 2021 };
+    expect(scoreProviderMatch('Dune', 2021, exact, 'P1')).toBeGreaterThan(
+      scoreProviderMatch('Dune', 2021, wrongYear, 'P1'),
+    );
+    expect(scoreProviderMatch('Dune', 2021, unrelated, 'P1')).toBe(-1);
+  });
+
+  it('buckets and filters stream links across all qualities', () => {
+    const links = [
+      { source: 'S1', name: 'Server A 4K', url: 'https://a/4k.m3u8', quality: 2160, linkType: 'M3u8', headers: {}, isDrm: false },
+      { source: 'S2', name: 'Server B 1080p', url: 'https://b/1080.mp4', quality: 1080, linkType: 'Video', headers: {}, isDrm: false },
+      { source: 'S3', name: 'Server C 720p', url: 'https://c/720.mp4', quality: 720, linkType: 'Video', headers: {}, isDrm: false },
+      { source: 'S4', name: 'Server D 480p', url: 'https://d/480.mp4', quality: 480, linkType: 'Video', headers: {}, isDrm: false },
+    ];
+    expect(getLinkQualityBucket(links[0])).toBe('4k');
+    expect(filterLinksByQualityBucket(links, '1080')).toHaveLength(1);
+    expect(filterLinksByQualityBucket(links, 'sd')).toHaveLength(1);
+    expect(filterLinksByQualityBucket(links, 'all')).toHaveLength(4);
   });
 });

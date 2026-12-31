@@ -1365,6 +1365,44 @@ struct CinemetaOutcome {
     metadata: PartialMetadata,
 }
 
+/// Resolves an IMDb `tt...` ID for a movie or series using Cinemeta search (5s timeout).
+pub async fn resolve_imdb_id_by_title(
+    client: &reqwest::Client,
+    title: &str,
+    media_type: &str,
+    year: Option<i32>,
+) -> Option<String> {
+    let cleaned = clean_title(title);
+    let query = if cleaned.is_empty() { title.trim() } else { cleaned.as_str() };
+    if query.is_empty() {
+        return None;
+    }
+    let kind = if media_type.eq_ignore_ascii_case("series")
+        || media_type.eq_ignore_ascii_case("tvseries")
+        || media_type.eq_ignore_ascii_case("anime")
+        || media_type.eq_ignore_ascii_case("asiandrama")
+    {
+        "series"
+    } else {
+        "movie"
+    };
+    let search_url = format!(
+        "https://v3-cinemeta.strem.io/catalog/{kind}/top/search={}.json",
+        percent_encode(query)
+    );
+    let resp = client
+        .get(&search_url)
+        .timeout(Duration::from_secs(5))
+        .send()
+        .await
+        .ok()?;
+    if !resp.status().is_success() {
+        return None;
+    }
+    let catalog: CinemetaCatalogResponse = resp.json().await.ok()?;
+    pick_best_catalog_id(query, year, &catalog.metas)
+}
+
 async fn fetch_cinemeta(
     client: &reqwest::Client,
     title: &str,

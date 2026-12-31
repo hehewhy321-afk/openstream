@@ -283,6 +283,12 @@ interface LoadResponse {
         }
 
         @JvmStatic
+        @JvmName("addTrailerList")
+        suspend fun LoadResponse.addTrailer(urls: List<String>?) {
+            addTrailers(urls)
+        }
+
+        @JvmStatic
         fun LoadResponse.addActors(names: List<String>?) {
             if (names.isNullOrEmpty()) return
             actors = (actors ?: emptyList()) + names.map { ActorData(Actor(it)) }
@@ -300,6 +306,15 @@ interface LoadResponse {
         fun LoadResponse.addActors(pairs: List<Pair<Actor, ActorRole?>>?) {
             if (pairs.isNullOrEmpty()) return
             actors = (actors ?: emptyList()) + pairs.map { (actor, role) -> ActorData(actor, role) }
+        }
+
+        @JvmStatic
+        @JvmName("addActorsStringPairs")
+        fun LoadResponse.addActors(pairs: List<Pair<Actor, String?>>?) {
+            if (pairs.isNullOrEmpty()) return
+            actors = (actors ?: emptyList()) + pairs.map { (actor, roleString) ->
+                ActorData(actor, roleString = roleString)
+            }
         }
 
         @JvmStatic
@@ -322,6 +337,13 @@ interface LoadResponse {
         @JvmStatic
         fun LoadResponse.addImdbId(id: String?) {
             if (!id.isNullOrBlank()) syncData["imdb"] = id
+        }
+
+        @JvmStatic
+        fun LoadResponse.addImdbUrl(url: String?) {
+            if (url.isNullOrBlank()) return
+            val match = Regex("""tt\d+""").find(url)?.value
+            if (!match.isNullOrBlank()) syncData["imdb"] = match
         }
 
         @JvmStatic

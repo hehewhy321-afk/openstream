@@ -1,43 +1,71 @@
 package com.lagradost.cloudstream3.plugins
 
 import android.content.Context
+import com.fasterxml.jackson.annotation.JsonProperty
 import com.lagradost.cloudstream3.APIHolder
 import com.lagradost.cloudstream3.MainAPI
 import com.lagradost.cloudstream3.utils.ExtractorApi
 import com.lagradost.cloudstream3.utils.extractorApis
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
 
 @Target(AnnotationTarget.CLASS)
 @Retention(AnnotationRetention.RUNTIME)
 annotation class CloudstreamPlugin
 
 abstract class BasePlugin {
-    open fun load(context: Context) {}
-    open fun load() {}
-    open fun beforeUnload() {}
-}
-
-abstract class Plugin : BasePlugin() {
     var openSettings: ((Context) -> Unit)? = null
-    var __filename: String? = null
+    var filename: String? = null
+    var __filename: String?
+        get() = filename
+        set(value) {
+            filename = value
+        }
 
     internal val registeredApis = mutableListOf<MainAPI>()
     internal val registeredExtractors = mutableListOf<ExtractorApi>()
 
-    fun registerMainAPI(api: MainAPI) {
-        api.sourcePlugin = __filename ?: APIHolder.currentPluginScope.get()
-        registeredApis.add(api)
-        APIHolder.registerProvider(api, api.sourcePlugin)
+    fun registerMainAPI(element: MainAPI) {
+        element.sourcePlugin = filename ?: APIHolder.currentPluginScope.get()
+        registeredApis.add(element)
+        APIHolder.registerProvider(element, element.sourcePlugin)
     }
 
-    fun registerExtractorAPI(extractor: ExtractorApi) {
-        registeredExtractors.add(extractor)
-        if (!extractorApis.contains(extractor)) {
-            extractorApis.add(extractor)
+    fun registerExtractorAPI(element: ExtractorApi) {
+        registeredExtractors.add(element)
+        if (!extractorApis.contains(element)) {
+            extractorApis.add(element)
         }
-        APIHolder.registerExtractor(extractor, __filename ?: APIHolder.currentPluginScope.get())
+        APIHolder.registerExtractor(element, filename ?: APIHolder.currentPluginScope.get())
     }
+
+    @Throws(Throwable::class)
+    open fun load(context: Context) {}
+
+    @Throws(Throwable::class)
+    open fun load() {}
+
+    @Throws(Throwable::class)
+    open fun beforeUnload() {}
 
     fun reload() {
-        // No-op on desktop sidecar; reload is managed by Cs3Loader
+        // Reload is managed by the host runtime loader.
+    }
+
+    @Serializable
+    class Manifest {
+        @JsonProperty("name") @SerialName("name")
+        var name: String? = null
+
+        @JsonProperty("pluginClassName") @SerialName("pluginClassName")
+        var pluginClassName: String? = null
+
+        @JsonProperty("requiresResources") @SerialName("requiresResources")
+        var requiresResources: Boolean = false
+
+        @JsonProperty("version") @SerialName("version")
+        var version: Int? = null
     }
 }
+
+abstract class Plugin : BasePlugin()

@@ -67,6 +67,7 @@ import androidx.media3.extractor.DefaultExtractorsFactory
 import androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
+import okhttp3.ConnectionPool
 import okhttp3.OkHttpClient
 import org.json.JSONArray
 import org.json.JSONObject
@@ -179,10 +180,12 @@ object AndroidNativePlayer {
 
     private val httpClient: OkHttpClient by lazy {
         OkHttpClient.Builder()
+            .connectionPool(ConnectionPool(12, 2, TimeUnit.MINUTES))
+            .retryOnConnectionFailure(true)
             .followRedirects(true)
             .followSslRedirects(true)
-            .connectTimeout(15, TimeUnit.SECONDS)
-            .readTimeout(30, TimeUnit.SECONDS)
+            .connectTimeout(12, TimeUnit.SECONDS)
+            .readTimeout(25, TimeUnit.SECONDS)
             .build()
     }
 
@@ -547,10 +550,11 @@ object AndroidNativePlayer {
                         if (softwareDecoding) DefaultRenderersFactory.EXTENSION_RENDERER_MODE_OFF
                         else DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER
                     )
-                val maxBufMs = (bufferLengthSecs * 1000).coerceIn(15_000, 180_000)
-                val minBufMs = (maxBufMs / 4).coerceIn(3_500, 15_000)
+                val maxBufMs = (bufferLengthSecs * 1000).coerceIn(30_000, 180_000)
+                val minBufMs = (maxBufMs / 3).coerceIn(15_000, 30_000)
                 val loadControlBuilder = DefaultLoadControl.Builder()
-                    .setBufferDurationsMs(minBufMs, maxBufMs, 250, 900)
+                    .setBufferDurationsMs(minBufMs, maxBufMs, 1_500, 3_000)
+                    .setPrioritizeTimeOverSizeThresholds(true)
                 if (bufferRamMb > 0) {
                     loadControlBuilder.setTargetBufferBytes(bufferRamMb * 1024 * 1024)
                 }

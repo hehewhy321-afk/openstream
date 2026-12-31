@@ -284,7 +284,7 @@ export function StreamExtractorModal({
                   fallbackTimer = window.setTimeout(() => {
                     fallbackTimer = null;
                     launchPlaybackNow(!extractionFinished);
-                  }, 300);
+                  }, 900);
                 }
               }
             },
@@ -314,33 +314,50 @@ export function StreamExtractorModal({
       }
 
       linksPromise = api.getStreamLinks(apiName, episodeData, streamId);
-      activeExtractionRef.current = {
-        streamId,
-        promise: linksPromise,
-        finished: false,
-      };
 
-      // Resolve IMDb ID if available to query enabled Stremio HTTP add-ons in parallel.
+      // Resolve IMDb ID if available, or pass title so Rust auto-resolves via Cinemeta.
+      // Skip duplicate call when primary provider is already Stremio.
       const imdbId =
         externalIds?.imdb ??
         externalIds?.imdbid ??
-        (mediaUrl.startsWith('cinemeta:') ? mediaUrl.split(':')[2] : null);
+        (mediaUrl.startsWith('cinemeta:') || mediaUrl.startsWith('stremio:')
+          ? mediaUrl.split(':')[2]
+          : null);
       const stremioPromise: Promise<LoadLinksResult> =
-        imdbId && /^tt\d+/i.test(imdbId.trim())
-          ? api
+        apiName.toLowerCase() === 'stremio' || episodeData.startsWith('stremio:')
+          ? Promise.resolve({ links: [], subtitles: [] })
+          : api
               .getStremioStreams({
                 mediaType: tvType || (season != null || episode != null ? 'series' : 'movie'),
-                imdbId: imdbId.trim(),
+                imdbId: imdbId ? imdbId.trim() : '',
                 season,
                 episode,
+                title,
               })
-              .catch(() => ({ links: [], subtitles: [] }))
-          : Promise.resolve({ links: [], subtitles: [] });
+              .catch(() => ({ links: [], subtitles: [] }));
+
+      // Combine primary + Stremio promises so early auto-play never drops Stremio streams.
+      const combinedPromise: Promise<LoadLinksResult> = Promise.all([
+        linksPromise.catch(() => ({ links: [] as StreamLink[], subtitles: [] as SubtitleTrack[] })),
+        stremioPromise,
+      ]).then(([primary, stremio]) => {
+        const mergedLinks = [...(primary.links ?? []), ...(stremio.links ?? [])];
+        const mergedSubs = [...(primary.subtitles ?? []), ...(stremio.subtitles ?? [])];
+        if (mergedLinks.length > 0) {
+          writeExtractionCache(cacheKey, sortLinks(mergedLinks), mergedSubs);
+        }
+        return { links: mergedLinks, subtitles: mergedSubs };
+      });
+      activeExtractionRef.current = {
+        streamId,
+        promise: combinedPromise,
+        finished: false,
+      };
+      linksPromise = combinedPromise;
 
       try {
-        const [linksRes, stremioRes, detected] = await Promise.all([
-          linksPromise,
-          stremioPromise,
+        const [combinedRes, detected] = await Promise.all([
+          combinedPromise,
           shouldAutoPlayRef.current
             ? Promise.resolve([] as DetectedPlayer[])
             : api.detectExternalPlayers().catch(() => [] as DetectedPlayer[]),
@@ -351,10 +368,8 @@ export function StreamExtractorModal({
         }
         if (!active) return;
 
-        for (const l of linksRes.links ?? []) addLink(l);
-        for (const s of linksRes.subtitles ?? []) addSubtitle(s);
-        for (const l of stremioRes.links ?? []) addLink(l);
-        for (const s of stremioRes.subtitles ?? []) addSubtitle(s);
+        for (const l of combinedRes.links ?? []) addLink(l);
+        for (const s of combinedRes.subtitles ?? []) addSubtitle(s);
 
         const sortedLinks = sortLinks(discoveredLinks);
         const subtitles = [...discoveredSubtitles];

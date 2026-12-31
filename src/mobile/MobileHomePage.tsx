@@ -50,17 +50,24 @@ interface HomeSectionFoundEvent {
 }
 
 const HOME_CACHE_PREFIX = 'cs_home_cache_v2:';
+const HOME_CACHE_FRESH_MS = 90_000;
 
-function readCachedFeed(provider: string): HomePageSection[] {
-  if (!provider) return [];
+function readCachedFeedEntry(provider: string): { ts: number; sections: HomePageSection[] } | null {
+  if (!provider) return null;
   try {
     const raw = localStorage.getItem(`${HOME_CACHE_PREFIX}${provider}`);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw) as { sections?: HomePageSection[] };
-    return Array.isArray(parsed.sections) ? parsed.sections : [];
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as { ts?: number; sections?: HomePageSection[] };
+    const sections = Array.isArray(parsed.sections) ? parsed.sections : [];
+    if (sections.length === 0) return null;
+    return { ts: typeof parsed.ts === 'number' ? parsed.ts : 0, sections };
   } catch {
-    return [];
+    return null;
   }
+}
+
+function readCachedFeed(provider: string): HomePageSection[] {
+  return readCachedFeedEntry(provider)?.sections ?? [];
 }
 
 function writeCachedFeed(provider: string, sections: HomePageSection[]) {
@@ -360,8 +367,13 @@ export function MobileHomePage({ isActive = true }: { isActive?: boolean }) {
 
   useEffect(() => {
     const key = effectiveUnified ? '__unified__' : activeProvider;
-    const cached = readCachedFeed(key);
-    if (cached.length > 0) setSections(cached);
+    const entry = readCachedFeedEntry(key);
+    if (entry && entry.sections.length > 0) {
+      setSections(entry.sections);
+      if (Date.now() - entry.ts < HOME_CACHE_FRESH_MS) {
+        return;
+      }
+    }
     void loadFeed();
   }, [activeProvider, effectiveUnified, loadFeed]);
 

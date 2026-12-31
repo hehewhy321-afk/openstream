@@ -979,7 +979,7 @@ export function MobileExtensionsPage({ onBack }: MobileExtensionsPageProps) {
                 Add Stremio HTTP Add-on
               </p>
               <p className="mt-0.5 text-[11px] text-[var(--text-secondary)]">
-                Paste a `stremio://` or `https://.../manifest.json` URL (direct HTTP/HLS &amp; subtitles).
+                Paste a `stremio://` or `https://.../manifest.json` URL. Catalogs, search, metadata, subtitles, and HTTP/HLS/Debrid streams (e.g. Cinemeta, WebStreamr, Nuvio, MediaFusion HTTP, Debrid-configured Torrentio) work natively. Raw P2P torrent-only addons require a Debrid URL.
               </p>
               <div className="mt-2.5 flex gap-2">
                 <input

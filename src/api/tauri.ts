@@ -1009,6 +1009,8 @@ export async function getStremioStreams(params: {
   imdbId: string;
   season?: number | null;
   episode?: number | null;
+  title?: string | null;
+  year?: number | null;
 }): Promise<LoadLinksResult> {
   if (!isTauriEnv()) return { links: [], subtitles: [] };
   return call<LoadLinksResult>('get_stremio_streams', {
@@ -1016,6 +1018,8 @@ export async function getStremioStreams(params: {
     imdbId: params.imdbId,
     season: params.season ?? null,
     episode: params.episode ?? null,
+    title: params.title ?? null,
+    year: params.year ?? null,
   });
 }
 

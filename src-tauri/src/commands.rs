@@ -425,12 +425,62 @@ pub async fn save_plugin_settings(
     Ok(updated)
 }
 
+fn stremio_virtual_provider() -> ProviderInfo {
+    ProviderInfo {
+        name: "Stremio".to_string(),
+        main_url: "stremio://addons".to_string(),
+        lang: "en".to_string(),
+        has_main_page: true,
+        has_quick_search: true,
+        supported_types: vec![
+            "Movie".to_string(),
+            "TvSeries".to_string(),
+            "Anime".to_string(),
+        ],
+        source_plugin: "stremio-addons".to_string(),
+    }
+}
+
+fn parse_stremio_uri(raw: &str) -> Option<(String, String, Option<i32>, Option<i32>)> {
+    let trimmed = raw.trim();
+    let rest = trimmed
+        .strip_prefix("stremio:")
+        .or_else(|| trimmed.strip_prefix("cinemeta:"))?;
+    let parts: Vec<&str> = rest.split(':').collect();
+    if parts.len() < 2 {
+        return None;
+    }
+    let kind = parts[0].to_string();
+    if parts.len() >= 4 {
+        let season = parts[parts.len() - 2].parse::<i32>().ok();
+        let episode = parts[parts.len() - 1].parse::<i32>().ok();
+        if season.is_some() && episode.is_some() {
+            let id = parts[1..parts.len() - 2].join(":");
+            return Some((kind, id, season, episode));
+        }
+    }
+    let id = parts[1..].join(":");
+    if id.is_empty() {
+        return None;
+    }
+    Some((kind, id, None, None))
+}
+
 #[tauri::command]
 pub async fn list_providers(state: State<'_, AppState>) -> Result<Vec<ProviderInfo>, String> {
-    let Some(bridge) = state.bridge.read().await.as_ref().cloned() else {
-        return Ok(Vec::new());
+    let mut providers = match state.bridge.read().await.as_ref().cloned() {
+        Some(bridge) => bridge.list_providers().await.unwrap_or_default(),
+        None => Vec::new(),
     };
-    bridge.list_providers().await.map_err(err_str)
+    let has_enabled_stremio = state
+        .db
+        .list_stremio_addons()
+        .map(|list| list.iter().any(|a| a.enabled))
+        .unwrap_or(false);
+    if has_enabled_stremio && providers.iter().all(|p| !p.name.eq_ignore_ascii_case("Stremio")) {
+        providers.push(stremio_virtual_provider());
+    }
+    Ok(providers)
 }
 
 #[tauri::command]
@@ -446,7 +496,15 @@ pub async fn refresh_providers(
     }
 
     let bridge = state.require_bridge().await?;
-    let providers = bridge.list_providers().await.map_err(err_str)?;
+    let mut providers = bridge.list_providers().await.map_err(err_str)?;
+    let has_enabled_stremio = state
+        .db
+        .list_stremio_addons()
+        .map(|list| list.iter().any(|a| a.enabled))
+        .unwrap_or(false);
+    if has_enabled_stremio && providers.iter().all(|p| !p.name.eq_ignore_ascii_case("Stremio")) {
+        providers.push(stremio_virtual_provider());
+    }
     let _ = app.emit("plugins-loaded", &providers);
     Ok(providers)
 }
@@ -458,6 +516,11 @@ pub async fn get_home_page(
     page: u32,
     request_id: Option<String>,
 ) -> Result<HomePageResponse, String> {
+    if api_name.eq_ignore_ascii_case("Stremio") {
+        let addons = state.db.list_stremio_addons().map_err(err_str)?;
+        let client = state.http_client();
+        return Ok(cs_core::stremio::fetch_stremio_home_catalogs(&client, &addons).await);
+    }
     let bridge = state.require_bridge().await?;
     bridge
         .get_main_page_with_request(&api_name, page, request_id.as_deref())
@@ -472,6 +535,11 @@ pub async fn search_provider(
     query: String,
     page: u32,
 ) -> Result<Vec<SearchItem>, String> {
+    if api_name.eq_ignore_ascii_case("Stremio") {
+        let addons = state.db.list_stremio_addons().map_err(err_str)?;
+        let client = state.http_client();
+        return Ok(cs_core::stremio::search_stremio_catalogs(&client, &addons, &query).await);
+    }
     let bridge = state.require_bridge().await?;
     bridge.search(&api_name, &query, page).await.map_err(err_str)
 }
@@ -481,20 +549,31 @@ pub async fn search_all_providers(
     state: State<'_, AppState>,
     query: String,
 ) -> Result<Vec<SearchItem>, String> {
-    let bridge = state.require_bridge().await?;
-    let providers = bridge.list_providers().await.map_err(err_str)?;
-
     let mut set = JoinSet::new();
-    for provider in providers {
-        let b = Arc::clone(&bridge);
+
+    if let Some(bridge) = state.bridge.read().await.as_ref().cloned() {
+        let providers = bridge.list_providers().await.unwrap_or_default();
+        for provider in providers {
+            let b = Arc::clone(&bridge);
+            let q = query.clone();
+            set.spawn(async move {
+                let res = if provider.has_quick_search {
+                    b.quick_search(&provider.name, &q).await
+                } else {
+                    b.search(&provider.name, &q, 1).await
+                };
+                (provider.name, res)
+            });
+        }
+    }
+
+    let addons = state.db.list_stremio_addons().unwrap_or_default();
+    if addons.iter().any(|a| a.enabled) {
+        let client = state.http_client();
         let q = query.clone();
         set.spawn(async move {
-            let res = if provider.has_quick_search {
-                b.quick_search(&provider.name, &q).await
-            } else {
-                b.search(&provider.name, &q, 1).await
-            };
-            (provider.name, res)
+            let items = cs_core::stremio::search_stremio_catalogs(&client, &addons, &q).await;
+            ("Stremio".to_string(), Ok(items))
         });
     }
 
@@ -516,6 +595,18 @@ pub async fn get_media_details(
     api_name: String,
     url: String,
 ) -> Result<MediaDetails, String> {
+    if api_name.eq_ignore_ascii_case("Stremio")
+        || url.starts_with("stremio:")
+        || url.starts_with("cinemeta:")
+    {
+        if let Some((kind, id, _, _)) = parse_stremio_uri(&url) {
+            let addons = state.db.list_stremio_addons().map_err(err_str)?;
+            let client = state.http_client();
+            return cs_core::stremio::fetch_stremio_meta(&client, &addons, &kind, &id)
+                .await
+                .map_err(err_str);
+        }
+    }
     let bridge = state.require_bridge().await?;
     bridge.load(&api_name, &url).await.map_err(err_str)
 }
@@ -527,6 +618,22 @@ pub async fn get_stream_links(
     data: String,
     stream_id: Option<String>,
 ) -> Result<LoadLinksResult, String> {
+    if api_name.eq_ignore_ascii_case("Stremio") || data.starts_with("stremio:") {
+        if let Some((kind, id, season, episode)) = parse_stremio_uri(&data) {
+            let addons = state.db.list_stremio_addons().map_err(err_str)?;
+            let client = state.http_client();
+            let (links, subtitles) = cs_core::stremio::fetch_stremio_streams(
+                &client,
+                &addons,
+                &kind,
+                &id,
+                season,
+                episode,
+            )
+            .await;
+            return Ok(LoadLinksResult { links, subtitles });
+        }
+    }
     let bridge = state.require_bridge().await?;
     bridge
         .load_links_streaming(&api_name, &data, stream_id.as_deref())
@@ -1595,20 +1702,70 @@ pub async fn remove_stremio_addon(state: State<'_, AppState>, id: String) -> Res
 }
 
 #[tauri::command]
+pub async fn get_stremio_home_catalogs(
+    state: State<'_, AppState>,
+) -> Result<HomePageResponse, String> {
+    let addons = state.db.list_stremio_addons().map_err(err_str)?;
+    let client = state.http_client();
+    Ok(cs_core::stremio::fetch_stremio_home_catalogs(&client, &addons).await)
+}
+
+#[tauri::command]
+pub async fn search_stremio_addons(
+    state: State<'_, AppState>,
+    query: String,
+) -> Result<Vec<SearchItem>, String> {
+    let addons = state.db.list_stremio_addons().map_err(err_str)?;
+    let client = state.http_client();
+    Ok(cs_core::stremio::search_stremio_catalogs(&client, &addons, &query).await)
+}
+
+#[tauri::command]
+pub async fn get_stremio_meta(
+    state: State<'_, AppState>,
+    media_type: String,
+    id: String,
+) -> Result<MediaDetails, String> {
+    let addons = state.db.list_stremio_addons().map_err(err_str)?;
+    let client = state.http_client();
+    cs_core::stremio::fetch_stremio_meta(&client, &addons, &media_type, &id)
+        .await
+        .map_err(err_str)
+}
+
+#[tauri::command]
 pub async fn get_stremio_streams(
     state: State<'_, AppState>,
     media_type: String,
     imdb_id: String,
     season: Option<i32>,
     episode: Option<i32>,
+    title: Option<String>,
+    year: Option<i32>,
 ) -> Result<LoadLinksResult, String> {
     let addons = state.db.list_stremio_addons().map_err(err_str)?;
+    if addons.iter().all(|a| !a.enabled) {
+        return Ok(LoadLinksResult::default());
+    }
     let client = state.http_client();
+    let trimmed_id = imdb_id.trim().to_string();
+    let resolved_id = if !trimmed_id.is_empty() {
+        trimmed_id
+    } else if let Some(t) = title.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        crate::metadata::resolve_imdb_id_by_title(&client, t, &media_type, year)
+            .await
+            .unwrap_or_default()
+    } else {
+        String::new()
+    };
+    if resolved_id.is_empty() {
+        return Ok(LoadLinksResult::default());
+    }
     let (links, subtitles) = cs_core::stremio::fetch_stremio_streams(
         &client,
         &addons,
         &media_type,
-        &imdb_id,
+        &resolved_id,
         season,
         episode,
     )

@@ -44,4 +44,9 @@ object AppUtils {
     fun toJson(obj: Any): String {
         return mapper.writeValueAsString(obj)
     }
+
+    @JvmName("toJsonExt")
+    fun Any.toJson(): String {
+        return mapper.writeValueAsString(this)
+    }
 }

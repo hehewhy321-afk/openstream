@@ -16,19 +16,34 @@ fun createDefaultBuiltInExtractors(): List<ExtractorApi> = listOf(
     HubCloudExtractor(),
     GDFlixExtractor(),
     PackedJsVideoExtractor("StreamWish", "https://streamwish.to"),
+    PackedJsVideoExtractor("StreamWish", "https://swdyu.com"),
+    PackedJsVideoExtractor("StreamWish", "https://wishfast.top"),
+    PackedJsVideoExtractor("StreamHG", "https://streamhg.com"),
+    PackedJsVideoExtractor("EarnVids", "https://earnvids.com"),
     PackedJsVideoExtractor("VidHide", "https://vidhidevip.com"),
+    PackedJsVideoExtractor("VidHidePro", "https://vidhidepro.com"),
+    PackedJsVideoExtractor("VidHidePre", "https://vidhidepre.com"),
+    PackedJsVideoExtractor("DhtPre", "https://dhtpre.com"),
     PackedJsVideoExtractor("FileLions", "https://filelions.to"),
+    PackedJsVideoExtractor("FileLions", "https://vidhidehub.com"),
     PackedJsVideoExtractor("FileMoon", "https://filemoon.sx"),
+    PackedJsVideoExtractor("FileMoon", "https://filemoon.to"),
     PackedJsVideoExtractor("LuluStream", "https://lulustream.com"),
+    PackedJsVideoExtractor("LuluVdo", "https://luluvdo.com"),
     PackedJsVideoExtractor("Vidmoly", "https://vidmoly.to"),
     PackedJsVideoExtractor("MixDrop", "https://mixdrop.ag"),
+    PackedJsVideoExtractor("MixDrop", "https://mixdrop.ps"),
     PackedJsVideoExtractor("DoodStream", "https://dood.to"),
+    PackedJsVideoExtractor("DoodStream", "https://ds2play.com"),
+    PackedJsVideoExtractor("DoodStream", "https://d000d.com"),
     PackedJsVideoExtractor("StreamTape", "https://streamtape.com"),
     PackedJsVideoExtractor("Voe", "https://voe.sx"),
     PackedJsVideoExtractor("Mp4Upload", "https://mp4upload.com"),
     PackedJsVideoExtractor("Upstream", "https://upstream.to"),
     PackedJsVideoExtractor("Uqload", "https://uqload.to"),
     PackedJsVideoExtractor("Sendvid", "https://sendvid.com"),
+    PackedJsVideoExtractor("GoodStream", "https://goodstream.one"),
+    PackedJsVideoExtractor("VidSpeed", "https://vidspeed.org"),
 )
 
 private fun guessQualityFromUrlOrLabel(text: String, fallback: Int = Qualities.P1080.value): Int {
@@ -36,7 +51,7 @@ private fun guessQualityFromUrlOrLabel(text: String, fallback: Int = Qualities.P
     return if (q != Qualities.Unknown.value) q else fallback
 }
 
-class PixelDrainExtractor : ExtractorApi() {
+open class PixelDrainExtractor : ExtractorApi() {
     override val name = "PixelDrain"
     override val mainUrl = "https://pixeldrain.com"
     override val requiresReferer = false
@@ -65,7 +80,7 @@ class PixelDrainExtractor : ExtractorApi() {
     }
 }
 
-class GoFileExtractor : ExtractorApi() {
+open class GoFileExtractor : ExtractorApi() {
     override val name = "GoFile"
     override val mainUrl = "https://gofile.io"
     override val requiresReferer = false
@@ -105,7 +120,7 @@ class GoFileExtractor : ExtractorApi() {
     }
 }
 
-class HubCloudExtractor : ExtractorApi() {
+open class HubCloudExtractor : ExtractorApi() {
     override val name = "HubCloud"
     override val mainUrl = "https://hubcloud.lol"
     override val requiresReferer = false
@@ -169,7 +184,7 @@ class HubCloudExtractor : ExtractorApi() {
     }
 }
 
-class GDFlixExtractor : ExtractorApi() {
+open class GDFlixExtractor : ExtractorApi() {
     override val name = "GDFlix"
     override val mainUrl = "https://gdflix.dad"
     override val requiresReferer = false
@@ -209,7 +224,7 @@ class GDFlixExtractor : ExtractorApi() {
     }
 }
 
-class PackedJsVideoExtractor(
+open class PackedJsVideoExtractor(
     override val name: String,
     override val mainUrl: String
 ) : ExtractorApi() {

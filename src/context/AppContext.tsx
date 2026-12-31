@@ -33,6 +33,11 @@ import {
   type WatchProgress,
 } from '../types/cloudstream';
 import { extractErrorMessage } from '../utils/format';
+import {
+  compactMatchTitle,
+  providerMatchesMediaType,
+  scoreProviderMatch,
+} from '../utils/sourceMatching';
 import { getContrastTextColor, normalizeHexAccent } from '../utils/streamHelpers';
 
 export interface SelectedMedia {
@@ -1140,14 +1145,29 @@ export function AppProvider({ children }: { children: ReactNode }) {
         }
         return true;
       });
+      const hasStremioProvider = enabledProviders.some(
+        (p) => p.name.toLowerCase() === 'stremio',
+      );
+      const isUnifiedCinemetaUrl =
+        item.url.startsWith('cinemeta:') || item.url.startsWith('stremio:');
+      const fallbackToStremio = () => {
+        const normalizedUrl = item.url.startsWith('cinemeta:')
+          ? `stremio:${item.url.slice('cinemeta:'.length)}`
+          : item.url;
+        openMediaDetails('Stremio', normalizedUrl, {
+          ...item,
+          apiName: 'Stremio',
+          url: normalizedUrl,
+        });
+      };
+
       if (enabledProviders.length === 0) {
-        notify('Install at least one extension to play Unified Home titles', 'info');
+        notify('Install at least one extension or Stremio addon to play Unified Home titles', 'info');
         setActiveTab('extensions');
         return;
       }
-      const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, '');
-      const targetNorm = norm(item.name);
-      const cacheKey = `${activeProviderRef.current}::${targetNorm}::${item.year ?? ''}`;
+      const targetNorm = compactMatchTitle(item.name);
+      const cacheKey = `${activeProviderRef.current}::${targetNorm}::${item.year ?? ''}::${item.tvType ?? ''}`;
       const cached = unifiedMatchCacheRef.current.get(cacheKey);
       if (cached && Date.now() - cached.ts < 600_000) {
         openMediaDetails(cached.item.apiName, cached.item.url, {
@@ -1159,64 +1179,79 @@ export function AppProvider({ children }: { children: ReactNode }) {
         return;
       }
 
+      // Filter & prioritize .cs3 providers matching this media type (skip Anime plugins for movies, etc.)
+      const cs3Providers = enabledProviders.filter(
+        (p) => p.name.toLowerCase() !== 'stremio',
+      );
+      if (cs3Providers.length === 0 && hasStremioProvider && isUnifiedCinemetaUrl) {
+        fallbackToStremio();
+        return;
+      }
+
       notify(`Finding streams for "${item.name}"...`, 'info');
-      const ordered = [...enabledProviders].sort((a, b) => {
+      const matchingType = cs3Providers.filter((p) =>
+        providerMatchesMediaType(p, item.tvType),
+      );
+      const pool = matchingType.length > 0 ? matchingType : cs3Providers;
+      const ordered = [...pool].sort((a, b) => {
         if (a.name === activeProviderRef.current) return -1;
         if (b.name === activeProviderRef.current) return 1;
         return 0;
       });
-      // Race up to 6 enabled providers simultaneously: resolve as soon as a strong match
-      // arrives (score >= 10), or return the best match seen within 3200ms.
+      // Race up to 6 compatible providers simultaneously with strict title+year scoring.
       const candidates = ordered.slice(0, 6);
-      const bestMatch = await new Promise<SearchItem | null>((resolve) => {
-        let settledCount = 0;
-        let resolved = false;
-        let currentBest: SearchItem | null = null;
-        let currentBestScore = -1;
+      const bestMatch =
+        candidates.length === 0
+          ? null
+          : await new Promise<SearchItem | null>((resolve) => {
+              let settledCount = 0;
+              let resolved = false;
+              let currentBest: SearchItem | null = null;
+              let currentBestScore = -1;
 
-        const finish = (match: SearchItem | null) => {
-          if (resolved) return;
-          resolved = true;
-          window.clearTimeout(deadlineTimer);
-          resolve(match);
-        };
+              const finish = (match: SearchItem | null) => {
+                if (resolved) return;
+                resolved = true;
+                window.clearTimeout(deadlineTimer);
+                resolve(match);
+              };
 
-        const deadlineTimer = window.setTimeout(() => {
-          finish(currentBest);
-        }, 3200);
+              const deadlineTimer = window.setTimeout(() => {
+                finish(currentBestScore >= 8 ? currentBest : null);
+              }, 3500);
 
-        for (const prov of candidates) {
-          api
-            .searchProvider(prov.name, item.name)
-            .then((hits) => {
-              if (resolved || !hits?.length) return;
-              for (const h of hits) {
-                const hn = norm(h.name);
-                let score = 0;
-                if (hn === targetNorm) score += 10;
-                else if (hn.includes(targetNorm) || targetNorm.includes(hn)) score += 5;
-                if (item.year && h.year && Math.abs(h.year - item.year) <= 1) score += 4;
-                if (prov.name === activeProviderRef.current) score += 2;
-                if (score > currentBestScore) {
-                  currentBestScore = score;
-                  currentBest = h;
-                }
-              }
-              if (currentBest && currentBestScore >= 10) {
-                finish(currentBest);
-              }
-            })
-            .catch(() => {
-              // ignore individual provider error while racing others
-            })
-            .finally(() => {
-              settledCount += 1;
-              if (settledCount >= candidates.length) {
-                finish(currentBest);
+              for (const prov of candidates) {
+                api
+                  .searchProvider(prov.name, item.name)
+                  .then((hits) => {
+                    if (resolved || !hits?.length) return;
+                    for (const h of hits) {
+                      const score = scoreProviderMatch(
+                        item.name,
+                        item.year,
+                        h,
+                        activeProviderRef.current,
+                      );
+                      if (score > currentBestScore) {
+                        currentBestScore = score;
+                        currentBest = h;
+                      }
+                    }
+                    if (currentBest && currentBestScore >= 12) {
+                      finish(currentBest);
+                    }
+                  })
+                  .catch(() => {
+                    // ignore individual provider error while racing others
+                  })
+                  .finally(() => {
+                    settledCount += 1;
+                    if (settledCount >= candidates.length) {
+                      finish(currentBestScore >= 8 ? currentBest : null);
+                    }
+                  });
               }
             });
-        }
-      });
 
       if (bestMatch) {
         unifiedMatchCacheRef.current.set(cacheKey, { ts: Date.now(), item: bestMatch });
@@ -1233,8 +1268,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
         });
         return;
       }
+      if (hasStremioProvider && isUnifiedCinemetaUrl) {
+        fallbackToStremio();
+        return;
+      }
       triggerGlobalSearch(item.name);
-      notify(`No instant match — showing global search for "${item.name}"`, 'info');
+      notify(`No exact match — showing global search for "${item.name}"`, 'info');
     },
     [isKidsMode, notify, openMediaDetails, setActiveTab, triggerGlobalSearch],
   );

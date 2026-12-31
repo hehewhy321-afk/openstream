@@ -1,12 +1,17 @@
-use crate::models::{StremioAddon, StreamLink, SubtitleTrack};
+use crate::models::{
+    ActorProfile, Episode, HomePageResponse, HomePageSection, MediaDetails, SearchItem,
+    StremioAddon, StreamLink, SubtitleTrack,
+};
 use anyhow::{anyhow, Context, Result};
 use futures_util::future::join_all;
 use serde::Deserialize;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::time::Duration;
 
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(7);
-const PROBE_TIMEOUT: Duration = Duration::from_millis(2500);
+const CATALOG_TIMEOUT: Duration = Duration::from_secs(6);
+const DEFAULT_UA: &str =
+    "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36";
 
 /// Normalizes a `stremio://` link, bare origin, or manifest URL to an `https://.../manifest.json` URL.
 pub fn normalize_stremio_manifest_url(input: &str) -> String {
@@ -55,6 +60,61 @@ pub fn addon_base_url(manifest_url: &str) -> String {
     }
 }
 
+/// Builds a Stremio addon endpoint URL replacing `/manifest.json` with `/{resource_path}`
+/// while preserving any `?query` auth/config tokens present on the manifest URL.
+pub fn build_addon_endpoint_url(manifest_url: &str, resource_path: &str) -> String {
+    let trimmed = manifest_url.trim();
+    let (base_part, query_part) = match trimmed.find('?') {
+        Some(idx) => {
+            let after_q = &trimmed[idx..];
+            let q = after_q.split('#').next().unwrap_or(after_q);
+            (&trimmed[..idx], q)
+        }
+        None => (trimmed.split('#').next().unwrap_or(trimmed), ""),
+    };
+    let lower = base_part.to_ascii_lowercase();
+    let root = if lower.ends_with("/manifest.json") {
+        base_part[..base_part.len() - "/manifest.json".len()].trim_end_matches('/')
+    } else {
+        base_part.trim_end_matches('/')
+    };
+    let clean_path = resource_path.trim_start_matches('/');
+    format!("{root}/{clean_path}{query_part}")
+}
+
+fn percent_encode_segment(input: &str) -> String {
+    let mut out = String::with_capacity(input.len() * 2);
+    for b in input.bytes() {
+        match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                out.push(b as char);
+            }
+            _ => out.push_str(&format!("%{b:02X}")),
+        }
+    }
+    out
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct StremioCatalogExtra {
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub is_required: bool,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StremioCatalogDef {
+    #[serde(rename = "type")]
+    pub media_type: String,
+    pub id: String,
+    #[serde(default)]
+    pub name: Option<String>,
+    #[serde(default)]
+    pub extra: Vec<StremioCatalogExtra>,
+}
+
 #[derive(Debug, Deserialize)]
 struct StremioManifestDto {
     id: Option<String>,
@@ -69,6 +129,88 @@ struct StremioManifestDto {
     types: Vec<String>,
     #[serde(default)]
     resources: Vec<serde_json::Value>,
+    #[serde(default)]
+    catalogs: Vec<StremioCatalogDef>,
+}
+
+#[derive(Debug, Deserialize)]
+struct StremioCatalogResponseDto {
+    #[serde(default)]
+    metas: Vec<StremioMetaSummaryDto>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct StremioMetaSummaryDto {
+    #[serde(default)]
+    id: Option<String>,
+    #[serde(rename = "type", default)]
+    media_type: Option<String>,
+    #[serde(default)]
+    name: Option<String>,
+    #[serde(default)]
+    poster: Option<String>,
+    #[serde(default)]
+    release_info: Option<String>,
+    #[serde(default)]
+    imdb_rating: Option<serde_json::Value>,
+}
+
+#[derive(Debug, Deserialize)]
+struct StremioMetaResponseDto {
+    #[serde(default)]
+    meta: Option<StremioMetaDetailDto>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct StremioMetaDetailDto {
+    #[serde(default)]
+    id: Option<String>,
+    #[serde(rename = "type", default)]
+    media_type: Option<String>,
+    #[serde(default)]
+    name: Option<String>,
+    #[serde(default)]
+    poster: Option<String>,
+    #[serde(default)]
+    background: Option<String>,
+    #[serde(default)]
+    description: Option<String>,
+    #[serde(default)]
+    release_info: Option<String>,
+    #[serde(default)]
+    imdb_rating: Option<serde_json::Value>,
+    #[serde(default)]
+    runtime: Option<String>,
+    #[serde(default)]
+    genres: Vec<String>,
+    #[serde(default)]
+    cast: Vec<String>,
+    #[serde(default)]
+    videos: Vec<StremioVideoDto>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct StremioVideoDto {
+    #[serde(default)]
+    #[allow(dead_code)]
+    id: Option<String>,
+    #[serde(default)]
+    title: Option<String>,
+    #[serde(default)]
+    name: Option<String>,
+    #[serde(default)]
+    season: Option<i32>,
+    #[serde(default)]
+    episode: Option<i32>,
+    #[serde(default)]
+    overview: Option<String>,
+    #[serde(default)]
+    thumbnail: Option<String>,
+    #[serde(default)]
+    released: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -82,6 +224,10 @@ struct StremioStreamResponseDto {
 struct StremioStreamDto {
     #[serde(default)]
     url: Option<String>,
+    #[serde(default)]
+    external_url: Option<String>,
+    #[serde(default)]
+    info_hash: Option<String>,
     #[serde(default)]
     name: Option<String>,
     #[serde(default)]
@@ -215,6 +361,60 @@ fn infer_link_type(url: &str) -> String {
     }
 }
 
+fn is_direct_media_url(url: &str) -> bool {
+    let clean = url.split(['?', '#']).next().unwrap_or(url).to_ascii_lowercase();
+    clean.ends_with(".m3u8")
+        || clean.ends_with(".mp4")
+        || clean.ends_with(".mkv")
+        || clean.ends_with(".webm")
+        || clean.ends_with(".mpd")
+        || clean.ends_with(".ts")
+}
+
+fn parse_year(release_info: Option<&str>) -> Option<i32> {
+    let s = release_info?;
+    let bytes = s.as_bytes();
+    for w in bytes.windows(4) {
+        if w.iter().all(|b| b.is_ascii_digit()) {
+            if let Ok(text) = std::str::from_utf8(w) {
+                if let Ok(y) = text.parse::<i32>() {
+                    if (1900..=2100).contains(&y) {
+                        return Some(y);
+                    }
+                }
+            }
+        }
+    }
+    None
+}
+
+fn parse_rating(val: Option<&serde_json::Value>) -> Option<f64> {
+    match val? {
+        serde_json::Value::Number(n) => n.as_f64(),
+        serde_json::Value::String(s) => s.trim().parse::<f64>().ok(),
+        _ => None,
+    }
+    .filter(|v| v.is_finite() && *v > 0.0)
+}
+
+fn parse_runtime_mins(runtime: Option<&str>) -> Option<i32> {
+    let raw = runtime?.trim();
+    let digits: String = raw.chars().take_while(|c| c.is_ascii_digit()).collect();
+    digits.parse::<i32>().ok().filter(|v| *v > 0)
+}
+
+fn normalize_stremio_type(media_type: &str) -> &'static str {
+    if media_type.eq_ignore_ascii_case("series")
+        || media_type.eq_ignore_ascii_case("tvseries")
+        || media_type.eq_ignore_ascii_case("anime")
+        || media_type.eq_ignore_ascii_case("asiandrama")
+    {
+        "series"
+    } else {
+        "movie"
+    }
+}
+
 fn addon_supports_resource(addon: &StremioAddon, resource: &str, media_type: &str) -> bool {
     if !addon.enabled {
         return false;
@@ -229,63 +429,387 @@ fn addon_supports_resource(addon: &StremioAddon, resource: &str, media_type: &st
     res_ok && type_ok
 }
 
-/// Fast 16-byte HTTP Range liveness check to rank live direct streams above dead 403/404 links.
-pub async fn probe_stream_liveness(
-    client: &reqwest::Client,
-    url: &str,
-    headers: &HashMap<String, String>,
-) -> bool {
-    let mut req = client
-        .get(url)
-        .timeout(PROBE_TIMEOUT)
-        .header(reqwest::header::RANGE, "bytes=0-15");
-    for (k, v) in headers {
-        if let (Ok(name), Ok(val)) = (
-            reqwest::header::HeaderName::from_bytes(k.as_bytes()),
-            reqwest::header::HeaderValue::from_str(v),
-        ) {
-            req = req.header(name, val);
-        }
+fn meta_summary_to_search_item(meta: StremioMetaSummaryDto, fallback_type: &str) -> Option<SearchItem> {
+    let id = meta.id?.trim().to_string();
+    let name = meta.name?.trim().to_string();
+    if id.is_empty() || name.is_empty() {
+        return None;
     }
-    match req.send().await {
-        Ok(resp) => {
-            let status = resp.status().as_u16();
-            status == 200 || status == 206 || status == 302 || status == 307
-        }
-        Err(_) => false,
+    let kind = meta
+        .media_type
+        .as_deref()
+        .map(normalize_stremio_type)
+        .unwrap_or_else(|| normalize_stremio_type(fallback_type));
+    Some(SearchItem {
+        name,
+        url: format!("stremio:{kind}:{id}"),
+        api_name: "Stremio".to_string(),
+        tv_type: Some(if kind == "series" {
+            "TvSeries".to_string()
+        } else {
+            "Movie".to_string()
+        }),
+        poster_url: meta.poster.filter(|s| !s.trim().is_empty()),
+        poster_headers: None,
+        year: parse_year(meta.release_info.as_deref()),
+        quality: None,
+        rating: parse_rating(meta.imdb_rating.as_ref()),
+        dub_status: None,
+    })
+}
+
+fn meta_detail_to_media_details(meta: StremioMetaDetailDto, fallback_type: &str, fallback_id: &str) -> MediaDetails {
+    let id = meta
+        .id
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or(fallback_id)
+        .to_string();
+    let kind = meta
+        .media_type
+        .as_deref()
+        .map(normalize_stremio_type)
+        .unwrap_or_else(|| normalize_stremio_type(fallback_type));
+    let mut external_ids = HashMap::new();
+    if id.starts_with("tt") {
+        external_ids.insert("imdb".to_string(), id.clone());
+    }
+
+    let (episodes, movie_data) = if kind == "series" {
+        let mut eps = meta
+            .videos
+            .into_iter()
+            .filter_map(|v| {
+                let s = v.season.unwrap_or(1);
+                let e = v.episode?;
+                if s <= 0 && e <= 0 {
+                    return None;
+                }
+                let ep_name = v
+                    .name
+                    .or(v.title)
+                    .filter(|t| !t.trim().is_empty())
+                    .unwrap_or_else(|| format!("Episode {e}"));
+                let data = format!("stremio:series:{id}:{}:{}", s.max(1), e.max(1));
+                Some(Episode {
+                    name: ep_name,
+                    season: Some(s.max(1)),
+                    episode: Some(e.max(1)),
+                    data,
+                    poster_url: v.thumbnail.filter(|t| !t.trim().is_empty()),
+                    description: v.overview.filter(|o| !o.trim().is_empty()),
+                    rating: None,
+                    runtime_minutes: None,
+                    air_date: v.released.map(|r| r.chars().take(10).collect()),
+                })
+            })
+            .collect::<Vec<_>>();
+        eps.sort_by_key(|ep| (ep.season.unwrap_or(1), ep.episode.unwrap_or(1)));
+        (eps, None)
+    } else {
+        (Vec::new(), Some(format!("stremio:movie:{id}")))
+    };
+
+    let actor_profiles = meta
+        .cast
+        .iter()
+        .take(20)
+        .map(|name| ActorProfile {
+            name: name.clone(),
+            role: None,
+            image_url: None,
+        })
+        .collect();
+
+    MediaDetails {
+        name: meta.name.unwrap_or_else(|| id.clone()),
+        url: format!("stremio:{kind}:{id}"),
+        api_name: "Stremio".to_string(),
+        tv_type: Some(if kind == "series" {
+            "TvSeries".to_string()
+        } else {
+            "Movie".to_string()
+        }),
+        poster_url: meta.poster.filter(|s| !s.trim().is_empty()),
+        background_poster_url: meta.background.filter(|s| !s.trim().is_empty()),
+        plot: meta.description.filter(|s| !s.trim().is_empty()),
+        year: parse_year(meta.release_info.as_deref()),
+        rating: parse_rating(meta.imdb_rating.as_ref()),
+        duration_minutes: parse_runtime_mins(meta.runtime.as_deref()),
+        tags: meta.genres,
+        actors: meta.cast,
+        actor_profiles,
+        content_rating: None,
+        external_ids,
+        recommendations: Vec::new(),
+        episodes,
+        movie_data,
+        trailer_url: None,
     }
 }
 
+/// Fetches home catalogs exposed by enabled Stremio add-ons (up to 2 catalogs per add-on).
+/// Falls back to Cinemeta top catalogs if enabled add-ons don't expose their own catalogs.
+pub async fn fetch_stremio_home_catalogs(
+    client: &reqwest::Client,
+    addons: &[StremioAddon],
+) -> HomePageResponse {
+    let manifest_futs = addons
+        .iter()
+        .filter(|a| a.enabled && (a.resources.is_empty() || a.resources.iter().any(|r| r.eq_ignore_ascii_case("catalog"))))
+        .map(|addon| {
+            let client = client.clone();
+            let name = addon.name.clone();
+            let manifest_url = addon.manifest_url.clone();
+            async move {
+                let resp = client.get(&manifest_url).timeout(CATALOG_TIMEOUT).send().await.ok()?;
+                if !resp.status().is_success() {
+                    return None;
+                }
+                let dto: StremioManifestDto = resp.json().await.ok()?;
+                Some((name, manifest_url, dto.catalogs))
+            }
+        });
+
+    let mut targets: Vec<(String, String, StremioCatalogDef)> = Vec::new();
+    for entry in join_all(manifest_futs).await.into_iter().flatten() {
+        let (addon_name, manifest_url, catalogs) = entry;
+        let browseable = catalogs
+            .into_iter()
+            .filter(|c| !c.extra.iter().any(|e| e.is_required))
+            .take(2);
+        for cat in browseable {
+            targets.push((addon_name.clone(), manifest_url.clone(), cat));
+        }
+    }
+
+    if targets.is_empty() {
+        targets.push((
+            "Cinemeta".to_string(),
+            "https://v3-cinemeta.strem.io/manifest.json".to_string(),
+            StremioCatalogDef {
+                media_type: "movie".to_string(),
+                id: "top".to_string(),
+                name: Some("Popular Movies".to_string()),
+                extra: Vec::new(),
+            },
+        ));
+        targets.push((
+            "Cinemeta".to_string(),
+            "https://v3-cinemeta.strem.io/manifest.json".to_string(),
+            StremioCatalogDef {
+                media_type: "series".to_string(),
+                id: "top".to_string(),
+                name: Some("Popular Series".to_string()),
+                extra: Vec::new(),
+            },
+        ));
+    }
+
+    let section_futs = targets.into_iter().map(|(addon_name, manifest_url, cat)| {
+        let client = client.clone();
+        async move {
+            let endpoint = build_addon_endpoint_url(
+                &manifest_url,
+                &format!("catalog/{}/{}.json", cat.media_type, cat.id),
+            );
+            let resp = client.get(&endpoint).timeout(CATALOG_TIMEOUT).send().await.ok()?;
+            if !resp.status().is_success() {
+                return None;
+            }
+            let parsed: StremioCatalogResponseDto = resp.json().await.ok()?;
+            let items = parsed
+                .metas
+                .into_iter()
+                .filter_map(|m| meta_summary_to_search_item(m, &cat.media_type))
+                .collect::<Vec<_>>();
+            if items.is_empty() {
+                return None;
+            }
+            let label = cat
+                .name
+                .filter(|n| !n.trim().is_empty())
+                .unwrap_or_else(|| format!("{} {}", cat.media_type, cat.id));
+            Some(HomePageSection {
+                name: format!("{addon_name} · {label}"),
+                items,
+                is_horizontal: false,
+            })
+        }
+    });
+
+    let sections = join_all(section_futs).await.into_iter().flatten().collect();
+    HomePageResponse {
+        sections,
+        has_next: false,
+    }
+}
+
+/// Searches enabled Stremio add-ons' searchable catalogs in parallel (with Cinemeta fallback).
+pub async fn search_stremio_catalogs(
+    client: &reqwest::Client,
+    addons: &[StremioAddon],
+    query: &str,
+) -> Vec<SearchItem> {
+    let trimmed = query.trim();
+    if trimmed.is_empty() {
+        return Vec::new();
+    }
+    let encoded = percent_encode_segment(trimmed);
+
+    let manifest_futs = addons
+        .iter()
+        .filter(|a| a.enabled && (a.resources.is_empty() || a.resources.iter().any(|r| r.eq_ignore_ascii_case("catalog"))))
+        .map(|addon| {
+            let client = client.clone();
+            let manifest_url = addon.manifest_url.clone();
+            async move {
+                let resp = client.get(&manifest_url).timeout(CATALOG_TIMEOUT).send().await.ok()?;
+                if !resp.status().is_success() {
+                    return None;
+                }
+                let dto: StremioManifestDto = resp.json().await.ok()?;
+                Some((manifest_url, dto.catalogs))
+            }
+        });
+
+    let mut targets: Vec<(String, String, String)> = Vec::new();
+    for entry in join_all(manifest_futs).await.into_iter().flatten() {
+        let (manifest_url, catalogs) = entry;
+        for cat in catalogs
+            .into_iter()
+            .filter(|c| c.extra.iter().any(|e| e.name.eq_ignore_ascii_case("search")))
+            .take(2)
+        {
+            targets.push((manifest_url.clone(), cat.media_type, cat.id));
+        }
+    }
+
+    if targets.is_empty() {
+        targets.push((
+            "https://v3-cinemeta.strem.io/manifest.json".to_string(),
+            "movie".to_string(),
+            "top".to_string(),
+        ));
+        targets.push((
+            "https://v3-cinemeta.strem.io/manifest.json".to_string(),
+            "series".to_string(),
+            "top".to_string(),
+        ));
+    }
+
+    let search_futs = targets.into_iter().map(|(manifest_url, media_type, cat_id)| {
+        let client = client.clone();
+        let encoded = encoded.clone();
+        async move {
+            let endpoint = build_addon_endpoint_url(
+                &manifest_url,
+                &format!("catalog/{media_type}/{cat_id}/search={encoded}.json"),
+            );
+            let resp = client.get(&endpoint).timeout(CATALOG_TIMEOUT).send().await.ok()?;
+            if !resp.status().is_success() {
+                return None;
+            }
+            let parsed: StremioCatalogResponseDto = resp.json().await.ok()?;
+            Some(
+                parsed
+                    .metas
+                    .into_iter()
+                    .filter_map(|m| meta_summary_to_search_item(m, &media_type))
+                    .collect::<Vec<_>>(),
+            )
+        }
+    });
+
+    let mut seen = HashSet::new();
+    let mut out = Vec::new();
+    for list in join_all(search_futs).await.into_iter().flatten() {
+        for item in list {
+            if seen.insert(item.url.clone()) {
+                out.push(item);
+            }
+        }
+    }
+    out
+}
+
+/// Fetches full `MediaDetails` from enabled `meta`-capable Stremio add-ons, falling back to Cinemeta.
+pub async fn fetch_stremio_meta(
+    client: &reqwest::Client,
+    addons: &[StremioAddon],
+    media_type: &str,
+    id: &str,
+) -> Result<MediaDetails> {
+    let clean_id = id.trim();
+    if clean_id.is_empty() {
+        return Err(anyhow!("Stremio meta ID is empty"));
+    }
+    let kind = normalize_stremio_type(media_type);
+    let mut candidate_urls: Vec<String> = addons
+        .iter()
+        .filter(|a| addon_supports_resource(a, "meta", kind))
+        .map(|a| {
+            build_addon_endpoint_url(
+                &a.manifest_url,
+                &format!("meta/{kind}/{}.json", percent_encode_segment(clean_id)),
+            )
+        })
+        .collect();
+
+    let cinemeta_url = format!(
+        "https://v3-cinemeta.strem.io/meta/{kind}/{}.json",
+        percent_encode_segment(clean_id)
+    );
+    if !candidate_urls.iter().any(|u| u == &cinemeta_url) {
+        candidate_urls.push(cinemeta_url);
+    }
+
+    for url in candidate_urls {
+        let Ok(resp) = client.get(&url).timeout(REQUEST_TIMEOUT).send().await else {
+            continue;
+        };
+        if !resp.status().is_success() {
+            continue;
+        }
+        let Ok(parsed) = resp.json::<StremioMetaResponseDto>().await else {
+            continue;
+        };
+        if let Some(meta) = parsed.meta {
+            return Ok(meta_detail_to_media_details(meta, kind, clean_id));
+        }
+    }
+
+    Err(anyhow!("No Stremio metadata found for {kind}/{clean_id}"))
+}
+
 /// Queries all enabled Stremio add-ons in parallel for direct HTTP/HLS streams and subtitles.
-/// Torrent-only (`infoHash`/`magnet:`) entries are intentionally skipped.
+/// Preserves all valid HTTP/HTTPS streams without destructive range probes.
+/// Torrent-only (`infoHash`/`magnet:`) entries are skipped and counted for diagnostics.
 pub async fn fetch_stremio_streams(
     client: &reqwest::Client,
     addons: &[StremioAddon],
     media_type: &str,
-    imdb_id: &str,
+    media_id: &str,
     season: Option<i32>,
     episode: Option<i32>,
 ) -> (Vec<StreamLink>, Vec<SubtitleTrack>) {
-    let clean_imdb = imdb_id.trim();
-    if clean_imdb.is_empty() {
+    let clean_id = media_id.trim();
+    if clean_id.is_empty() {
         return (Vec::new(), Vec::new());
     }
-    let normalized_type = if media_type.eq_ignore_ascii_case("series")
-        || media_type.eq_ignore_ascii_case("tvseries")
-        || media_type.eq_ignore_ascii_case("anime")
-        || media_type.eq_ignore_ascii_case("asiandrama")
-    {
-        "series"
-    } else {
-        "movie"
-    };
+    let normalized_type = normalize_stremio_type(media_type);
 
     let resource_id = if normalized_type == "series" {
-        let s = season.unwrap_or(1).max(1);
-        let e = episode.unwrap_or(1).max(1);
-        format!("{clean_imdb}:{s}:{e}")
+        if clean_id.contains(':') && clean_id.split(':').count() >= 3 {
+            clean_id.to_string()
+        } else {
+            let s = season.unwrap_or(1).max(1);
+            let e = episode.unwrap_or(1).max(1);
+            format!("{clean_id}:{s}:{e}")
+        }
     } else {
-        clean_imdb.to_string()
+        clean_id.to_string()
     };
 
     let stream_futs = addons
@@ -295,8 +819,10 @@ pub async fn fetch_stremio_streams(
             let client = client.clone();
             let resource_id = resource_id.clone();
             async move {
-                let base = addon_base_url(&addon.manifest_url);
-                let url = format!("{base}/stream/{normalized_type}/{resource_id}.json");
+                let url = build_addon_endpoint_url(
+                    &addon.manifest_url,
+                    &format!("stream/{normalized_type}/{resource_id}.json"),
+                );
                 let resp = client.get(&url).timeout(REQUEST_TIMEOUT).send().await.ok()?;
                 if !resp.status().is_success() {
                     return None;
@@ -304,13 +830,32 @@ pub async fn fetch_stremio_streams(
                 let parsed: StremioStreamResponseDto = resp.json().await.ok()?;
                 let mut out_links = Vec::new();
                 let mut out_subs = Vec::new();
+                let mut skipped_torrents = 0usize;
+
                 for s in parsed.streams {
-                    let Some(stream_url) = s.url.map(|u| u.trim().to_string()) else {
+                    let candidate_url = s
+                        .url
+                        .as_deref()
+                        .map(str::trim)
+                        .filter(|u| u.starts_with("http://") || u.starts_with("https://"))
+                        .or_else(|| {
+                            s.external_url
+                                .as_deref()
+                                .map(str::trim)
+                                .filter(|u| {
+                                    (u.starts_with("http://") || u.starts_with("https://"))
+                                        && is_direct_media_url(u)
+                                })
+                        })
+                        .map(str::to_string);
+
+                    let Some(stream_url) = candidate_url else {
+                        if s.info_hash.is_some() {
+                            skipped_torrents += 1;
+                        }
                         continue;
                     };
-                    if !(stream_url.starts_with("http://") || stream_url.starts_with("https://")) {
-                        continue;
-                    }
+
                     let label = s
                         .title
                         .as_deref()
@@ -328,11 +873,14 @@ pub async fn fetch_stremio_streams(
                         s.title.as_deref().unwrap_or(""),
                         s.description.as_deref().unwrap_or("")
                     );
-                    let headers = s
+                    let mut headers = s
                         .behavior_hints
                         .and_then(|bh| bh.proxy_headers)
                         .map(|ph| ph.request)
                         .unwrap_or_default();
+                    if headers.keys().all(|k| !k.eq_ignore_ascii_case("user-agent")) {
+                        headers.insert("User-Agent".to_string(), DEFAULT_UA.to_string());
+                    }
                     let referer = headers
                         .iter()
                         .find(|(k, _)| k.eq_ignore_ascii_case("referer"))
@@ -364,6 +912,13 @@ pub async fn fetch_stremio_streams(
                         }
                     }
                 }
+                if skipped_torrents > 0 && out_links.is_empty() {
+                    tracing::debug!(
+                        "Stremio addon '{}' returned {} P2P torrent-only stream(s) without HTTP URLs",
+                        addon.name,
+                        skipped_torrents
+                    );
+                }
                 Some((out_links, out_subs))
             }
         });
@@ -375,8 +930,10 @@ pub async fn fetch_stremio_streams(
             let client = client.clone();
             let resource_id = resource_id.clone();
             async move {
-                let base = addon_base_url(&addon.manifest_url);
-                let url = format!("{base}/subtitles/{normalized_type}/{resource_id}.json");
+                let url = build_addon_endpoint_url(
+                    &addon.manifest_url,
+                    &format!("subtitles/{normalized_type}/{resource_id}.json"),
+                );
                 let resp = client.get(&url).timeout(REQUEST_TIMEOUT).send().await.ok()?;
                 if !resp.status().is_success() {
                     return None;
@@ -406,10 +963,15 @@ pub async fn fetch_stremio_streams(
 
     let mut links = Vec::new();
     let mut subtitles = Vec::new();
-    let mut seen_sub_urls = std::collections::HashSet::new();
+    let mut seen_link_urls = HashSet::new();
+    let mut seen_sub_urls = HashSet::new();
 
     for res in stream_results.into_iter().flatten() {
-        links.extend(res.0);
+        for link in res.0 {
+            if seen_link_urls.insert(link.url.clone()) {
+                links.push(link);
+            }
+        }
         for sub in res.1 {
             if seen_sub_urls.insert(sub.url.clone()) {
                 subtitles.push(sub);
@@ -424,30 +986,8 @@ pub async fn fetch_stremio_streams(
         }
     }
 
-    // Probe up to 6 direct streams in parallel so dead links sink below live ones.
-    let probe_count = links.len().min(6);
-    if probe_count > 0 {
-        let probe_futs = links.iter().take(probe_count).map(|l| {
-            let client = client.clone();
-            let url = l.url.clone();
-            let headers = l.headers.clone();
-            async move { probe_stream_liveness(&client, &url, &headers).await }
-        });
-        let live_flags = join_all(probe_futs).await;
-        let mut ranked: Vec<(bool, StreamLink)> = links
-            .into_iter()
-            .enumerate()
-            .map(|(i, l)| (*live_flags.get(i).unwrap_or(&true), l))
-            .collect();
-        ranked.sort_by(|a, b| {
-            b.0.cmp(&a.0)
-                .then_with(|| b.1.quality.unwrap_or(0).cmp(&a.1.quality.unwrap_or(0)))
-        });
-        links = ranked
-            .into_iter()
-            .filter_map(|(alive, l)| if alive || probe_count == 1 { Some(l) } else { None })
-            .collect();
-    }
+    // Keep ALL valid HTTP/HLS streams (no destructive 2.5s Range probe) and sort highest quality first.
+    links.sort_by(|a, b| b.quality.unwrap_or(0).cmp(&a.quality.unwrap_or(0)));
 
     (links, subtitles)
 }
@@ -477,10 +1017,67 @@ mod tests {
     }
 
     #[test]
+    fn preserves_query_tokens_in_endpoint_urls() {
+        assert_eq!(
+            build_addon_endpoint_url(
+                "https://addon.example.org/realdebrid=KEY123/manifest.json?token=abc&lang=en",
+                "stream/movie/tt1234567.json"
+            ),
+            "https://addon.example.org/realdebrid=KEY123/stream/movie/tt1234567.json?token=abc&lang=en"
+        );
+    }
+
+    #[test]
     fn parses_quality_hints() {
         assert_eq!(parse_stremio_quality("4K UHD HDR10"), Some(2160));
         assert_eq!(parse_stremio_quality("Movie.2026.1080p.WEB"), Some(1080));
         assert_eq!(parse_stremio_quality("Fast 720p stream"), Some(720));
         assert_eq!(parse_stremio_quality("Unknown quality"), None);
+    }
+
+    #[test]
+    fn converts_catalog_and_meta_dtos() {
+        let summary = StremioMetaSummaryDto {
+            id: Some("tt0133093".to_string()),
+            media_type: Some("movie".to_string()),
+            name: Some("The Matrix".to_string()),
+            poster: Some("https://img.example/matrix.jpg".to_string()),
+            release_info: Some("1999".to_string()),
+            imdb_rating: Some(serde_json::json!("8.7")),
+        };
+        let item = meta_summary_to_search_item(summary, "movie").expect("item");
+        assert_eq!(item.api_name, "Stremio");
+        assert_eq!(item.url, "stremio:movie:tt0133093");
+        assert_eq!(item.year, Some(1999));
+        assert_eq!(item.rating, Some(8.7));
+
+        let detail = StremioMetaDetailDto {
+            id: Some("tt0944947".to_string()),
+            media_type: Some("series".to_string()),
+            name: Some("Sample Show".to_string()),
+            poster: None,
+            background: Some("https://img.example/bg.jpg".to_string()),
+            description: Some("A great show".to_string()),
+            release_info: Some("2011-2019".to_string()),
+            imdb_rating: Some(serde_json::json!(9.2)),
+            runtime: Some("55 min".to_string()),
+            genres: vec!["Drama".to_string()],
+            cast: vec!["Actor A".to_string()],
+            videos: vec![StremioVideoDto {
+                id: Some("tt0944947:1:1".to_string()),
+                title: Some("Pilot".to_string()),
+                name: None,
+                season: Some(1),
+                episode: Some(1),
+                overview: Some("Opening ep".to_string()),
+                thumbnail: None,
+                released: Some("2011-04-17T00:00:00Z".to_string()),
+            }],
+        };
+        let md = meta_detail_to_media_details(detail, "series", "tt0944947");
+        assert_eq!(md.external_ids.get("imdb").map(String::as_str), Some("tt0944947"));
+        assert_eq!(md.episodes.len(), 1);
+        assert_eq!(md.episodes[0].data, "stremio:series:tt0944947:1:1");
+        assert_eq!(md.duration_minutes, Some(55));
     }
 }

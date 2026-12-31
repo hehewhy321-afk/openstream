@@ -143,6 +143,12 @@ fun newSearchResponseList(
     return SearchResponseList(items, hasNext)
 }
 
+fun List<SearchResponse>.toNewSearchResponseList(
+    hasNext: Boolean = false
+): SearchResponseList {
+    return SearchResponseList(this, hasNext)
+}
+
 fun MainAPI.newMovieSearchResponse(
     name: String,
     url: String,

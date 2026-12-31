@@ -888,9 +888,9 @@ async fn handle_playlist(
 
 fn hls_lookahead_count(mode: StreamPerformanceMode) -> usize {
     match mode {
-        StreamPerformanceMode::Turbo => 3,
-        StreamPerformanceMode::Auto => 2,
-        StreamPerformanceMode::Saver => 1,
+        StreamPerformanceMode::Turbo => 5,
+        StreamPerformanceMode::Auto => 3,
+        StreamPerformanceMode::Saver => 2,
     }
 }
 

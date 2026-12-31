@@ -1,5 +1,29 @@
 # Changelog
 
+## 2.5.0 — CloudStream Movie/TV `TmdbProvider`, Full Stremio Support, Faster Streaming & Direct Cinema HUD (Fixes #1)
+
+### Fixed
+- **CloudStream Movie & TV Plugins (`BasePlugin`, `TmdbProvider`, `TmdbLink`, `CrossTmdbProvider`)** (`cs3-runtime`):
+  - Moved `registerMainAPI`, `registerExtractorAPI`, `filename`, `__filename`, `openSettings`, and `Manifest` onto `BasePlugin` (matching official CloudStream) — fixing `NoSuchMethodError` across modern `BasePlugin` extensions so secondary providers and custom extractors all register properly.
+  - Implemented binary-compatible `com.lagradost.cloudstream3.metaproviders.TmdbProvider`, `TmdbLink`, and `CrossTmdbProvider` (with concurrent season fetching), plus missing `toNewSearchResponseList`, `addActors(List<Pair<Actor, String?>>)`, `addTrailer(List<String>)`, and `addImdbUrl` shims so popular movie/TV extensions (StreamPlay, CineStream, SoraStream, SuperStream, MultiMovies, etc.) load and play cleanly.
+  - Added `com.lagradost.cloudstream3.extractors.*` open base classes (`Vidmoly`, `PixelDrain`, `StreamWishExtractor`, `DoodLaExtractor`, `FilemoonV2`, `VidHidePro`, `Filesim`, `LuluStream`, `MixDrop`, `Voe`, `StreamTape`, `Gofile`, `HubCloud`, `GDMirrorbot`, etc.) and common Movie/TV hoster mirror aliases in `BuiltInExtractors.kt` so plugin-local extractor subclasses resolve and load cleanly without `NoClassDefFoundError`.
+- **Full Stremio Addon Support** (`crates/cs-core/src/stremio.rs`, `src-tauri/src/commands.rs`, `src-tauri/src/metadata.rs`, `StreamExtractorModal.tsx`):
+  - Added **Catalog**, **Search**, and **Meta** support for Stremio addons — enabled Stremio addons now appear directly as a virtual **`Stremio`** source in Home, Source & Discover, and Global Search.
+  - Added automatic title→IMDb (`tt...`) ID resolution via Cinemeta when querying Stremio streams from `.cs3` plugins that lack `externalIds.imdb`.
+  - Fixed `build_addon_endpoint_url` to preserve `?query` auth/config tokens on manifest URLs.
+  - Removed the destructive 2.5s `Range: bytes=0-15` probe that was dropping live HLS, Debrid, WebStreamr, and Nuvio streams.
+  - Combined primary + Stremio extraction promises so early auto-play never discards background Stremio streams, and raised early launch delay to 900ms so 1080p/4K servers arrive before playback starts.
+  - Added a clear compatibility note in Extensions → Stremio explaining HTTP/HLS/Debrid vs P2P-only torrent addons.
+- **Faster Loading, Lower Buffering & Accurate Sources** (`AppContext.tsx`, `MobileHomePage.tsx`, `AndroidNativePlayer.kt`, `crates/cs-proxy/src/server.rs`):
+  - Filtered Unified Home provider racing by `supportedTypes` (so movie lookups skip anime-only plugins), tightened title+year scoring (`sourceMatching.ts`), and added direct fallback to native `Stremio` details when Stremio is enabled.
+  - Added a 90s freshness window to Home feed caching so switching tabs stays instant.
+  - Upgraded ExoPlayer's `OkHttpClient` with a 12-connection pool + retry, tuned `DefaultLoadControl` (`min=15–30s`, `playback=1.5s`, `rebuffer=3s`, `prioritizeTimeOverSizeThresholds`), and bumped `cs-proxy` HLS prefetch lookahead (`Turbo: 5`, `Auto: 3`, `Saver: 2`).
+
+### Changed
+- **Restored Direct Cinema Mobile Player Controller** (`VideoPlayer.tsx`):
+  - Brought back the crisp, direct mobile player HUD (single Back button, Speed pill, Rotate, Cast, PiP, Mini-player, centered big Rewind 10 / Play / Forward 10, direct scrubber bar with glowing thumb & scrub bubble, and 1-tap bottom action bar: `Lock`, `Size`, `Source (N)`, `Audio`, `Subtitles`, `FX`, `Next`/`Episodes`).
+  - Added dynamic **Quality Filter Pills** (`All`, `4K`, `1080p`, `720p`, `SD`) and clean source + quality + language badges inside the **Servers** drawer so every available source and quality is visible at a glance.
+
 ## 2.4.1 — 4K HDR→SDR OpenGL Tone-Mapping, Ultrawide Screen Sizes & Persistent Player Brightness
 
 ### Fixed
