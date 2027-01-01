@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import * as api from '../api/tauri';
 import { useApp } from '../context/AppContext';
+import { extractImdbId } from '../utils/serverMode';
 import type {
   DetectedPlayer,
   Episode,
@@ -105,10 +106,30 @@ export function StreamExtractorModal({
   const {
     settings,
     startPlayback,
+    startServerPlayback,
     registerStreamExtraction,
     notify,
     setActiveTab,
   } = useApp();
+
+  const handleFallbackToServerMode = () => {
+    onClose();
+    startServerPlayback({
+      title,
+      posterUrl: posterUrl ?? null,
+      mediaUrl,
+      apiName: 'Server',
+      tvType: tvType ?? (season != null || episode != null ? 'TvSeries' : 'Movie'),
+      imdbId: extractImdbId(mediaUrl, externalIds),
+      season: season ?? null,
+      episode: episode ?? null,
+      episodeName: episodeName ?? null,
+      episodes,
+      currentEpisodeIndex,
+      startSecs,
+      externalIds: externalIds ?? null,
+    });
+  };
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<LoadLinksResult | null>(null);
@@ -613,7 +634,7 @@ export function StreamExtractorModal({
                 Failed to extract stream links
               </div>
               <p className="mt-1 text-xs text-red-300/80">{error}</p>
-              <div className="mt-4 flex items-center gap-2">
+              <div className="mt-4 flex flex-wrap items-center gap-2">
                 <button
                   type="button"
                   onClick={() => setRetryNonce((n) => n + 1)}
@@ -621,6 +642,13 @@ export function StreamExtractorModal({
                 >
                   <RefreshCw className="h-3.5 w-3.5" />
                   Retry
+                </button>
+                <button
+                  type="button"
+                  onClick={handleFallbackToServerMode}
+                  className="rounded-full bg-white/15 px-4 py-1.5 text-xs font-semibold text-white hover:bg-white/20"
+                >
+                  Watch in Server Mode
                 </button>
                 <button
                   type="button"
@@ -634,7 +662,7 @@ export function StreamExtractorModal({
           ) : !result || result.links.length === 0 ? (
             <div className="flex flex-col items-center py-12 text-center text-sm text-slate-400">
               <p>No playable stream links were returned by this provider.</p>
-              <div className="mt-4 flex items-center gap-2">
+              <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
                 <button
                   type="button"
                   onClick={() => setRetryNonce((n) => n + 1)}
@@ -642,6 +670,13 @@ export function StreamExtractorModal({
                 >
                   <RefreshCw className="h-3.5 w-3.5" />
                   Retry
+                </button>
+                <button
+                  type="button"
+                  onClick={handleFallbackToServerMode}
+                  className="rounded-full bg-white/15 px-4 py-1.5 text-xs font-semibold text-white hover:bg-white/20"
+                >
+                  Watch in Server Mode
                 </button>
                 <button
                   type="button"

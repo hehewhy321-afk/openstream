@@ -21,6 +21,16 @@ import { computeNextChromeHidden } from '../utils/chromeScroll';
 import { groupDownloads } from '../utils/downloadGroups';
 import { formatEta, formatSpeed } from '../utils/format';
 import {
+  buildDisplayFilterCss,
+  buildEmbedUrlForServer,
+  buildVidariumEmbedUrl,
+  BUILTIN_EMBED_SERVERS,
+  extractImdbId,
+  formatFinishTime,
+  getServerSuccessRate,
+  rankServersByTelemetry,
+} from '../utils/serverMode';
+import {
   formatMergeSummary,
   groupAiringCalendarItems,
   parseLanSyncPairingUri,
@@ -791,5 +801,105 @@ describe('advanced downloads helpers', () => {
     expect(groups[0].primaryStatus).toBe('paused');
     expect(groups[0].pausedCount).toBe(1);
     expect(groups[1].primaryStatus).toBe('completed');
+  });
+});
+
+describe('zero-extension server mode engine', () => {
+  it('extracts IMDb IDs from URIs and externalIds', () => {
+    expect(extractImdbId('cinemeta:movie:tt1375666')).toBe('tt1375666');
+    expect(extractImdbId('stremio:series:tt0944947')).toBe('tt0944947');
+    expect(extractImdbId('/local', { imdb: 'TT0133093' })).toBe('tt0133093');
+    expect(extractImdbId('https://example.com/movie/123')).toBeNull();
+  });
+
+  it('builds documented Vidarium embed URLs for movies, TV, and anime', () => {
+    const movieUrl = buildVidariumEmbedUrl({
+      imdbId: 'tt1375666',
+      tvType: 'Movie',
+      color: '#F5B82E',
+      quality: '4k',
+      lang: 'hi',
+      startSecs: 120,
+      replays: true,
+      server: 'hemera',
+      back: 'close',
+    });
+    expect(movieUrl).toContain('https://vidarium.st/embed/movie/tt1375666?');
+    expect(movieUrl).toContain('color=F5B82E');
+    expect(movieUrl).toContain('quality=4k');
+    expect(movieUrl).toContain('lang=hi');
+    expect(movieUrl).toContain('t=120');
+    expect(movieUrl).toContain('replays=1');
+    expect(movieUrl).toContain('server=hemera');
+    expect(movieUrl).toContain('back=close');
+
+    const tvUrl = buildVidariumEmbedUrl({
+      imdbId: 'tt0944947',
+      tvType: 'TvSeries',
+      season: 2,
+      episode: 5,
+      autoSkip: true,
+      autoNext: true,
+    });
+    expect(tvUrl).toContain('https://vidarium.st/embed/tv/tt0944947/2/5?');
+    expect(tvUrl).toContain('autoskip=1');
+    expect(tvUrl).toContain('autonext=1');
+
+    const animeUrl = buildVidariumEmbedUrl({
+      anilistId: '16498',
+      tvType: 'Anime',
+      episode: 12,
+    });
+    expect(animeUrl).toContain('https://vidarium.st/embed/anime/16498/12?');
+  });
+
+  it('replaces placeholders cleanly in custom generic embed templates', () => {
+    const url = buildEmbedUrlForServer(
+      {
+        id: 'custom-1',
+        name: 'Custom Backup',
+        movieUrlTemplate: 'https://embed.example/m/{imdb}',
+        tvUrlTemplate: 'https://embed.example/tv/{imdb}/{season}/{episode}',
+        enabled: true,
+        protocol: 'generic',
+      },
+      { imdbId: 'tt0944947', tvType: 'TvSeries', season: 3, episode: 9 },
+      {},
+    );
+    expect(url).toBe('https://embed.example/tv/tt0944947/3/9');
+  });
+
+  it('ranks healthy low-latency servers first when autoPick is enabled', () => {
+    const ranked = rankServersByTelemetry(
+      [
+        ...BUILTIN_EMBED_SERVERS,
+        {
+          id: 'fast-custom',
+          name: 'Fast Custom',
+          movieUrlTemplate: 'https://fast/{id}',
+          tvUrlTemplate: 'https://fast/{id}/{season}/{episode}',
+          enabled: true,
+          protocol: 'generic',
+        },
+      ],
+      true,
+      null,
+      {
+        'vidarium-auto': { attempts: 4, successes: 1, failures: 3, avgLatencyMs: 9000 },
+        'vidarium-hemera': { attempts: 4, successes: 4, failures: 0, avgLatencyMs: 800 },
+        'fast-custom': { attempts: 2, successes: 2, failures: 0, avgLatencyMs: 1400 },
+      },
+    );
+    expect(ranked[0].id).toBe('vidarium-hemera');
+    expect(ranked[2].id).toBe('vidarium-auto');
+    expect(getServerSuccessRate({ attempts: 4, successes: 3, failures: 1, avgLatencyMs: 500 })).toBe(75);
+  });
+
+  it('builds display tone CSS filters and formats finish times', () => {
+    expect(buildDisplayFilterCss('hdr_vivid', 100, 100, 100)).toContain('contrast(116%)');
+    expect(buildDisplayFilterCss('bw', 100, 100, 100)).toContain('grayscale(100%)');
+    const fixedNow = new Date(2027, 0, 1, 22, 0, 0);
+    expect(formatFinishTime(5400, fixedNow)).toBe('Ends 11:30 PM');
+    expect(formatFinishTime(0, fixedNow)).toBe('');
   });
 });

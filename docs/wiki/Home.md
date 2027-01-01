@@ -1,6 +1,6 @@
 # OpenStream Wiki
 
-Welcome to the official **OpenStream** documentation (**v2.6.0**)! OpenStream is a fast, modern, Apple Liquid Glass Android streaming client supporting standard CloudStream **`.cs3` extensions**, **Stremio add-ons**, high-speed **multi-connection resumable downloads**, **zero-account cross-device sync**, an **airing calendar**, and **4K HDR→SDR OpenGL tone-mapping** — powered by Rust, Tauri v2, Kotlin, and native Media3 ExoPlayer.
+Welcome to the official **OpenStream** documentation (**v2.7.0**)! OpenStream is a fast, modern, Apple Liquid Glass Android streaming client supporting **Zero-Extension Server Mode** (`Vidarium` API + custom embed servers + live health telemetry), standard CloudStream **`.cs3` extensions**, **Stremio add-ons**, high-speed **multi-connection resumable downloads**, **zero-account cross-device sync**, an **airing calendar**, and **4K HDR→SDR OpenGL tone-mapping** — powered by Rust, Tauri v2, Kotlin, and native Media3 ExoPlayer.
 
 > **Repository:** [github.com/hehewhy321-afk/openstream](https://github.com/hehewhy321-afk/openstream)  
 > **Latest APK Releases:** [Releases](https://github.com/hehewhy321-afk/openstream/releases/latest)  

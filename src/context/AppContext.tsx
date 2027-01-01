@@ -85,6 +85,24 @@ export interface PlaybackSession {
   externalIds?: Record<string, string> | null;
 }
 
+export interface ServerPlaybackSession {
+  title: string;
+  posterUrl?: string | null;
+  backdropUrl?: string | null;
+  mediaUrl: string;
+  apiName: string;
+  tvType?: string | null;
+  imdbId?: string | null;
+  year?: number | null;
+  season?: number | null;
+  episode?: number | null;
+  episodeName?: string | null;
+  episodes?: Episode[];
+  currentEpisodeIndex?: number;
+  startSecs?: number;
+  externalIds?: Record<string, string> | null;
+}
+
 export interface ToastMessage {
   id: number;
   message: string;
@@ -131,6 +149,9 @@ interface AppContextValue {
   setMiniPlayerSnapshot: (next: { paused: boolean; timePos: number; duration: number }) => void;
   toggleMiniPlayerPause: () => void;
   startPlayback: (session: PlaybackSession) => void;
+  activeServerPlayback: ServerPlaybackSession | null;
+  startServerPlayback: (session: ServerPlaybackSession) => void;
+  closeServerPlayback: () => void;
   registerStreamExtraction: (
     streamId: string,
     promise: Promise<LoadLinksResult>,
@@ -318,6 +339,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [history, setHistory] = useState<NavHistoryEntry[]>([]);
   const [resumeTarget, setResumeTarget] = useState<ResumeTarget | null>(null);
   const [activePlayback, setActivePlayback] = useState<PlaybackSession | null>(null);
+  const [activeServerPlayback, setActiveServerPlayback] = useState<ServerPlaybackSession | null>(null);
   const [playbackMinimized, setPlaybackMinimized] = useState<boolean>(false);
   const [miniPlayerSnapshot, setMiniPlayerSnapshot] = useState<{
     paused: boolean;
@@ -1123,6 +1145,17 @@ export function AppProvider({ children }: { children: ReactNode }) {
     refreshWatchHistory();
   }, [refreshWatchHistory]);
 
+  const startServerPlayback = useCallback((session: ServerPlaybackSession) => {
+    setPlaybackMinimized(false);
+    setActivePlayback(null);
+    setActiveServerPlayback(session);
+  }, []);
+
+  const closeServerPlayback = useCallback(() => {
+    setActiveServerPlayback(null);
+    refreshWatchHistory();
+  }, [refreshWatchHistory]);
+
   const triggerGlobalSearch = useCallback(
     (q: string) => {
       const currentTab = activeTabRef.current;
@@ -1139,6 +1172,17 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const openUnifiedItem = useCallback(
     async (item: SearchItem) => {
+      if (settings.contentMode === 'servers') {
+        const normalizedUrl = item.url.startsWith('stremio:')
+          ? `cinemeta:${item.url.slice('stremio:'.length)}`
+          : item.url;
+        openMediaDetails('Server', normalizedUrl, {
+          ...item,
+          apiName: 'Server',
+          url: normalizedUrl,
+        });
+        return;
+      }
       const enabledProviders = providersRef.current.filter((p) => {
         if (isKidsMode) {
           return !/nsfw|adult|18\+|xxx|porn/i.test(p.name);
@@ -1162,8 +1206,15 @@ export function AppProvider({ children }: { children: ReactNode }) {
       };
 
       if (enabledProviders.length === 0) {
-        notify('Install at least one extension or Stremio addon to play Unified Home titles', 'info');
-        setActiveTab('extensions');
+        const normalizedUrl = item.url.startsWith('stremio:')
+          ? `cinemeta:${item.url.slice('stremio:'.length)}`
+          : item.url;
+        openMediaDetails('Server', normalizedUrl, {
+          ...item,
+          apiName: 'Server',
+          url: normalizedUrl,
+        });
+        notify('Opened in Zero-Extension Server Mode', 'info');
         return;
       }
       const targetNorm = compactMatchTitle(item.name);
@@ -1275,7 +1326,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       triggerGlobalSearch(item.name);
       notify(`No exact match — showing global search for "${item.name}"`, 'info');
     },
-    [isKidsMode, notify, openMediaDetails, setActiveTab, triggerGlobalSearch],
+    [isKidsMode, notify, openMediaDetails, settings.contentMode, triggerGlobalSearch],
   );
 
   // Filter out NSFW providers automatically when Kids Mode is active
@@ -1327,6 +1378,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
         setMiniPlayerSnapshot,
         toggleMiniPlayerPause,
         startPlayback,
+        activeServerPlayback,
+        startServerPlayback,
+        closeServerPlayback,
         registerStreamExtraction,
         closePlayback,
         globalSearchQuery,

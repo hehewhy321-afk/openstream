@@ -302,7 +302,8 @@ export function MobileSearchPage() {
         setHasSearched(false);
         return;
       }
-      if (searchScope === 'active' && !activeProvider) {
+      const useWebCatalog = settings.contentMode === 'servers' || providers.length === 0;
+      if (!useWebCatalog && searchScope === 'active' && !activeProvider) {
         notify('Select or install a provider first', 'error');
         return;
       }
@@ -316,8 +317,9 @@ export function MobileSearchPage() {
       saveHistory(nextHistory);
 
       try {
-        const items =
-          searchScope === 'all'
+        const items = useWebCatalog
+          ? await api.searchWebCatalog(trimmed)
+          : searchScope === 'all'
             ? await api.searchAllProviders(trimmed)
             : await api.searchProvider(activeProvider, trimmed, 1);
         setResults(items);
@@ -327,7 +329,7 @@ export function MobileSearchPage() {
         setLoading(false);
       }
     },
-    [activeProvider, notify, scope],
+    [activeProvider, notify, providers.length, scope, settings.contentMode],
   );
 
   useEffect(() => {
@@ -404,7 +406,11 @@ export function MobileSearchPage() {
             enterKeyHint="search"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="What do you feel like watching?"
+            placeholder={
+              settings.contentMode === 'servers' || providers.length === 0
+                ? 'Search movies & TV shows (Server Mode)...'
+                : 'What do you feel like watching?'
+            }
             className="h-13 w-full rounded-full bg-[var(--bg-control)] pr-12 pl-11 text-[14px] font-medium text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:ring-2 focus:ring-[var(--accent-brand)]/60"
           />
           {query && (

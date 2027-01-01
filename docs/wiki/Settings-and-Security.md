@@ -4,6 +4,11 @@ OpenStream includes full parity with official CloudStream settings plus mobile-f
 
 ## General
 
+- **Content Mode & Playback Servers** (**v2.7.0**):
+  - **App Content Mode**: Switch in one tap between **Server Mode (Zero-Extension)** and **Extension Mode (.cs3 & Stremio)**.
+  - **Auto-Pick Fastest Server**: Ranks reliable, low-latency embed servers first using live local telemetry.
+  - **Playback Servers**: Reorder priority, toggle servers on/off, inspect live `Success %` / `Avg latency`, reset stats, or **+ Add Custom Embed Server** templates (`{id}`, `{imdb}`, `{season}`, `{episode}`).
+  - **Server Player Defaults**: Preferred Audio Language, Auto-Next Episode, Auto-Skip Intros & Recaps, Most Replayed Heatmap, and optional **FebBox Cookie / TorBox API Key**.
 - **App & Stream Language**, **Prefer Dubbed Audio**, **Startup Screen**, **Hide Down Plugins**, **Confirm Before Exit**.
 - **Downloads & Storage**:
   - **Download Path** — Interactive folder picker sheet: System Folder Browser (SAF), **App External Downloads** (recommended, zero extra permissions), **App External Movies**, **Private Internal**, or custom path.

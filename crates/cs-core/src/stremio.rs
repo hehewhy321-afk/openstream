@@ -734,6 +734,88 @@ pub async fn search_stremio_catalogs(
     out
 }
 
+/// Parses a Cinemeta catalog search JSON payload into `SearchItem`s tagged under `"Server"`.
+pub fn parse_web_catalog_search_json(json: &str, media_type: &str) -> Vec<SearchItem> {
+    let kind = normalize_stremio_type(media_type);
+    let Ok(parsed) = serde_json::from_str::<StremioCatalogResponseDto>(json) else {
+        return Vec::new();
+    };
+    parsed
+        .metas
+        .into_iter()
+        .filter_map(|m| {
+            let mut item = meta_summary_to_search_item(m, kind)?;
+            let id_part = item
+                .url
+                .strip_prefix(&format!("stremio:{kind}:"))
+                .or_else(|| item.url.split(':').nth(2))
+                .unwrap_or(&item.url)
+                .to_string();
+            item.api_name = "Server".to_string();
+            item.url = format!("cinemeta:{kind}:{id_part}");
+            Some(item)
+        })
+        .collect()
+}
+
+/// Zero-extension web catalog search backed by Cinemeta movie & series endpoints.
+pub async fn search_web_catalog(client: &reqwest::Client, query: &str) -> Vec<SearchItem> {
+    let trimmed = query.trim();
+    if trimmed.is_empty() {
+        return Vec::new();
+    }
+    let encoded = percent_encode_segment(trimmed);
+    let movie_url = format!("https://v3-cinemeta.strem.io/catalog/movie/top/search={encoded}.json");
+    let series_url = format!("https://v3-cinemeta.strem.io/catalog/series/top/search={encoded}.json");
+
+    let (m_res, s_res) = tokio::join!(
+        async {
+            let resp = client.get(&movie_url).timeout(CATALOG_TIMEOUT).send().await.ok()?;
+            if !resp.status().is_success() {
+                return None;
+            }
+            resp.text().await.ok()
+        },
+        async {
+            let resp = client.get(&series_url).timeout(CATALOG_TIMEOUT).send().await.ok()?;
+            if !resp.status().is_success() {
+                return None;
+            }
+            resp.text().await.ok()
+        },
+    );
+
+    let mut seen = HashSet::new();
+    let mut out = Vec::new();
+    let movies = m_res
+        .as_deref()
+        .map(|t| parse_web_catalog_search_json(t, "movie"))
+        .unwrap_or_default();
+    let series = s_res
+        .as_deref()
+        .map(|t| parse_web_catalog_search_json(t, "series"))
+        .unwrap_or_default();
+
+    // Interleave movies and series so top matches of both appear cleanly
+    let max_len = movies.len().max(series.len());
+    for idx in 0..max_len {
+        if let Some(m) = movies.get(idx) {
+            if seen.insert(m.url.clone()) {
+                out.push(m.clone());
+            }
+        }
+        if let Some(s) = series.get(idx) {
+            if seen.insert(s.url.clone()) {
+                out.push(s.clone());
+            }
+        }
+        if out.len() >= 40 {
+            break;
+        }
+    }
+    out
+}
+
 /// Fetches full `MediaDetails` from enabled `meta`-capable Stremio add-ons, falling back to Cinemeta.
 pub async fn fetch_stremio_meta(
     client: &reqwest::Client,

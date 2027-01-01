@@ -27,10 +27,10 @@ Open [OpenStream Releases](https://github.com/hehewhy321-afk/openstream/releases
 
 1. **Pick Your Theme** — Choose **OLED Black**, **Dark**, **Slate**, **System**, or **Light** (switchable anytime under **Settings → Layout & Look**).
 2. **Choose DNS / ISP Bypass (Optional)** — Keep **System DNS**, or switch in one tap to **Cloudflare (`1.1.1.1`)** or **AdGuard DoH** to bypass ISP domain blocks.
-3. **Install Your First Extension Plugin** — OpenStream is a clean extension host shell; no media is bundled:
-   - Select **Raghav Repo** *(pre-configured)*.
-   - Install a starter plugin such as **HDHub4u**.
-   - Tap **Finish** to load the Home screen.
+3. **Choose How You Want to Watch (`Server Mode` vs `Extension Mode`)**:
+   - **Server Mode *(Instant · Zero Extensions)*:** Start browsing and watching movies & TV shows immediately without installing any extensions or repositories — backed by multi-server playback, auto-failover, and live server health stats.
+   - **Extension Mode *(Optional)*:** Select **Raghav Repo** and install a starter `.cs3` plugin (such as **HDHub4u**) or add **Stremio add-ons** for custom sources and fast offline downloads.
+   - You can switch between **Server Mode** and **Extension Mode** anytime from the Home **Source & Discover** sheet or **Settings → Home & Network**.
 
 ## 4. Adding More Extensions & Stremio Add-ons
 

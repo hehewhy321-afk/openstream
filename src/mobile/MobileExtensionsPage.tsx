@@ -41,6 +41,8 @@ interface MobileExtensionsPageProps {
 export function MobileExtensionsPage({ onBack }: MobileExtensionsPageProps) {
   const {
     runtimeStatus,
+    settings,
+    updateSettings,
     activeProvider,
     setActiveProvider,
     pluginStatuses,
@@ -510,6 +512,29 @@ export function MobileExtensionsPage({ onBack }: MobileExtensionsPageProps) {
           </button>
         </div>
       </div>
+
+      {/* Server Mode Active Banner */}
+      {settings.contentMode === 'servers' && (
+        <div className="mx-3.5 mt-3 flex items-center justify-between gap-3 rounded-2xl border border-emerald-400/25 bg-emerald-500/10 px-3.5 py-2.5">
+          <div className="min-w-0">
+            <p className="text-xs font-bold text-emerald-300">
+              Server Mode Active — Zero Extensions Needed
+            </p>
+            <p className="text-[10.5px] text-[var(--text-secondary)]">
+              Movies &amp; TV stream directly via web servers. Switch anytime to use .cs3 plugins.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() =>
+              void updateSettings({ ...settings, contentMode: 'extensions' })
+            }
+            className="shrink-0 rounded-full bg-[var(--accent-brand)] px-3 py-1.5 text-[11px] font-bold text-[#14171C] active:scale-95"
+          >
+            Use Extensions
+          </button>
+        </div>
+      )}
 
       {/* Segmented Control */}
       <div className="shrink-0 px-3.5 pt-3 pb-2">

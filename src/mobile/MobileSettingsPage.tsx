@@ -112,9 +112,9 @@ export function MobileSettingsPage() {
       {
         id: 'general',
         title: 'Home & Network',
-        subtitle: `DNS: ${settings.dnsProvider} · Opens on ${settings.startupTab}`,
+        subtitle: `${settings.contentMode === 'servers' ? 'Server Mode (Zero-Ext)' : 'Extension Mode'} · DNS: ${settings.dnsProvider}`,
         keywords:
-          'general dns doh cloudflare language proxy download path battery startup home rows sections hide wifi only charging cache preload artwork source search order metered data',
+          'general mode server zero extension vidarium watchly embed dns doh cloudflare language proxy download path battery startup home rows sections hide wifi only charging cache preload artwork source search order metered data',
         icon: Home,
         badgeBg: '#2b4478',
         badgeFg: '#a8c7fa',

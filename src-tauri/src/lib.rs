@@ -161,6 +161,8 @@ pub fn run() {
             commands::sync_with_folder,
             commands::get_airing_calendar,
             commands::list_plugin_statuses,
+            commands::search_web_catalog,
+            commands::resolve_imdb_id,
         ])
         .build(tauri::generate_context!())
         .unwrap_or_else(|err| {

@@ -514,6 +514,37 @@ pub struct LibraryItem {
     pub profile_id: String,
 }
 
+fn default_embed_protocol() -> String {
+    "generic".to_string()
+}
+
+fn default_content_mode() -> String {
+    "extensions".to_string()
+}
+
+fn default_server_lang() -> String {
+    "original".to_string()
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct CustomEmbedServer {
+    pub id: String,
+    pub name: String,
+    pub movie_url_template: String,
+    pub tv_url_template: String,
+    #[serde(default)]
+    pub anime_url_template: Option<String>,
+    #[serde(default = "default_true")]
+    pub enabled: bool,
+    #[serde(default)]
+    pub quality_tag: Option<String>,
+    #[serde(default)]
+    pub audio_tag: Option<String>,
+    #[serde(default = "default_embed_protocol")]
+    pub protocol: String,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct WatchProgress {
@@ -884,6 +915,28 @@ pub struct AppSettings {
     pub sync_folder_path: Option<String>,
     #[serde(default)]
     pub auto_sync_folder: bool,
+
+    // v2.7.0 Zero-Extension Server Mode
+    #[serde(default = "default_content_mode")]
+    pub content_mode: String,
+    #[serde(default = "default_true")]
+    pub server_mode_auto_pick: bool,
+    #[serde(default)]
+    pub server_mode_preferred_server: Option<String>,
+    #[serde(default)]
+    pub server_mode_auto_skip_intro: bool,
+    #[serde(default = "default_true")]
+    pub server_mode_auto_next: bool,
+    #[serde(default = "default_server_lang")]
+    pub server_mode_preferred_lang: String,
+    #[serde(default)]
+    pub server_mode_show_replays: bool,
+    #[serde(default)]
+    pub server_mode_febbox_cookie: Option<String>,
+    #[serde(default)]
+    pub server_mode_torbox_key: Option<String>,
+    #[serde(default)]
+    pub server_mode_custom_servers: Vec<CustomEmbedServer>,
 }
 
 impl Default for AppSettings {
@@ -1044,6 +1097,17 @@ impl Default for AppSettings {
 
             sync_folder_path: None,
             auto_sync_folder: false,
+
+            content_mode: default_content_mode(),
+            server_mode_auto_pick: true,
+            server_mode_preferred_server: None,
+            server_mode_auto_skip_intro: false,
+            server_mode_auto_next: true,
+            server_mode_preferred_lang: default_server_lang(),
+            server_mode_show_replays: false,
+            server_mode_febbox_cookie: None,
+            server_mode_torbox_key: None,
+            server_mode_custom_servers: Vec::new(),
         }
     }
 }

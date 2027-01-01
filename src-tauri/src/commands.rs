@@ -590,21 +590,62 @@ pub async fn search_all_providers(
 }
 
 #[tauri::command]
+pub async fn search_web_catalog(
+    state: State<'_, AppState>,
+    query: String,
+) -> Result<Vec<SearchItem>, String> {
+    let client = state.http_client();
+    Ok(cs_core::stremio::search_web_catalog(&client, &query).await)
+}
+
+#[tauri::command]
+pub async fn resolve_imdb_id(
+    state: State<'_, AppState>,
+    title: String,
+    year: Option<i32>,
+    tv_type: Option<String>,
+) -> Result<Option<String>, String> {
+    let client = state.http_client();
+    let media_type = tv_type
+        .as_deref()
+        .map(|t| {
+            let low = t.to_ascii_lowercase();
+            if low.contains("tv") || low.contains("series") || low.contains("anime") || low.contains("show") {
+                "series"
+            } else {
+                "movie"
+            }
+        })
+        .unwrap_or("movie");
+    Ok(crate::metadata::resolve_imdb_id_by_title(&client, &title, media_type, year).await)
+}
+
+#[tauri::command]
 pub async fn get_media_details(
     state: State<'_, AppState>,
     api_name: String,
     url: String,
 ) -> Result<MediaDetails, String> {
     if api_name.eq_ignore_ascii_case("Stremio")
+        || api_name.eq_ignore_ascii_case("Server")
         || url.starts_with("stremio:")
         || url.starts_with("cinemeta:")
     {
         if let Some((kind, id, _, _)) = parse_stremio_uri(&url) {
-            let addons = state.db.list_stremio_addons().map_err(err_str)?;
+            let addons = if api_name.eq_ignore_ascii_case("Server") {
+                Vec::new()
+            } else {
+                state.db.list_stremio_addons().unwrap_or_default()
+            };
             let client = state.http_client();
-            return cs_core::stremio::fetch_stremio_meta(&client, &addons, &kind, &id)
+            let mut details = cs_core::stremio::fetch_stremio_meta(&client, &addons, &kind, &id)
                 .await
-                .map_err(err_str);
+                .map_err(err_str)?;
+            if api_name.eq_ignore_ascii_case("Server") || url.starts_with("cinemeta:") {
+                details.api_name = api_name;
+                details.url = url;
+            }
+            return Ok(details);
         }
     }
     let bridge = state.require_bridge().await?;

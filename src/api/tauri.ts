@@ -1046,3 +1046,22 @@ export async function syncStarterCatalog(): Promise<StarterSyncSummary> {
   }
   return call<StarterSyncSummary>('sync_starter_catalog');
 }
+
+// Zero-Extension Server Mode Catalog & IMDb Resolution
+export async function searchWebCatalog(query: string): Promise<SearchItem[]> {
+  if (!isTauriEnv()) return [];
+  return call<SearchItem[]>('search_web_catalog', { query });
+}
+
+export async function resolveImdbId(params: {
+  title: string;
+  year?: number | null;
+  tvType?: string | null;
+}): Promise<string | null> {
+  if (!isTauriEnv()) return null;
+  return call<string | null>('resolve_imdb_id', {
+    title: params.title,
+    year: params.year ?? null,
+    tvType: params.tvType ?? null,
+  });
+}

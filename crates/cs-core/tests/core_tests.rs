@@ -2250,3 +2250,34 @@ async fn test_download_manager_hls_parallel_and_resume() {
         assert!(!hits.contains(&seg_i), "Segment {seg_i} should not be re-fetched on resume");
     }
 }
+
+#[test]
+fn test_server_mode_settings_defaults_and_web_catalog_parser() {
+    let empty_parsed: AppSettings = serde_json::from_str("{}").unwrap();
+    assert_eq!(empty_parsed.content_mode, "extensions");
+    assert!(empty_parsed.server_mode_auto_pick);
+    assert!(empty_parsed.server_mode_auto_next);
+    assert!(!empty_parsed.server_mode_auto_skip_intro);
+    assert_eq!(empty_parsed.server_mode_preferred_lang, "original");
+    assert!(!empty_parsed.server_mode_show_replays);
+    assert!(empty_parsed.server_mode_custom_servers.is_empty());
+
+    let sample_json = r#"{
+        "metas": [
+            {
+                "id": "tt1375666",
+                "type": "movie",
+                "name": "Inception",
+                "poster": "https://img.example/inception.jpg",
+                "releaseInfo": "2010",
+                "imdbRating": "8.8"
+            }
+        ]
+    }"#;
+    let items = cs_core::stremio::parse_web_catalog_search_json(sample_json, "movie");
+    assert_eq!(items.len(), 1);
+    assert_eq!(items[0].api_name, "Server");
+    assert_eq!(items[0].url, "cinemeta:movie:tt1375666");
+    assert_eq!(items[0].name, "Inception");
+    assert_eq!(items[0].year, Some(2010));
+}

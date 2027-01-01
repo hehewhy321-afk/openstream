@@ -8,6 +8,7 @@ import { ShortOnTimeModal } from '../components/ShortOnTimeModal';
 import { StreamExtractorModal } from '../components/StreamExtractorModal';
 import { SurpriseMeModal } from '../components/SurpriseMeModal';
 import { AiringCalendarModal } from '../components/AiringCalendarModal';
+import { ServerModePlayer } from '../components/ServerModePlayer';
 import { UpdateModal } from '../components/UpdateModal';
 import { VideoPlayer } from '../components/VideoPlayer';
 import { WatchStatsModal } from '../components/WatchStatsModal';
@@ -49,6 +50,9 @@ export function MobileAppShell({
     minimizePlayback,
     startPlayback,
     closePlayback,
+    activeServerPlayback,
+    startServerPlayback,
+    closeServerPlayback,
     surpriseMeOpen,
     setSurpriseMeOpen,
     shortOnTimeOpen,
@@ -203,6 +207,12 @@ export function MobileAppShell({
       }
       if (showStartupProfilePicker) {
         setProfilePickerDismissed(true);
+        return true;
+      }
+      if (activeServerPlayback) {
+        const srvBack = (window as unknown as { __csServerPlayerBack?: () => boolean }).__csServerPlayerBack;
+        if (srvBack?.()) return true;
+        closeServerPlayback();
         return true;
       }
       if (activePlayback && !playbackMinimized) {
@@ -436,6 +446,14 @@ export function MobileAppShell({
           tvType={resumeTarget.tvType}
           externalIds={resumeTarget.externalIds}
           onClose={closeResumeModal}
+        />
+      )}
+
+      {activeServerPlayback && (
+        <ServerModePlayer
+          session={activeServerPlayback}
+          onClose={closeServerPlayback}
+          onSessionChange={startServerPlayback}
         />
       )}
 

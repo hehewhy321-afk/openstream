@@ -24,6 +24,7 @@ import {
   X,
 } from 'lucide-react';
 import * as api from '../api/tauri';
+import { ServerModeSettingsSection } from '../components/ServerModeSettingsSection';
 import { SyncSettingsSection } from '../components/SyncSettingsSection';
 import { CHECK_UPDATE_EVENT } from '../components/UpdateModal';
 import { useApp } from '../context/AppContext';
@@ -395,6 +396,11 @@ export function MobileGeneralSettings() {
   return (
     <div className="h-full overflow-y-auto bg-[var(--bg-stage)] px-4 sm:px-6 pt-2 pb-36 text-[var(--text-primary)]">
       <div className="mx-auto w-full max-w-[680px] space-y-6">
+      <ServerModeSettingsSection
+        settings={settings}
+        onPatch={patch}
+        onNotify={notify}
+      />
       <SectionCard title="Preferences">
         <ChoicePillsRow
           title="App Interface Language"

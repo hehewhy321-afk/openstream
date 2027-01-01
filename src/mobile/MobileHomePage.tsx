@@ -220,8 +220,9 @@ export function MobileHomePage({ isActive = true }: { isActive?: boolean }) {
   } = useApp();
   const { handleScrollTop: handleChromeScrollTop } = useChromeAutoHide();
 
-  // Auto-use Unified Cinemeta catalog whenever user explicitly enables it OR has zero .cs3 providers yet
-  const effectiveUnified = Boolean(settings.unifiedHomeEnabled) || providers.length === 0;
+  // Auto-use Unified Cinemeta catalog whenever Server Mode is on, Unified is enabled, or zero .cs3 providers exist
+  const isServerMode = settings.contentMode === 'servers';
+  const effectiveUnified = isServerMode || Boolean(settings.unifiedHomeEnabled) || providers.length === 0;
   const [sections, setSections] = useState<HomePageSection[]>(() =>
     readCachedFeed(effectiveUnified ? '__unified__' : activeProvider),
   );
@@ -1293,39 +1294,47 @@ export function MobileHomePage({ isActive = true }: { isActive?: boolean }) {
               </div>
             </div>
 
-            {/* Clean 2-option Segmented Toggle: Discover vs Provider Feed */}
+            {/* Clean 2-option Segmented Toggle: Server Mode (Zero-Extension) vs Extension Mode */}
             <div className="mb-3 grid grid-cols-2 gap-1 rounded-full bg-[var(--bg-control)] p-1">
               <button
                 type="button"
                 onClick={() => {
-                  if (!settings.unifiedHomeEnabled) {
-                    void updateSettings({ ...settings, unifiedHomeEnabled: true });
+                  if (settings.contentMode !== 'servers') {
+                    void updateSettings({
+                      ...settings,
+                      contentMode: 'servers',
+                      unifiedHomeEnabled: true,
+                    });
+                    notify('Server Mode enabled — zero extensions required', 'info');
                   }
                 }}
                 className={`inline-flex items-center justify-center gap-1.5 rounded-full py-2.5 text-[12.5px] font-bold transition-colors ${
-                  effectiveUnified
+                  isServerMode
                     ? 'bg-[var(--accent-brand)] text-[var(--accent-brand-fg,#14171C)] shadow-xs'
                     : 'text-[var(--text-secondary)]'
                 }`}
               >
                 <Globe className="h-3.5 w-3.5" />
-                <span>Discover</span>
+                <span>Server Mode</span>
               </button>
               <button
                 type="button"
-                disabled={providers.length === 0}
                 onClick={() => {
-                  if (settings.unifiedHomeEnabled) {
-                    void updateSettings({ ...settings, unifiedHomeEnabled: false });
+                  if (settings.contentMode === 'servers') {
+                    void updateSettings({
+                      ...settings,
+                      contentMode: 'extensions',
+                    });
+                    notify('Extension Mode enabled', 'info');
                   }
                 }}
-                className={`inline-flex items-center justify-center gap-1.5 rounded-full py-2.5 text-[12.5px] font-bold transition-colors disabled:opacity-40 ${
-                  !effectiveUnified
+                className={`inline-flex items-center justify-center gap-1.5 rounded-full py-2.5 text-[12.5px] font-bold transition-colors ${
+                  !isServerMode
                     ? 'bg-[var(--accent-brand)] text-[var(--accent-brand-fg,#14171C)] shadow-xs'
                     : 'text-[var(--text-secondary)]'
                 }`}
               >
-                <span>Provider</span>
+                <span>Extension Mode</span>
               </button>
             </div>
 

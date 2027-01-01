@@ -21,6 +21,7 @@ import { CastSheetModal, type CastMediaPayload } from '../components/CastSheetMo
 import { ScallopedBadge, WavyProgressBar } from '../components/ExpressivePrimitives';
 import { ProxiedImage } from '../components/ProxiedImage';
 import { useApp } from '../context/AppContext';
+import { extractImdbId } from '../utils/serverMode';
 import type {
   ActorBioResult,
   EnrichedMediaMetadata,
@@ -92,6 +93,7 @@ export function MobileDetailsPage({ apiName, url, preview }: MobileDetailsPagePr
     addItemToCollection,
     refreshLibrary,
     openResumeModal,
+    startServerPlayback,
     openMediaDetails,
     isKidsMode,
     settings,
@@ -330,6 +332,64 @@ export function MobileDetailsPage({ apiName, url, preview }: MobileDetailsPagePr
 
   const handlePlay = (episodeIndex?: number) => {
     if (!details) return;
+    const useServerMode =
+      settings.contentMode === 'servers' || apiName.toLowerCase() === 'server';
+    if (useServerMode) {
+      const imdbId = extractImdbId(details.url, details.externalIds);
+      const isMovie = Boolean(details.movieData) && details.episodes.length === 0;
+      if (isMovie) {
+        startServerPlayback({
+          title: details.name,
+          posterUrl: details.posterUrl,
+          backdropUrl: meta?.backdropUrl || details.backgroundPosterUrl,
+          mediaUrl: details.url,
+          apiName: details.apiName || 'Server',
+          tvType: details.tvType || 'Movie',
+          imdbId,
+          year: details.year,
+          startSecs: latestProgress?.positionSecs ?? 0,
+          externalIds: details.externalIds,
+        });
+        return;
+      }
+      const idx =
+        episodeIndex ??
+        (latestProgress
+          ? Math.max(
+              0,
+              details.episodes.findIndex(
+                (e) =>
+                  e.season === latestProgress.season &&
+                  e.episode === latestProgress.episode,
+              ),
+            )
+          : 0);
+      const ep = details.episodes[idx];
+      startServerPlayback({
+        title: details.name,
+        posterUrl: details.posterUrl,
+        backdropUrl: meta?.backdropUrl || details.backgroundPosterUrl,
+        mediaUrl: details.url,
+        apiName: details.apiName || 'Server',
+        tvType: details.tvType || 'TvSeries',
+        imdbId,
+        year: details.year,
+        season: ep?.season ?? 1,
+        episode: ep?.episode ?? idx + 1,
+        episodeName: ep?.name ?? `S1 E${idx + 1}`,
+        episodes: details.episodes,
+        currentEpisodeIndex: idx,
+        startSecs:
+          episodeIndex == null &&
+          latestProgress &&
+          latestProgress.season === ep?.season &&
+          latestProgress.episode === ep?.episode
+            ? latestProgress.positionSecs
+            : 0,
+        externalIds: details.externalIds,
+      });
+      return;
+    }
     if (episodeIndex == null && latestProgress) {
       openResumeModal(latestProgress);
       return;

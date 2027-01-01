@@ -39,6 +39,15 @@ Player brightness now starts at **50%** instead of inheriting a dim adaptive sys
 | Sleep Timer | Auto-stop after 15, 30, 45, or 60 minutes |
 | Audio FX / Night Mode | Dynamic range compression and 5-band equalizer |
 
+## Zero-Extension Server Mode Player (`v2.7.0`)
+
+When **Server Mode** is active (or when tapping **Watch in Server Mode** as a fallback from Extension Mode), OpenStream launches a dedicated, popunder-shielded web-server player:
+- **Vidarium `postMessage` Bridge** (`ready`, `time`, `episode`, `server`, `ended`, `error`, `close` + `quality`/`speed`/`subtitles`/`server`/`state` commands).
+- **Cinematic Connecting Overlay** with blurred artwork, elapsed timer, **`Skip server`**, and 22s automatic failover.
+- **Servers & Live Health Drawer:** Shows built-in Vidarium servers, live internal server list, custom embed templates, `Success %`, `Avg ms`, per-server Retry, and Retry All.
+- **Tone, Quality & Speed Drawer:** `Original`, `SDR Soft`, `HDR Look`, `Warm Cinema`, `Noir B&W`, Brightness/Contrast/Saturation sliders, Quality & Speed overrides, and local **Finish Time** (`Ends 11:30 PM`).
+- **Live Watch Progress Sync:** Saves progress to SQLite every 10s so Continue Watching and Watch Stats stay accurate across both modes.
+
 ## Apple Liquid Glass UI, Discovery & Stats
 
 - **5-Tab Auto-Hide Liquid Glass Dock** — Frosted translucent navigation (`Home`, `Search`, `Downloads`, `Sources`, `Your stuff`) with scroll-aware auto-hide, **stretchy lava morphing capsule**, dynamic artwork palettes, and progressive status-bar blur.

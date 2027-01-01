@@ -278,6 +278,20 @@ export interface DownloadTask {
   referer?: string | null;
 }
 
+export type ContentMode = 'extensions' | 'servers';
+
+export interface CustomEmbedServer {
+  id: string;
+  name: string;
+  movieUrlTemplate: string;
+  tvUrlTemplate: string;
+  animeUrlTemplate?: string | null;
+  enabled: boolean;
+  qualityTag?: string | null;
+  audioTag?: string | null;
+  protocol: 'vidarium' | 'generic';
+}
+
 export type ThemeName = 'system' | 'light' | 'dark' | 'serivia' | 'amoled' | 'slate';
 export type UiLayout = 'serivia' | 'topbar' | 'dock' | 'bento';
 export type SidebarMode = 'expanded' | 'compact' | 'hidden';
@@ -459,6 +473,18 @@ export interface AppSettings {
   // Cross-Device Sync (Desktop v0.3.0 wire-compatible)
   syncFolderPath?: string | null;
   autoSyncFolder: boolean;
+
+  // v2.7.0 Zero-Extension Server Mode
+  contentMode: ContentMode;
+  serverModeAutoPick: boolean;
+  serverModePreferredServer?: string | null;
+  serverModeAutoSkipIntro: boolean;
+  serverModeAutoNext: boolean;
+  serverModePreferredLang: string;
+  serverModeShowReplays: boolean;
+  serverModeFebboxCookie?: string | null;
+  serverModeTorboxKey?: string | null;
+  serverModeCustomServers: CustomEmbedServer[];
 }
 
 export const DEFAULT_APP_SETTINGS: AppSettings = {
@@ -615,6 +641,17 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
 
   syncFolderPath: null,
   autoSyncFolder: false,
+
+  contentMode: 'extensions',
+  serverModeAutoPick: true,
+  serverModePreferredServer: null,
+  serverModeAutoSkipIntro: false,
+  serverModeAutoNext: true,
+  serverModePreferredLang: 'original',
+  serverModeShowReplays: false,
+  serverModeFebboxCookie: null,
+  serverModeTorboxKey: null,
+  serverModeCustomServers: [],
 };
 
 export interface SuggestedRepo {

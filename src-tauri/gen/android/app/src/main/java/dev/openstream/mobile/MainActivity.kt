@@ -104,6 +104,11 @@ class MainActivity : TauriActivity(), SensorEventListener {
         super.onWebViewCreate(webView)
         trackedWebView = webView
         webView.setBackgroundColor(Color.TRANSPARENT)
+        webView.settings.apply {
+            mediaPlaybackRequiresUserGesture = false
+            setSupportMultipleWindows(false)
+            javaScriptCanOpenWindowsAutomatically = false
+        }
         webView.post {
             attachMedia3Underlay(webView)
         }

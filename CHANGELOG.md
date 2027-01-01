@@ -1,5 +1,24 @@
 # Changelog
 
+## 2.7.0 — Zero-Extension Server Mode, Watchly-Style Telemetry Player & Vidarium API
+
+### Added
+- **Zero-Extension Server Mode (alongside Extension Mode)** (`crates/cs-core/src/stremio.rs`, `models.rs`, `src-tauri/src/commands.rs`, `src/utils/serverMode.ts`):
+  - Users can now skip installing extensions during onboarding or toggle between **Server Mode (Zero-Extension)** and **Extension Mode (.cs3 & Stremio)** anytime from the Home **Source & Discover** sheet or **Settings → Home & Network**.
+  - Added Cinemeta-backed `search_web_catalog` and `resolve_imdb_id` commands so Home, Search, and Movie/TV Details all work immediately with **zero extensions installed** while saving Continue Watching and Watch Stats under `"Server"`.
+- **Upgraded `ServerModePlayer` (`Vidarium` API + `Watchly`-Style UX)** (`src/components/ServerModePlayer.tsx`, `src/components/ServerModeSettingsSection.tsx`, `MainActivity.kt`):
+  - Built-in documented **Vidarium Embed & `postMessage` API** (`ready`, `time`, `episode`, `server`, `ended`, `error`, `close`, plus `play`/`pause`/`seek`/`quality`/`speed`/`subtitles`/`server`/`state` commands).
+  - **Cinematic connecting overlay** with blurred artwork, elapsed timer, **`Skip server`**, and 22s automatic failover across healthy servers.
+  - **Live server telemetry & auto-pick ranking** (`Success %`, `Avg latency`, per-server Retry, Retry All, Reset Telemetry) persisted locally.
+  - **Watchly-style Display Tone & Quality drawer**: `Original`, `SDR Soft`, `HDR Look`, `Warm Cinema`, `Noir B&W`, live Brightness/Contrast/Saturation sliders, Quality & Speed overrides, Subtitles command, and **local Finish Time** (`Ends 11:30 PM`).
+  - **Custom Embed Server Templates** (`{id}`, `{imdb}`, `{season}`, `{episode}`) with reorderable priority, Enable/Disable toggles, quality/audio badges, and optional **FebBox Cookie / TorBox API Key** support.
+  - **Android WebView Popunder Shield**: Configured `setSupportMultipleWindows(false)` and `javaScriptCanOpenWindowsAutomatically = false` in `MainActivity.kt` to block third-party embed popunder ads while allowing smooth autoplay.
+- **1-Tap Server Mode Fallback**: When an `.cs3` extension returns no links or fails extraction in `StreamExtractorModal`, users get a direct **"Watch in Server Mode"** fallback button.
+
+### Tests
+- Added Rust test for `AppSettings` Server Mode defaults and `parse_web_catalog_search_json`.
+- Added 5 Vitest tests covering `extractImdbId`, `buildVidariumEmbedUrl` (movie/TV/anime), custom template substitution, telemetry-based `rankServersByTelemetry`, `buildDisplayFilterCss`, and `formatFinishTime`.
+
 ## 2.6.0 — High-Speed Multi-Connection Downloads, Pause/Resume & Smart Checkpoint Retry
 
 ### Added

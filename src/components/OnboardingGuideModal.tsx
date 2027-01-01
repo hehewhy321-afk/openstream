@@ -5,6 +5,7 @@ import {
   Download,
   Globe,
   Loader2,
+  Puzzle,
   ShieldCheck,
   Sparkles,
   Wifi,
@@ -157,9 +158,27 @@ export function OnboardingGuideModal() {
         // non-fatal
       }
     }
-    await updateSettings({ ...settings, hasCompletedOnboarding: true }).catch(() => {});
+    await updateSettings({
+      ...settings,
+      hasCompletedOnboarding: true,
+    }).catch(() => {});
     setOpen(false);
   }, [activeProfile, faceColor, faceShape, name, refreshProfiles, settings, updateSettings]);
+
+  const handleSkipOnboarding = useCallback(async () => {
+    try {
+      localStorage.setItem(ONBOARDING_DONE_KEY, '1');
+    } catch {
+      // ignore
+    }
+    const nextMode = installedSet.size === 0 ? 'servers' : settings.contentMode;
+    await updateSettings({
+      ...settings,
+      contentMode: nextMode,
+      hasCompletedOnboarding: true,
+    }).catch(() => {});
+    setOpen(false);
+  }, [installedSet.size, settings, updateSettings]);
 
   // Auto-dismiss celebration HEY screen after 1.1s
   useEffect(() => {
@@ -232,7 +251,7 @@ export function OnboardingGuideModal() {
           </div>
           <button
             type="button"
-            onClick={() => void finishOnboarding()}
+            onClick={() => void handleSkipOnboarding()}
             className="rounded-full px-3.5 py-2 text-sm font-bold opacity-90 active:bg-white/15"
           >
             Skip
@@ -407,49 +426,134 @@ export function OnboardingGuideModal() {
               </div>
             </div>
 
-            {/* Optional Quick Starter .cs3 Plugins */}
+            {/* Choose Content Mode: Zero-Extension Server Mode vs Extension Mode */}
             <div>
               <p className="mb-2 text-xs font-bold uppercase tracking-wider text-white/60">
-                Starter sources (optional)
+                How do you want to watch?
               </p>
-              {loadingPlugins ? (
-                <div className="flex items-center gap-2 rounded-2xl bg-white/8 px-4 py-3 text-xs text-white/75">
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                  Loading starter plugins...
-                </div>
-              ) : starterPlugins.length === 0 ? (
-                <p className="rounded-2xl bg-white/8 px-4 py-3 text-xs text-white/70">
-                  You can add `.cs3` repos &amp; Stremio add-ons anytime under Sources.
-                </p>
-              ) : (
-                <div className="grid grid-cols-2 gap-2">
-                  {starterPlugins.map((plugin) => {
-                    const isInstalled = installedSet.has(plugin.internalName);
-                    const isBusy = installingId === plugin.internalName;
-                    return (
-                      <button
-                        key={plugin.internalName}
-                        type="button"
-                        disabled={isInstalled || isBusy}
-                        onClick={() => void handleInstallPlugin(plugin)}
-                        className="flex items-center justify-between gap-2 rounded-2xl bg-white/10 px-3 py-2.5 text-left active:scale-96 disabled:opacity-75"
-                      >
-                        <span className="truncate text-xs font-bold text-white">
-                          {plugin.name}
-                        </span>
-                        {isBusy ? (
-                          <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-white" />
-                        ) : isInstalled ? (
-                          <Check className="h-3.5 w-3.5 shrink-0 text-emerald-300" />
-                        ) : (
-                          <Download className="h-3.5 w-3.5 shrink-0 text-white/80" />
-                        )}
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() =>
+                    void updateSettings({ ...settings, contentMode: 'servers' })
+                  }
+                  style={
+                    settings.contentMode === 'servers'
+                      ? { backgroundColor: mascotTheme.pastel, color: mascotTheme.onPastel }
+                      : undefined
+                  }
+                  className={`flex flex-col items-start gap-1 rounded-2xl p-3 text-left transition-all ${
+                    settings.contentMode === 'servers'
+                      ? 'font-bold shadow-lg'
+                      : 'bg-white/10 text-white'
+                  }`}
+                >
+                  <div className="flex w-full items-center justify-between">
+                    <Globe className="h-4.5 w-4.5" />
+                    <span className="rounded-full bg-emerald-400 px-1.5 py-0.5 text-[8.5px] font-black text-black">
+                      Instant
+                    </span>
+                  </div>
+                  <span className="text-[13px] font-black leading-tight">Server Mode</span>
+                  <span
+                    className={`text-[10.5px] leading-snug ${
+                      settings.contentMode === 'servers' ? 'opacity-80' : 'text-white/70'
+                    }`}
+                  >
+                    Watch right away — zero extensions needed
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    void updateSettings({ ...settings, contentMode: 'extensions' })
+                  }
+                  style={
+                    settings.contentMode !== 'servers'
+                      ? { backgroundColor: mascotTheme.pastel, color: mascotTheme.onPastel }
+                      : undefined
+                  }
+                  className={`flex flex-col items-start gap-1 rounded-2xl p-3 text-left transition-all ${
+                    settings.contentMode !== 'servers'
+                      ? 'font-bold shadow-lg'
+                      : 'bg-white/10 text-white'
+                  }`}
+                >
+                  <Puzzle className="h-4.5 w-4.5" />
+                  <span className="text-[13px] font-black leading-tight">Extension Mode</span>
+                  <span
+                    className={`text-[10.5px] leading-snug ${
+                      settings.contentMode !== 'servers' ? 'opacity-80' : 'text-white/70'
+                    }`}
+                  >
+                    .cs3 plugins, Stremio &amp; fast downloads
+                  </span>
+                </button>
+              </div>
             </div>
+
+            {settings.contentMode === 'servers' ? (
+              <div className="rounded-2xl bg-white/10 px-4 py-3 text-xs text-white/90">
+                <p className="font-bold">Zero-Extension mode selected!</p>
+                <p className="mt-0.5 text-[11px] text-white/75">
+                  Browse movies &amp; TV shows immediately with multi-server playback and live health failover. You can switch to Extension Mode anytime in Settings.
+                </p>
+              </div>
+            ) : (
+              <div>
+                <div className="mb-2 flex items-center justify-between gap-2">
+                  <p className="text-xs font-bold uppercase tracking-wider text-white/60">
+                    Starter sources (optional)
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void updateSettings({ ...settings, contentMode: 'servers' })
+                    }
+                    className="text-[11px] font-bold text-white/85 underline underline-offset-2"
+                  >
+                    Skip &amp; use Server Mode
+                  </button>
+                </div>
+                {loadingPlugins ? (
+                  <div className="flex items-center gap-2 rounded-2xl bg-white/8 px-4 py-3 text-xs text-white/75">
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                    Loading starter plugins...
+                  </div>
+                ) : starterPlugins.length === 0 ? (
+                  <p className="rounded-2xl bg-white/8 px-4 py-3 text-xs text-white/70">
+                    You can add `.cs3` repos &amp; Stremio add-ons anytime under Sources.
+                  </p>
+                ) : (
+                  <div className="grid grid-cols-2 gap-2">
+                    {starterPlugins.map((plugin) => {
+                      const isInstalled = installedSet.has(plugin.internalName);
+                      const isBusy = installingId === plugin.internalName;
+                      return (
+                        <button
+                          key={plugin.internalName}
+                          type="button"
+                          disabled={isInstalled || isBusy}
+                          onClick={() => void handleInstallPlugin(plugin)}
+                          className="flex items-center justify-between gap-2 rounded-2xl bg-white/10 px-3 py-2.5 text-left active:scale-96 disabled:opacity-75"
+                        >
+                          <span className="truncate text-xs font-bold text-white">
+                            {plugin.name}
+                          </span>
+                          {isBusy ? (
+                            <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-white" />
+                          ) : isInstalled ? (
+                            <Check className="h-3.5 w-3.5 shrink-0 text-emerald-300" />
+                          ) : (
+                            <Download className="h-3.5 w-3.5 shrink-0 text-white/80" />
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            )}
           </div>
         )}
 
